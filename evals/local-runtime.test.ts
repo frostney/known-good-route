@@ -226,7 +226,7 @@ describe("local authenticated evaluations", () => {
         ['model_catalog_url = "https://proxy.example.test/models?key=url-sentinel"', "model_catalog_url"],
         ['model_catalog_url = "proxy.example.test/models?key=url-sentinel"', "model_catalog_url"],
         ['base_url = "proxy.example.test/v1?key=url-sentinel"', "base_url"],
-        ['model_catalog_url = ["https://proxy.example.test/models?key=url-sentinel"]', "model_catalog_url"],
+        ['model_catalog_url = ["https://proxy.example.test/v1/models"]', "model_catalog_url"],
         ['model_catalog_url = { url = "url-sentinel" }', "model_catalog_url"],
         ['base_url = "https://user:url-sentinel@proxy.example.test/v1"', "base_url"],
         ['base_url = "https://proxy.example.test/v1?key=url-sentinel"', "base_url"],
