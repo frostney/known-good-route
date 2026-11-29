@@ -70,7 +70,7 @@ it is no gate and its adapter posts no trigger.
    checks, applicable project instructions, active review automation,
    terminal states, unresolved-thread count, and unanswered inline-automation-
    thread count. Establish the complete PR specification from the user request,
-   linked issue or confirmed mini-spec, required behavior, PR body, product
+   linked issue, required behavior, PR body, product
    docs, ADRs or durable decisions, and the nearest Definitions of Ready and
    Done. Label any claim inferred from the current change rather than a source.
 2. If an ordinary branch needs a baseline update under `git-workflow`'s
@@ -117,9 +117,7 @@ it is no gate and its adapter posts no trigger.
    in-scope requirement gap except a finding step 4 classified as not
    selected by policy; that classification stands. Continue established repairs; stop dependent work
    only for a material decision or a blocker after safe alternatives are
-   exhausted. An unresolved required finding prevents readiness. If
-   `/code-review` is unavailable, perform the same bounded review and fix pass
-   directly.
+   exhausted. An unresolved required finding prevents readiness.
 6. Run `/test-against-spec fix` when it is available, even when the project
    gate passes. Otherwise perform the same black-box test directly against the
    explicit PR specification. Do not use source, unit tests, mocks or

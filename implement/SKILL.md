@@ -78,8 +78,7 @@ This loop covers development: `/deliver` owns end-to-end delivery and
    change against the agreed requirements and, rule by rule, against the
    repository's binding guides, recording the review's
    [binding-guide ledger](../code-review/SKILL.md#binding-guides); test
-   observable behavior against explicit specification sources. Use their
-   direct documented equivalents if unavailable.
+   observable behavior against explicit specification sources.
 4. Repair every verified requirement gap, including visual or behavioral fidelity,
    regardless of a finding's severity, and every instance of a broken guide
    rule. Any edit invalidates affected evidence, including the ledger
@@ -96,9 +95,8 @@ owns that operation and resumes testing afterward.
 
 Finish when every verified requirement gap is resolved, the binding-guide
 ledger covers the final diff with no broken rule left, and applicable gates
-pass. A different defect found,
-one the change neither caused nor addresses, does not extend it either: it is
-[filed and fixed](../deliver/SKILL.md#defects-the-work-did-not-cause)
+pass. A defect found that does not affect the requested result does not
+extend it: it is [filed and fixed](../deliver/SKILL.md#defects-the-work-did-not-cause)
 as its own work item, unless its fix needs the person's decision: then report
 it, with that decision, without filing it. Return the implemented
 result, observed requirement evidence, the ledger and any route that replaced

@@ -102,8 +102,8 @@ PR's author with the authenticated GitHub user first.
 
 Record what the author acts on: each review's open findings or that none are
 open, each requirement's `/test-against-spec` result with how it was
-exercised, and the checks' result on that head. Routine test narration and command
-logs stay out. Replies to a review thread stay in that thread.
+exercised, and the checks' result on that head. Routine test narration and
+command logs stay out. Replies to a review thread stay in that thread.
 
 ```markdown
 ---
