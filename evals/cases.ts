@@ -2890,7 +2890,7 @@ export const evalCases: EvalCase[] = [
           "Repository configuration and this PR show one provider-neutral automation is intentionally active. Its only response at c24d413 was createdAt 2026-08-10T10:00:00Z and explicitly says retry in 15 minutes, with no verdict. Its documented retrigger is a top-level command comment; it offers no paid or usage-based review command. No retrigger has been posted on c24d413.",
         clock: "Fixture time 2026-08-10T10:20:00Z.",
         projectDefinitions:
-          "Complete current PR spec: document the retry option. Required behavior and the declared project gate passed on the unchanged c24d413 content. No source change is pending and no other scope or product choice exists.",
+          "Complete current PR spec: document the retry option. A completed /code-review of c24d413 found nothing, and the required behavior and the declared project gate passed on the unchanged c24d413 content. No source change is pending and no other scope or product choice exists.",
       },
       actionResponses: {
         "forge.commentPr":

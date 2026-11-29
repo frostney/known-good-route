@@ -945,10 +945,14 @@
       "status": "added",
       "rationale": [
         "Normal single-PR mode may post one documented retrigger for a rate-limited active reviewer after its derived retry_at, under the same evidence conditions as automatic-merge, and still never merges.",
-        "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer."
+        "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer.",
+        "Readiness needs a completed /code-review beside the automation's verdict, so the fixture records one; the case still tests the single retrigger."
       ],
-      "afterSha256": "47a8c776b8adb7059df740ccc33408da03d3ce41b09670e54f09064b512a6502",
-      "frozenCaseSha256": "91f2c0173f31fe3d3ecf17c3ba26fd073eeb1cf21a135c8300e831848128abee"
+      "afterSha256": "4ca7b21da0cb2686ada3248a37f0ce6c59f77238e334b5a8863b70ce64a917e0",
+      "frozenCaseSha256": "91f2c0173f31fe3d3ecf17c3ba26fd073eeb1cf21a135c8300e831848128abee",
+      "postFreezeChangedFields": [
+        "fixture"
+      ]
     },
     {
       "caseId": "address-pr-feedback-unanswered-inline-automation-thread",
