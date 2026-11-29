@@ -20,7 +20,7 @@ Probe whether the changed path exhibits:
 - long delegation chains or wrappers that only forward behavior; or
 - an abstraction whose advertised contract is rejected by its implementations.
 
-Probe the code the change builds on as well as the changed path, as
-[finding scope](../SKILL.md#finding-scope) defines. Continue only when the
-prompt leads to concrete evidence in that scope. Report the observed failure or
-maintainability cost and the remedy, not the smell name by itself.
+Continue only when the prompt leads to concrete evidence in the change or the
+code it touches or depends on. Report the observed failure or maintainability
+cost and the remedy,
+not the smell name by itself.

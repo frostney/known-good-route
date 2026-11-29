@@ -14,21 +14,27 @@ metadata:
 # Test against spec
 
 Establish whether the delivered behavior matches the explicit specification.
-Report by default. With the exact `fix` qualifier, fix observed in-scope gaps
+When this session wrote the change, run this skill in a fresh context, a
+subagent or separate process given the specification sources and the change,
+not the author's reasoning. Report by default. With the exact `fix` qualifier, fix observed in-scope gaps
 and retest them. This skill does not replace or run source review or the
 repository's full project gate; the caller owns those, and source review and
 unit-test success alone are not behavior evidence.
 
-Reuse recorded real-interface evidence when the implementation, requirement,
-environment, and inputs match, except that fix mode reproduces each failure
+Reuse this skill's recorded result for a requirement when the implementation,
+requirement, environment, and inputs match; the author's development runs are
+not such a result, except that fix mode reproduces each failure
 first-hand before fixing it. Run missing or invalidated behavior checks after
 changes, failures, or unresolved concerns.
 
 ## Boundaries
 
-- Derive expected behavior only from the user request, issue, confirmed
-  mini-spec, product documentation, ADR, or another explicit decision. Never
-  infer it from the implementation. Stop for a
+- Derive expected behavior only from the user request, issue, a mini-spec the
+  person confirmed, product documentation, ADR, or another explicit decision.
+  Where they leave a requirement vague, derive from those same sources what
+  the feature's user must be able to do, including its failure, empty and
+  boundary paths, and label it derived. Never infer it from the implementation
+  or from a mini-spec its author wrote that nobody confirmed. Stop for a
   [material](../deliver/SKILL.md#decisions-that-belong-to-the-person)
   conflict or ambiguity.
 - Test externally observable outcomes. Use the rendered product for user-facing
@@ -38,9 +44,9 @@ changes, failures, or unresolved concerns.
   the user's reference or acceptance criteria; passing metrics alone cannot
   establish visual fidelity or usability.
 - Do not use implementation source, test source, unit tests, mocks, snapshots,
-  or a patch as evidence that behavior works. Requirements with no executable
-  behavior are outside this skill's scope and belong to code review or the
-  project gate.
+  or a patch as evidence that behavior works. Only a requirement that no
+  interface can observe, such as how the code is structured, is outside this
+  skill's scope and belongs to code review or the project gate.
 - Prefer a preview deployment when it is available and tied to the exact
   revision under test. Use the local environment when no suitable preview
   exists or when local execution is needed to cover the current working change.
@@ -73,11 +79,13 @@ changes, failures, or unresolved concerns.
    present, before inspecting implementation source, and follow it for every
    failed requirement.
 
-Return a structured summary in the active workflow, not a committed or ignored
-artifact. Include the tested revision, environments, specification sources,
+Return a structured summary to the caller, which records it on the pull
+request in its
+[review note](../agent-writing/references/pr-descriptions.md#review-and-status-results),
+not as a committed or ignored artifact. Include the tested revision, environments, specification sources,
 each requirement labeled `passed`, `failed`, `unverified`, or `out of scope`
 with its evidence or limitation, fixes and changed files when applicable, and whether any
-behavior remains failed or unverified. Started directly, continue under the
+behavior remains failed or unverified; either leaves the change unaccepted. Started directly, continue under the
 [delivery settings](../deliver/SKILL.md#delivery-settings); with
 `entry-points: deliver`, the tested change, including any fix, goes on to
 `/deliver`, which reviews, gates and publishes it up to the configured endpoint

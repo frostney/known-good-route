@@ -3,11 +3,8 @@
 Read this when the user selects `fix <finding IDs>` or `fix-all`. The
 authorization and stop boundaries in `SKILL.md` still apply.
 
-- Implement each selected finding's remedy where its cause is, including code
-  outside the diff that the change builds on. A remedy is done when it removes
-  the cause, not when the diff is smallest. Leave a `pre-existing` finding to
-  the caller's defect route unless the user selected it. The coordinator
-  makes every edit.
+- Implement each remedy where its cause is, without expanding the agreed
+  change. The coordinator makes every edit.
 - Promote a useful repro into a regression test; otherwise remove it.
 - Rerun affected behavioral probes and project checks once after the fixes, then
   report fixed and unresolved IDs with observed results. Do not start an

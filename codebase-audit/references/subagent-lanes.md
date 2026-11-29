@@ -17,8 +17,8 @@ final findings, remediation batches, and report.
    conclusion.
 3. Require each worker to return its lane ID, assigned capability and
    perspectives, bounded scope, inspected supporting context, exact probes and
-   observed results, candidate findings with evidence, impact, and remedy,
-   each documented decision tested with its evidence, verified claims, limitations, and `complete` or `incomplete` status.
+   observed results, candidate findings with evidence, impact, and
+   remedy, verified claims, limitations, and `complete` or `incomplete` status.
 4. Validate every candidate against the current checkout, apply the
    de-duplication checks in `SKILL.md`, reconcile conflicts across lanes, then assign
    final IDs, severities, categories, remediation batches, and conclusions. Do

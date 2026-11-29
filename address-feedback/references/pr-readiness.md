@@ -15,15 +15,10 @@ Record the repository, PR number or URL, and final head object ID. A PR is
 - every requirement without executable behavior has current evidence from code
   review or the project gate;
 - the repository's declared gate passed for that same final content;
-- that final content has a completed `/code-review` result and a
-  `/test-against-spec` result, both recorded in the PR's
-  [review note](../../agent-writing/references/pr-descriptions.md#review-and-status-results),
-  with every finding fixed or dispositioned and every requirement's result
-  stated;
-- when the repository or the person's instructions name another reviewer,
-  such as Codex, that reviewer's completed review of the final content, with
-  every finding fixed or dispositioned; it is added to the two results above
-  and never replaces them;
+- that final content has a completed `/code-review` and, when the repository
+  or the person's instructions name another reviewer, that reviewer's
+  completed review too, each with every finding fixed or dispositioned and
+  recorded on the PR with the `/test-against-spec` result;
 - every check and commit status on that head is terminal and passed, whether
   or not the repository requires it for merging; skipped and neutral count as
   passed, and of several runs from one source only the newest counts;

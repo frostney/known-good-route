@@ -99,7 +99,8 @@ readiness. Recording a walkthrough does not replace behavior testing.
    applicable project instructions, product docs, ADRs or durable decisions,
    the nearest `DEFINITION_OF_READY.md`, and the completion evidence supplied by
    the implementation workflow. If no source states the claim, reconstruct the
-   narrowest claim supported by the commits and diff and label it as inferred.
+   outcome the request and product documentation intend, not only what the
+   commits and diff do, and label it as inferred.
 5. Apply `/code-review fix-all` and `/test-against-spec fix` to the current
    requirements and change. Reuse only results whose content, command,
    environment and coverage still match; run missing or stale review and

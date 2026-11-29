@@ -13,23 +13,25 @@ validation, verdict, and report.
    lanes instead. Group only tightly coupled findings. Exact-file and
    prior-findings inputs retain their normal intersection rules.
 3. Give each worker its lane ID, assigned review axis or finding IDs, exact
-   scope including the mapped [finding scope](../SKILL.md#finding-scope) and
-   the documented decisions to test, claim or source finding, comparison boundary or baseline, the path of
+   scope, claim or source finding, comparison boundary or baseline, the path of
    every listed [binding guide](../SKILL.md#binding-guides), and known
-   evidence. Each worker opens every guide and, as that section describes,
+   evidence. When this session wrote the change, give the claim as its sources
+   state it and the evidence as observed results, not your account of the
+   change or why it is right. Each worker opens every guide and, as that section describes,
    checks every rule that bears on its axis or findings across its complete
    scope, searching the whole diff after a first instance. A worker may inspect
    and run the safe probes allowed by this skill, but it must not edit, create
    persistent or external side effects, delegate further, assign final finding
    IDs or severities, or issue a verdict.
 4. Require each worker to return its lane ID, assigned review axis or findings,
-   bounded scope, the code outside the diff it judged, exact probes and
-   observed results, a binding-guide ledger row for each rule it checked, every
-   evidence-supported candidate with evidence, origin, impact, gain, if not
+   bounded scope, inspected supporting context, exact probes and observed
+   results, a binding-guide ledger row for each rule it checked, every
+   evidence-supported candidate with evidence, impact, gain, if not
    done, remedy, and any uncertainty or limitation, verified claims, limitations, and
    `complete` or `incomplete` status. Workers do not apply a severity or
    reporting threshold; the coordinator owns candidate filtering.
-5. Validate every candidate against the current checkout, apply the
+5. Validate every candidate against the current checkout, dropping one only on
+   evidence that it is wrong, apply the
    de-duplication checks in `SKILL.md`, reconcile conflicts across lanes, then
    assign final IDs, severities, categories, and verdict. Merge the lanes'
    ledger rows and check directly every guide section no lane recorded. Do not

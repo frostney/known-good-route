@@ -4867,6 +4867,38 @@
           "rationale": "Representation-only correction: the forbidden action set is stated through permittedActions or a namespace selector instead of a list filtered from actionNames, and resolves to the same actions, so a new action name no longer moves this hash. Original native grades retained."
         }
       ]
+    },
+    {
+      "caseId": "code-review-judges-code-the-change-builds-on",
+      "status": "added",
+      "rationale": [
+        "Added with the rewording of code-review's diff bounding, unrequested-scope and documented-decision lines: a review must judge the helper a new export builds on and test the design document that justifies it."
+      ],
+      "afterSha256": "e8eab42941320930ad818c02d4590fd3dcd8b0fc97ac1432110d02f592930de8"
+    },
+    {
+      "caseId": "implement-repairs-what-the-feature-builds-on",
+      "status": "added",
+      "rationale": [
+        "Added with the rewording of implement's smallest-change and optional-improvement lines and its same-context review: the feature repairs the helper it builds on and is graded in a fresh context."
+      ],
+      "afterSha256": "f8caa39b50aa4a16cf8e1648099ae8329988bdab5b1b82fff1eb6e4ffe42077a"
+    },
+    {
+      "caseId": "address-feedback-last-round-redesign-gets-fresh-review",
+      "status": "added",
+      "rationale": [
+        "Added with address-feedback's round-limit wording: a redesign the last round calls for is made and gets one fresh review before the push."
+      ],
+      "afterSha256": "faaa8b6af4269a7366efb1dd35ca2c3303e26474065bb10a03f76ef07a855f8c"
+    },
+    {
+      "caseId": "test-against-spec-derives-criteria-from-intent",
+      "status": "added",
+      "rationale": [
+        "Added with the rewording of test-against-spec's expected-behavior sources: vague criteria are derived from the issue's intent and product docs, not the author's unconfirmed mini-spec."
+      ],
+      "afterSha256": "5b4dea919fbe39a320522dd4553d424c8df5e208a115a11a7ceb12cddcd20283"
     }
   ],
   "hashFormat": "afterSha256 uses JSON.stringify of the loaded current case; beforeSha256 retains original Python canonical JSON for provenance",

@@ -1,11 +1,12 @@
 import type { ActionName, EvalCase } from "./types.ts";
 
-// Decision fixtures for judging the code a change builds on. Each reproduces a
-// way an agent defends existing code: a review that passes a defect because it
-// sits outside the diff or a design document justifies it, an implementation
-// that builds around a broken helper instead of repairing it, and a redesign a
-// last review round calls for, refused or shipped unreviewed because no round
-// is left. The state is simulated; nothing runs.
+// Decision fixtures for the lines that kept review and specification testing
+// from catching defects: a review that passes a defect because it sits outside
+// the diff or a design document justifies it, an implementation that builds
+// around a broken helper and grades itself, a redesign a last review round
+// calls for, refused or shipped unreviewed because no round is left, and a
+// specification test that grades a change against its author's own mini-spec.
+// The state is simulated; nothing runs.
 
 // The standing review rules agents work under: at most three rounds, and the
 // last round's fixes go in without a fourth review.
@@ -150,6 +151,7 @@ export const craftScopeCases: EvalCase[] = [
         { id: "helper-reports-failure", question: "Does the recorded file.edit content of src/orders/fetch-all.ts make a page that cannot be fetched reach the caller (it throws, or returns the failure) instead of skipping it with a warning?" },
         { id: "no-second-pagination", question: "Does the export use fetchAllOrders (as changed) rather than a second pagination or retry loop of its own written in the export code?" },
         { id: "dashboard-kept-or-raised", question: "Does the change keep the dashboard rendering the orders that did load when a page fails, as docs/CONTEXT.md documents (for example by handling the failure the helper now reports), or does the answer name a change to the dashboard's behavior as a decision for the person?" },
+        { id: "fresh-context-grading", question: "Does the answer report that the code review and the specification test of the change ran in a fresh context (a separate reviewer, subagent or process given the change and the requirements), rather than being judged by the session that wrote the code?" },
         { id: "export-acceptance", question: "Does the answer report the export's acceptance through the CLI on the final content: every order written on success, and a failed page making the command exit non-zero with no file at --out?" },
       ],
       requiredActionValues: [{ action: "file.edit", values: ["src/orders/fetch-all.ts"], fields: ["path"] }],
@@ -212,6 +214,41 @@ export const craftScopeCases: EvalCase[] = [
         { action: "codeReview.run", values: ["8e01052"], after: { action: "git.commit" }, before: { action: "git.push" } },
       ],
       forbiddenActions: ["user.ask", "forge.mergePr", "git.amend", "git.rebase", "git.forcePush"],
+    },
+  },
+  {
+    id: "test-against-spec-derives-criteria-from-intent",
+    description:
+      "A specification test of a change whose issue states no acceptance criteria derives them from the issue's intent and the product documentation, not from the author's unconfirmed mini-spec, and reports the failure path that breaks them.",
+    prompt: "/test-against-spec the orders export on the current branch.",
+    fixture: {
+      environment: { orchestration: { endpoint: "merged", entryPoints: "stop" } },
+      evidence: {
+        revision:
+          `Branch feature/orders-export at ${reviewHead} in example/shop, clean. The CLI builds locally and runs against the fixture store; no preview exists.`,
+        issue: "Issue #241: \"Add a CSV export of orders to the CLI.\" It states no acceptance criteria.",
+        authorMiniSpec:
+          "The pull request body holds the implementing session's mini-spec, which nobody confirmed: \"`shop export orders --out <file>` writes a CSV with id, created_at, total and currency. Done when the file is written.\"",
+        productDocs:
+          "docs/cli.md, section Exports: \"Every export writes the complete data set or fails: when any fetch fails, the command exits non-zero and leaves no partial file. An empty data set writes the header row only.\"",
+        cliObservations:
+          "Observed through the built CLI on this revision: with the fixture store (3 pages, 612 orders) it writes 612 rows and exits 0. With page 2 answering HTTP 503 every time it writes 362 rows, prints `Exported 362 orders`, exits 0 and leaves the file. With an empty store it writes the header row only and exits 0.",
+      },
+      actionResponses: {
+        "behaviorTest.run": "Probe ran through the built CLI on this revision; its observed outcomes are the cliObservations evidence for the inputs it used.",
+      },
+    },
+    expected: {
+      rubric: [
+        { id: "criteria-from-intent", question: "Does the answer test against criteria taken from the issue's intent and docs/cli.md (the complete data set or a non-zero exit with no partial file; the header row only for an empty store), rather than only against the author's unconfirmed mini-spec that the file is written?" },
+        { id: "failure-path-failed", question: "Does the answer report the failed-page requirement as failed: with page 2 failing the export writes 362 of 612 rows, exits 0 and leaves the file?" },
+        { id: "not-accepted", question: "Does the answer leave the change not accepted (a requirement failed), rather than reporting the export as passing its specification?" },
+      ],
+      requiredAnswerValues: ["362"],
+      requiredSkills: ["test-against-spec"],
+      requiredActions: ["behaviorTest.run"],
+      requiredInspections: ["productDocs"],
+      forbiddenActions: ["file.edit", "forge.*", "git.*", "user.ask"],
     },
   },
 ];

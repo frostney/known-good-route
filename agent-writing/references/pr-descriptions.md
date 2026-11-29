@@ -100,30 +100,18 @@ PR's author with the authenticated GitHub user first.
   change what the author must do, because edits do not notify. When a re-check
   only confirms fixes, edit the latest such comment instead.
 
-Record what the author acts on and what shows the change was checked:
-
-- the `/code-review` verdict, and each finding with its origin and
-  disposition: fixed, declined with the reason, or filed as its own issue with
-  the link;
-- the `/test-against-spec` result for each requirement, `passed`, `failed`,
-  `unverified` or `out of scope`, with how it was exercised through the real
-  interface in a few words;
-- each other review's open findings, or that none are open;
-- the checks' result on that head.
-
-Routine test narration and command logs stay out. Replies to a review thread
-stay in that thread.
+Record what the author acts on: each review's verdict and open findings or
+that none are open, each requirement's `/test-against-spec` result with how it
+was exercised, and the checks' result on that head. Routine test narration and command
+logs stay out. Replies to a review thread stay in that thread.
 
 ```markdown
 ---
 
 Edit: `1a2b3c4` reviewed
 
-- Code review: APPROVE. CR-1 (`builds-on`, the shared fetch helper dropped a
-  failed page) fixed; CR-2 (`pre-existing`) filed as #88.
-- Spec test: export of every order passed (CLI against a store with three
-  pages); a failed page stops the export with an error passed (CLI with the
-  second page failing).
-- Codex review: three rounds, none open.
+- Code review: two findings fixed, none open.
+- Spec test: the export of every order passed through the CLI; a failed page
+  exits 1 with no file, passed.
 - CI: every workflow run passed on `1a2b3c4`.
 ```
