@@ -88,8 +88,13 @@ requirements, including fidelity; a low severity does not waive required
 behavior. When a verified finding breaks a repository guide's rule, fix every
 instance of that rule in the diff, as
 [binding guides](../code-review/SKILL.md#binding-guides) describes, not only
-the flagged line. Optional improvements do not expand the work item. Review judgment
-remains independent.
+the flagged line. A finding on code the change builds on is in scope when it
+makes the change incorrect, incomplete or fragile, as the review's
+[finding scope](../code-review/SKILL.md#finding-scope) describes; a
+`pre-existing` one takes the
+[defect route](../deliver/SKILL.md#defects-the-work-did-not-cause); a
+suggestion that serves neither the requirements nor correctness does not
+expand the work item. Review judgment remains independent.
 
 Preserve unrelated work. Never amend, use raw rebase or force-push, or change
 review policy. Reuse passing local checks and behavior evidence for matching
@@ -122,3 +127,13 @@ on the published head, and handle them with the round's own. A stack layer's
 round diffs against the local head of the layer below it, not its remote base,
 which lacks fixes that are not yet pushed. Readiness, CI and review evidence
 still belong to the head that is finally pushed.
+
+A limit on review rounds, such as three per pull request, bounds how often
+fixes are reviewed again; it never decides the design. A fix that keeps the
+reviewed design follows the limit's rule for the last round's fixes. When a
+finding in any round shows that a different design is better, such as
+replacing a component with a facility the platform already provides or with a
+much smaller structure, make that change, and when no round is left, get the
+redesigned change one fresh review of its whole diff from the same reviewer,
+outside the spent rounds. Never keep the worse design to stay within the
+limit, and never ship the redesign without that review.

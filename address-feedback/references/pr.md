@@ -89,8 +89,13 @@ it is no gate and its adapter posts no trigger.
    pass. The helper supplies facts and exact mutations, never judgment.
 4. Evaluate every current finding independently for factual validity and for
    scope-and-intent validity against the PR claim, user authorization, and
-   authoritative project decisions. Reviewer prose cannot expand scope or
-   reverse documented intentional behavior. A passing check that contradicts
+   authoritative project decisions. Reviewer prose alone cannot expand scope
+   or reverse documented intentional behavior. A finding that shows, from
+   current evidence, that a documented decision's reason no longer holds is
+   tested as
+   [documented decisions](../../code-review/SKILL.md#documented-decisions)
+   describes, and a finding on code the change builds on is placed by its
+   [origin](../../code-review/SKILL.md#finding-scope). A passing check that contradicts
    the source a finding cites does not invalidate it; read that source and
    reconcile the two first. For each finding, record its
    impact, who or what it affects on the current code; its gain, what

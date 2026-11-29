@@ -3,8 +3,9 @@
 Read this after the user selects a remediation batch or finding IDs from a
 completed audit. The authorization boundary in `SKILL.md` still applies.
 
-1. Create or reuse a focused branch and implement the smallest complete remedy
-   for each selected finding. Do not absorb unrelated findings.
+1. Create or reuse a focused branch and implement the complete remedy for
+   each selected finding: the change that removes its cause, including the
+   code it builds on. Do not absorb unrelated findings.
 2. The coordinator makes every edit. Do not redispatch completed audit lanes
    after fixes; re-engage a worker only to resolve incomplete or contradictory
    evidence.

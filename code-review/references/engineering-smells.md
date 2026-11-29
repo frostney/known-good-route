@@ -1,7 +1,7 @@
 # Engineering smell prompts
 
 Read this only when structural evidence suggests a design problem but its impact
-or smallest remedy is not yet clear. These are prompts for investigation, never
+or remedy is not yet clear. These are prompts for investigation, never
 hard rules or automatic findings. Repository standards and observed behavior
 override them.
 
@@ -20,6 +20,7 @@ Probe whether the changed path exhibits:
 - long delegation chains or wrappers that only forward behavior; or
 - an abstraction whose advertised contract is rejected by its implementations.
 
-Continue only when the prompt leads to concrete evidence in the bounded change.
-Report the observed failure or maintainability cost and the smallest remedy,
-not the smell name by itself.
+Probe the code the change builds on as well as the changed path, as
+[finding scope](../SKILL.md#finding-scope) defines. Continue only when the
+prompt leads to concrete evidence in that scope. Report the observed failure or
+maintainability cost and the remedy, not the smell name by itself.

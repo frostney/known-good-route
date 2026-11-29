@@ -18,14 +18,16 @@ metadata:
 
 Establish whether the requested review scope is correct, necessary, clear, and
 ready for its claimed use. Without an explicit file or prior-findings input,
-review the complete change. Review first; remediate only in an authorized fix
-mode.
+review the complete change and the code it builds on, as
+[finding scope](#finding-scope) defines. Review first; remediate only in an
+authorized fix mode.
 
 ## Operations, remediation, and boundaries
 
 Choose one operation before gathering evidence:
 
-- **Fresh review:** judge the bounded change and issue a review verdict.
+- **Fresh review:** judge the bounded change and the code it builds on, and
+  issue a review verdict.
 - **Targeted revalidation:** recheck selected prior findings without judging the
   change as a whole.
 - **Combined:** perform both only when the user explicitly requests a fresh
@@ -133,13 +135,45 @@ follows the prior-findings reference instead.
    add UI/accessibility, trust boundaries, persistence/migrations, concurrency,
    compatibility, deployment/rollback, observability, or performance only when
    the change touches those concerns.
-8. Measure churn for every changed file in the finding scope and, where history
+8. Map the [finding scope](#finding-scope): the code outside the diff that the
+   change touches or depends on, and each documented decision that justifies
+   it.
+9. Measure churn for every changed file in the finding scope and, where history
    can identify it reliably, each changed function, method, class, or module.
    Follow renames, state the history window, and record touch count and line
    churn. Use the repository's declared churn window or 90 days when none
    exists. Prefer its code-health tool; otherwise use Git file history and
    `git log -L` for stable symbols. Label file-level fallback when symbol
    history is unavailable.
+
+## Finding scope
+
+The diff is where a review starts, not where its judgment stops. The finding
+scope is the change plus the code it touches or depends on: the functions,
+modules, data shapes, configuration and designs it calls, extends, copies or
+works around, and the callers whose behavior it changes. Judge all of it
+against the same bar: the requirements, the binding guides and the review axes
+below. Code the change neither touches nor depends on stays outside.
+
+Give each finding its origin:
+
+- `change`: the problem is in the diff.
+- `builds-on`: the problem is in code outside the diff and makes the change
+  incorrect, incomplete or fragile, or the change spreads it further. A helper
+  that swallows a failure the new behavior depends on, a second implementation
+  of a concept that the change adds a caller to, and a design whose own
+  complexity keeps the new behavior from being verified are all `builds-on`
+  problems. It is a finding against the change, at the severity the same
+  defect would earn inside the diff, and its remedy goes where the cause is,
+  not into a workaround in the change.
+- `pre-existing`: the problem is in code the change touches or depends on, has
+  concrete impact of its own, and does not reach the change. It does not hold
+  this change back. Its route is the
+  [defect route](../deliver/SKILL.md#defects-the-work-did-not-cause): filed
+  and fixed as its own work item. Leave out a pre-existing nitpick.
+
+A finding never fails for being older than the change, and a larger diff is
+not itself a finding.
 
 ## Generate evidence
 
@@ -207,8 +241,7 @@ when active, is defined in its reference.
 
 ### De-duplication
 
-Apply four separate checks across the bounded change and its minimum supporting
-context:
+Apply four separate checks across the finding scope:
 
 - **Implementation:** find repeated code, logic, tests, fixtures, configuration,
   schemas, workflows, documentation, or competing representations of one
@@ -221,14 +254,18 @@ context:
 - **Output:** combine candidates with the same cause, impact, and remedy into one
   finding, preserve provenance, and explicitly reconcile contradictory evidence.
 
-Do not expand finding scope beyond the bounded change. Duplication visible only
-in supporting context can support an in-scope finding but is not a separate
-finding there.
+Duplication between the change and code it builds on is a finding against
+the change. Duplication found only in the code it builds on takes its origin
+under [finding scope](#finding-scope).
 
 ### Claim and specification
 
-Find missing or partial requirements, incorrect behavior, and unrequested scope.
-Cite the originating requirement or identify the claim as inferred.
+Find missing or partial requirements and incorrect behavior, including those
+that code the change builds on causes. Cite the originating requirement or
+identify the claim as inferred. Report unrequested scope only for changed code
+that serves neither a requirement nor the correctness of what the change
+builds on: repairing or simplifying code the change depends on, so that the
+requirement works properly, is part of the change.
 
 ### Engineering quality
 
@@ -236,7 +273,8 @@ Cite the originating requirement or identify the claim as inferred.
   concurrency, idempotency, deletions, and side effects where relevant.
 - Search the live repository before accepting new helpers, patterns, formats, or
   abstractions. A second representation or implementation of the same concept
-  is a defect unless the repository documents why it exists.
+  is a defect unless a documented reason for it still holds, as
+  [documented decisions](#documented-decisions) describes.
 - Prefer deletion, reuse, direct control flow, and existing dependencies. Report
   dead paths, duplication, speculative layers, needless wrappers, one-use
   indirection, and custom code already provided by the platform or dependencies.
@@ -251,8 +289,26 @@ Cite the originating requirement or identify the claim as inferred.
   co-signal.
 - Treat generic best practice and remembered library behavior as leads only.
   Verify findings against the checked-out code, exact installed version, and
-  current official documentation or source. Repository decisions override
-  generic preferences.
+  current official documentation or source. A repository decision overrides
+  a generic preference while current evidence still supports it.
+
+### Documented decisions
+
+A design document, ADR, context file, `AGENTS.md` note or code comment that
+justifies a choice is a claim to test, not a reason to drop a finding. However
+large or detailed the document, check the reason it states against current
+evidence: the code as it is now, the locked dependency versions and their
+current documentation, the requirement at hand, and the bar of these axes.
+
+- Drop a finding only when that evidence still supports the documented choice,
+  and name in the report the decision and the evidence that supports it.
+- When the stated reason no longer holds, or the choice costs more than the
+  problem earns, report the finding and cite the document beside the evidence
+  that overtakes it. For example, a workaround documented as needed because a
+  library lacked a feature is a finding once the locked version provides it.
+- A documented product behavior that the finding would change stays a
+  [decision for the person](../deliver/SKILL.md#decisions-that-belong-to-the-person):
+  report the finding with that decision rather than dropping it.
 
 ## Fresh-review report
 
@@ -261,7 +317,8 @@ tooling and audits match them literally, so a paraphrase breaks the handoff.
 Use these terms verbatim for the lane map, review axes, lane statuses, and
 roles: `review-axis-to-lane map`; `de-duplication`,
 `claim and specification`, `engineering quality`, `discoverability`;
-`complete`, `incomplete`; `coordinator`, `worker`. A plain-language gloss may
+`complete`, `incomplete`; `coordinator`, `worker`; `change`, `builds-on`,
+`pre-existing`. A plain-language gloss may
 follow a term but never replaces it. When lanes ran, label that section with
 the map's term and describe your own role there as the `coordinator`. A short
 report may compress wording but keeps every applicable field below.
@@ -287,14 +344,18 @@ Include:
   coordinator-completed fallback with its reason, or that none was needed;
 - the binding guides listed and the binding-guide ledger, or that none was
   found;
+- the finding scope: the code outside the diff that was judged, and each
+  documented decision tested, with the evidence that kept or overtook it;
 - the churn window, symbol/file coverage, and architectural-risk hotspots;
 - exact probes and checks with observed results;
 - de-duplication coverage, coalesced evidence sources, and merged or conflicted
   candidate findings;
 - actionable findings as
   `[CR-N][BLOCKING|IMPORTANT|IMPROVEMENT|NITPICK][CLAIM|QUALITY|ARCHITECTURE_RISK|
-  DISCOVERABILITY]
-  file:line: evidence, impact, gain, if not done, smallest remedy`;
+  DISCOVERABILITY][change|builds-on|pre-existing]
+  file:line: evidence, impact, gain, if not done, remedy`. The remedy removes
+  the cause where it is, which may be outside the diff or a change of design;
+  it is not the smallest edit that hides the symptom;
 - verified claims, static-only or unreached areas, and retained probe artifacts.
 
 Render every literal repository path, filename including extensionless files,
@@ -326,7 +387,10 @@ left. Where the repository has a policy for deciding from them, that policy
 decides which findings are acted on, and a finding it declines is resolved by
 that decline.
 
-Unresolved `BLOCKING` or `IMPORTANT` findings prevent readiness. Optional polish
-does not block readiness, but every verified gap against the agreed requirements
-must be resolved regardless of severity; assigning it a lower severity does not
+Unresolved `BLOCKING` or `IMPORTANT` findings of origin `change` or
+`builds-on` prevent readiness. A `pre-existing` finding does not, once the
+caller has filed it, or found the open issue that tracks it, for its own fix.
+Optional polish does not block readiness, but every verified gap against the
+agreed requirements must be resolved regardless of severity, including a gap
+that code the change builds on causes; assigning it a lower severity does not
 waive it.

@@ -88,6 +88,10 @@ The complete stack is `ready` only when all conditions are simultaneously true:
 - every current member is reviewed and covered;
 - every required behavior has observed black-box evidence on the final
   integrated top tree;
+- that tree has the `/code-review` and `/test-against-spec` results, and any
+  named reviewer's review, that the
+  [PR gate](pr-readiness.md#terminal-exact-head-gate) requires, recorded on
+  the stack's pull requests;
 - the declared project gate passed for that same final content;
 - every check on every member's head is terminal and passed, counted as the
   [PR gate](pr-readiness.md#terminal-exact-head-gate) counts them;

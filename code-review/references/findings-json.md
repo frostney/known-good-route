@@ -45,6 +45,7 @@ Each finding contains:
   "id": "CR-N",
   "severity": "BLOCKING | IMPORTANT | IMPROVEMENT | NITPICK",
   "category": "CLAIM | QUALITY | ARCHITECTURE_RISK | DISCOVERABILITY",
+  "origin": "change | builds-on | pre-existing",
   "title": "string",
   "location": {"path": "string", "line": 1, "symbol": "string or null"},
   "evidence": ["string"],
@@ -58,8 +59,9 @@ Each finding contains:
 }
 ```
 
-`gain` and `ifNotDone` were added within schema version 2; a reader accepts
-a version 2 finding without them.
+`gain`, `ifNotDone` and `origin` were added within schema version 2; a
+reader accepts a version 2 finding without them and reads a missing `origin`
+as `change`.
 
 For `ARCHITECTURE_RISK`, replace `churn: null` with:
 

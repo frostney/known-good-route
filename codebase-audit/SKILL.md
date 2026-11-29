@@ -154,8 +154,18 @@ the external impact part of the repository finding.
   reverts, competing representations, broad blast radius, unstable interfaces,
   or weak regression coverage. Cite the window, touch count, granularity, and
   co-signal.
-- Suppress generic advice when repository evidence documents a deliberate
-  alternative. Every best-practice finding must cite current project and
+- Treat a documented design choice, in design notes, ADRs, context files,
+  `AGENTS.md` or code comments, as a claim to test, not an exemption, however
+  large or detailed the document. Check the reason it states against current
+  evidence: the code as it is now, the locked dependency versions and their
+  current documentation, and the bar of these checks. Drop a finding only when
+  that evidence still supports the documented choice, and name the decision
+  and that evidence in the report. When the reason no longer holds, or the
+  choice costs more than the problem earns, report the finding and cite the
+  document beside the evidence that overtakes it. A documented product
+  behavior the finding would change stays a
+  [decision for the person](../deliver/SKILL.md#decisions-that-belong-to-the-person).
+- Every best-practice finding must cite current project and
   authoritative-source evidence plus the concrete simplification or risk.
 
 ## Report
@@ -172,12 +182,15 @@ Lead with the highest-value current conclusion. Include:
   lane's `complete` or `incomplete` status, and every coordinator-completed
   fallback with its reason, or that none was needed;
 - the churn window, symbol/file coverage, and architectural-risk hotspots;
+- each documented decision tested, with the evidence that kept or overtook it;
 - exact probes and project gates with observed results;
 - de-duplication coverage across implementation, work, evidence, and output,
   including coalesced sources and reconciled conflicts;
 - actionable findings as
   `[CA-N][BLOCKING|IMPORTANT|IMPROVEMENT][BEHAVIOR|QUALITY|ARCHITECTURE_RISK|
-  OPERATIONS|DISCOVERABILITY] file:line: evidence, impact, smallest remedy`;
+  OPERATIONS|DISCOVERABILITY] file:line: evidence, impact, remedy`, where the
+  remedy removes the cause, including a change of design when the design is
+  the cause;
 - grouped remediation batches ordered by risk reduction, dependency, and
   reviewability;
 - limitations and retained probe artifacts.

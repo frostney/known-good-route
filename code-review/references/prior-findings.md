@@ -22,7 +22,7 @@ When the user supplies findings JSON from `code-review` or `codebase-audit`:
    - `resolved`: the reported problem no longer exists;
    - `still_present`: the material problem and remedy remain accurate;
    - `changed`: the problem remains but its location, evidence, impact, or
-     smallest remedy materially changed;
+     remedy materially changed;
    - `not_retestable`: available static or executed evidence cannot support a
      current conclusion.
 5. Do not discover or report unrelated new findings. Perform a fresh review

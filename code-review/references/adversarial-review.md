@@ -20,5 +20,5 @@ Build an attack-oriented map before judging candidates:
 
 Return evidence-supported candidates to the coordinator without assigning
 severity or filtering by likely reportability. A generic security preference is
-not a finding; tie every candidate to the changed path, observed evidence,
-concrete impact, and smallest remedy.
+not a finding; tie every candidate to the changed path or the code it builds
+on, observed evidence, concrete impact, and remedy.

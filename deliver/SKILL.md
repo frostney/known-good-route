@@ -94,6 +94,19 @@ workflow invoked returns to its caller.
 - Use `/implement` for development and required-behavior gaps. It owns running
   and inspecting the result, code review, specification testing and in-scope
   repair. Pass the agreed outcome and fidelity criteria, not just a mechanism.
+  The work item's scope is its outcome, not its diff: the repairs the change
+  needs in code it builds on are part of it, and a smaller diff never outranks
+  a correct, complete result.
+- Every delivery runs `/code-review` and `/test-against-spec` on the change's
+  final content, whatever stage it enters at, and records both results on the
+  pull request as the
+  [review note](../agent-writing/references/pr-descriptions.md#review-and-status-results)
+  describes: the review's verdict and each finding with its disposition, and
+  each requirement `passed`, `failed`, `unverified` or `out of scope` with how
+  it was exercised through the real interface. A review by Codex, CodeRabbit,
+  a person or another reviewer the repository or the person names is added to
+  these two results and never replaces them; neither does passing CI. A
+  change without both results for its final head is not ready.
 - Use `/create-pr` for first publication and `/update-pr` for an existing PR.
   A repair PR is a first publication too, so it goes through `/create-pr`.
   Keep the same work item and reuse its open PR through repairs. Reconcile
@@ -103,14 +116,20 @@ workflow invoked returns to its caller.
   active through its review, merge and integration verification; never rewrite
   merged history or try to update a closed PR.
 - Use `/address-feedback` to converge required reviews and current findings.
-  Validate each finding against the agreed outcome; optional extras do not
-  enlarge scope. Await pending checks and provider transitions through existing
-  deterministic helpers. Inspect failures and route fixable causes through the
+  Validate each finding against the agreed outcome and the review's
+  [finding scope](../code-review/SKILL.md#finding-scope): a finding on code the
+  change builds on that makes it incorrect, incomplete or fragile is fixed in
+  this work item, a `pre-existing` one takes the
+  [defect route](#defects-the-work-did-not-cause), and a suggestion that serves
+  neither the requirements nor correctness does not enlarge scope. Await
+  pending checks and provider transitions through existing deterministic
+  helpers. Inspect failures and route fixable causes through the
   development loop, then publish and verify the new exact head.
 - At `ready-to-merge`, require the complete readiness contract defined by
   `address-feedback`'s readiness references for the selected PR's exact head: all verified
-  requirement gaps resolved, current behavior and project evidence, a completed
-  review, every check on the head passed, and completed required thread
+  requirement gaps resolved, current behavior and project evidence, completed
+  `/code-review` and `/test-against-spec` results recorded on the PR, every
+  check on the head passed, and completed required thread
   handling. A check that is still running, or that failed where merging does
   not require it, leaves the PR not ready. When the
   repository's declared full-CI rule requires a full or extended CI run for
@@ -152,7 +171,7 @@ it hands over through the skill that owns it, such as `/implement`,
 publication or merge commands such as `gh pr create` or `gh pr merge`; those
 bypass the skill's gates, native stack detection and readiness checks. Each
 packet names who repairs what the lane's change breaks outside its own scope:
-by default the lane itself, with the smallest edit called out in its result.
+by default the lane itself, with that edit called out in its result.
 Each packet records the capability tier its lane runs on. Read
 [capability tiers](../milestone-rush/references/orchestration.md#capability-tiers)
 when you write a packet, run one, or receive a lane's escalation. Include the
@@ -207,10 +226,17 @@ then bring one recommendation.
 
 ### Defects the work did not cause
 
-A defect is something wrong now, such as failing behavior, a broken check, or
-a document or rule that contradicts the code; an improvement to something that
-works is not one. When you find a defect that the work neither caused nor
-addresses, file it through `/create-issue` in the repository that owns it, or
+A defect is something wrong now, such as failing behavior, a broken check, a
+document or rule that contradicts the code, or code below the review's quality
+bar at a concrete cost, such as a second implementation of one concept or
+complexity the problem does not earn. Polish to code that already meets that
+bar is not one, and a documented reason for the code excuses it only while
+current evidence supports that reason, as
+[documented decisions](../code-review/SKILL.md#documented-decisions)
+describes. A defect in code the work builds on that makes the result
+incorrect, incomplete or fragile is part of this work, not a separate item.
+When you find a defect that the work neither caused, addresses nor builds on
+in that way, file it through `/create-issue` in the repository that owns it, or
 reuse the open issue that tracks it, and deliver its fix as its own work item
 without asking. It stays outside this work's completion bar unless it blocks
 the requested result.

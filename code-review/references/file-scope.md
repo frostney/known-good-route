@@ -15,5 +15,8 @@ The list is a strict finding scope, not an inspection sandbox. Read the minimum
 directly related source, tests, configuration, project instructions, and history
 needed to understand the listed files, and run relevant probes. Disclose that
 supporting context separately. Do not turn an issue found only in supporting
-context into a finding; report a limitation only when it prevents a conclusion
-about a listed file.
+context into a finding. When it makes a listed file's change incorrect,
+incomplete or fragile, the problem a [`builds-on`](../SKILL.md#finding-scope)
+finding would describe, report it as a limitation that names it and its
+evidence; report other limitations only when they prevent a conclusion about a
+listed file.

@@ -96,8 +96,14 @@ first.
 `implement` owns development: implement, run and inspect, review, test, and fix
 until every verified requirement gap is resolved. Visual quality is judged
 against agreed references and affected states, not inferred from passing tests.
-Optional improvements do not expand the task. Current evidence is reused;
-changes invalidate only the checks they affect.
+Review judges the change and the code it builds on, and a documented design
+is a claim tested against current evidence, not an exemption. A repair the
+change needs in code it builds on is part of the task, and a smaller diff
+never outranks a correct, complete result; problems that do not reach the
+change are filed and fixed as their own work items. Every delivery records its
+`/code-review` and `/test-against-spec` results on the pull request, and
+another reviewer adds to them rather than replacing them. Current evidence is
+reused; changes invalidate only the checks they affect.
 
 With `entry-points: deliver`, `/implement`, `/code-review`, `/test-against-spec`,
 `/create-pr`, `/update-pr`, `/address-feedback` and any other skill whose job

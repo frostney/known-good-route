@@ -17,7 +17,8 @@ metadata:
 
 # Implement
 
-Develop the smallest complete change that satisfies the agreed requirements.
+Develop the complete, correct change that satisfies the agreed requirements.
+A smaller diff never outranks correctness or completeness.
 Reuse settled scope, approach and authorization. A failed check, diagnosis or
 available fix does not end implementation. Only a
 [material](../deliver/SKILL.md#decisions-that-belong-to-the-person)
@@ -45,6 +46,16 @@ Run the named reproduction or inspect the artifact. If an issue is already
 fixed, verify its current behavior and regression coverage rather than duplicate
 it; add missing coverage when that is the remaining requirement.
 
+Judge the code the change will build on against the bar `/code-review`
+applies to its [finding scope](../code-review/SKILL.md#finding-scope). When
+that code is broken, duplicated or more complicated than the problem earns in
+a way that would make the result incorrect, incomplete or fragile, repairing or
+simplifying it is part of this change: build on the repaired design, not around
+it. A documented reason for that code is a claim to test, as
+[documented decisions](../code-review/SKILL.md#documented-decisions)
+describes. A problem there that does not reach the result follows the defect
+route under [Finish](#finish).
+
 Reuse a settled approach after checking it against current evidence. Research
 primary sources when a decision depends on current external facts and reconcile
 them with the installed version. For an unresolved material choice or requested
@@ -67,7 +78,7 @@ This loop covers development: `/deliver` owns end-to-end delivery and
 1. Reuse or create a focused branch/worktree under `git-workflow`. Apply its
    clean-worktree, fresh-base and default-branch health gates before new work;
    preserve owned in-progress changes when resuming the same implementation.
-2. Implement the smallest complete change, then run and inspect the real result.
+2. Implement the complete change, then run and inspect the real result.
    For UI/UX work, compare affected states with the requested appearance,
    interactions and fidelity; include relevant accessibility and viewports.
    Run focused developer checks while fixing observed gaps. Run long builds and
@@ -82,9 +93,10 @@ This loop covers development: `/deliver` owns end-to-end delivery and
    direct documented equivalents if unavailable. Reuse matching evidence
    without repeating already-covered work.
 4. Repair every verified requirement gap, including visual or behavioral fidelity,
-   regardless of a finding's severity, and every instance of a broken guide
-   rule. Optional improvements outside the agreed outcome do not become
-   requirements. Any edit invalidates affected evidence, including the ledger
+   regardless of a finding's severity, every instance of a broken guide rule,
+   and every `builds-on` finding, which sits in code outside the diff. An
+   improvement to code the change neither touches nor depends on does not
+   become a requirement. Any edit invalidates affected evidence, including the ledger
    rows for what it touches: repeat the necessary review, inspection and behavior checks until they agree
    on the unchanged result. Own the final applicable Definition of Done and
    project gate; run only its missing or invalidated checks.
@@ -98,8 +110,10 @@ owns that operation and resumes testing afterward.
 
 Finish when every verified requirement gap is resolved, the binding-guide
 ledger covers the final diff with no broken rule left, and applicable gates
-pass; unrelated improvements do not extend the task. A different defect found,
-one the change neither caused nor addresses, does not extend it either: it is
+pass. Improvements to code the change neither touches nor depends on do not
+extend the task. A different defect found, one the change neither caused,
+addresses nor builds on, and a `pre-existing` review finding, do not extend it
+either: each is
 [filed and fixed](../deliver/SKILL.md#defects-the-work-did-not-cause)
 as its own work item, unless its fix needs the person's decision: then report
 it, with that decision, without filing it. Return the implemented
