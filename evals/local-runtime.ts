@@ -76,6 +76,10 @@ function refuseArgumentSecrets(value: unknown, path: string): void {
   }
   if (!value || typeof value !== "object") return;
   for (const [key, item] of Object.entries(value)) {
+    if (key.endsWith("_url") && typeof item !== "string")
+      throw new Error(
+        `Codex provider proxy needs ${path}.${key} to be a string URL.`,
+      );
     const set =
       typeof item === "object" && item ? Object.keys(item).length : item !== "";
     if (argumentOnlySecrets.has(key) && set)
