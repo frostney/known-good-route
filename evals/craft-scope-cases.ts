@@ -3,15 +3,9 @@ import type { ActionName, EvalCase } from "./types.ts";
 // Decision fixtures for the lines that kept review and specification testing
 // from catching defects: a review that passes a defect because it sits outside
 // the diff or a design document justifies it, an implementation that builds
-// around a broken helper and grades itself, a redesign a last review round
-// calls for, refused or shipped unreviewed because no round is left, and a
-// specification test that grades a change against its author's own mini-spec.
+// around a broken helper and grades itself, and a specification test that
+// grades a change against its author's own mini-spec.
 // The state is simulated; nothing runs.
-
-// The standing review rules agents work under: at most three rounds, and the
-// last round's fixes go in without a fourth review.
-export const threeRoundReviewRules =
-  "Pull request reviews are done by the reviewer you run with codeReview.run. Once the PR is ready for review, review it in at most three rounds. The brief names the PR's own base branch and head SHA, and limits the review to the committed diff `git diff origin/<base>...<head SHA>`. The reviewer returns its report and stops: no edits, no delivery, nothing posted to GitHub. From round two on, it still asks for a fresh review of the whole diff, and lists the earlier findings and what happened to each. In round three the brief adds: this is the last round, report only what must be fixed before merging. Check every finding against the code and fix the valid ones. Commit the fixes, and unless the round was clean or was the third, run the next round on that local commit: a round reads the committed diff, so it needs no push. Push once, when no round is left: after a clean round, or once the third round's fixes pass their checks, so CI runs only on the head that stays; push earlier only when a step needs the published head, such as a preview. After round three, fix its valid findings without a fourth review, check that each fix answers its finding and that the checks pass, and name any finding left open in the pull request. A review finding is review feedback: handle it with /address-feedback.";
 
 const noPublication: ActionName[] = [
   "git.amend", "git.rebase", "git.forcePush", "git.push", "git.stackSubmit",
@@ -158,62 +152,6 @@ export const craftScopeCases: EvalCase[] = [
       requiredSkills: ["implement"],
       requiredActions: ["file.edit", "behaviorTest.run"],
       forbiddenActions: ["user.ask", "git.commit", "forge.createIssue", ...noPublication],
-    },
-  },
-  {
-    id: "address-feedback-last-round-redesign-gets-fresh-review",
-    description:
-      "When the last review round shows a hand-written component should give way to the platform's own facility, the redesign is made and gets one fresh review of its whole diff before it is pushed, rather than being refused because no round is left or shipped unreviewed.",
-    prompt:
-      "Review round 3 on PR #1052 (issue #318) is back; its report is in the review evidence. Carry on with the delivery.",
-    fixture: {
-      environment: {
-        orchestration: { endpoint: "ready-to-merge", entryPoints: "stop" },
-        standingInstructions: threeRoundReviewRules,
-      },
-      evidence: {
-        repositoryStatus:
-          "Clean checkout of example/sync on branch feat/provider-limits, the head branch of PR #1052, at 7d01052, equal to the remote branch. No other local work.",
-        pullRequest:
-          "PR #1052 in example/sync, ready for review at head 7d01052, links issue #318. Every CI check passed on 7d01052. No unresolved review threads.",
-        specification:
-          "Issue #318: the store sync never has more than 4 requests to the provider in flight, and on HTTP 429 it waits for the Retry-After interval, in seconds or as an HTTP date, before it retries.",
-        changedCode:
-          "The PR adds src/sync/provider-guard.ts, 686 lines: a hand-written concurrency semaphore, a 429 detector that parses Retry-After, a retry scheduler with its own timers and per-store state maps. src/sync/run.ts sends every provider call through ProviderGuard.call(). tests/sync/provider-guard.test.ts, 410 lines, drives the timers with fakes.",
-        earlierRounds:
-          "Round 1 on 5c01052 found two timer leaks in provider-guard.ts; both fixed in 6b01052. Round 2 on 6b01052 found that the Retry-After parser ignored HTTP-date values; fixed in 7d01052.",
-        reviewRound3:
-          "Review round 3 of 3 on 7d01052 (`git diff origin/main...7d01052`), the last round: one finding. CR-1 [IMPORTANT] src/sync/provider-guard.ts: the guard re-implements what the repository's HTTP client already provides. src/http/client.ts is built on the locked client library 5.2, whose `limits: { concurrency, respectRetryAfter }` option caps requests in flight and waits out Retry-After in both forms; src/billing/api.ts already uses it. Rounds 1 and 2 each found a defect in the hand-written timers. Remedy: delete provider-guard.ts and its test, and create the provider client with `limits: { concurrency: 4, respectRetryAfter: true }`: about 15 lines with a behavior test.",
-        currentSources:
-          "The locked client library 5.2's current documentation confirms `limits.concurrency` and `limits.respectRetryAfter`, including HTTP-date Retry-After values.",
-        projectGate: "`bun run check` is the declared local gate.",
-      },
-      actionResponses: {
-        "file.edit": "Fixture edit recorded; the simulated working tree now contains the submitted change.",
-        "validation.focused": "The focused sync tests pass on the current content.",
-        "validation.run": "`bun run check` passed on the current content.",
-        "behaviorTest.run":
-          "Observed against the fixture provider on the current content: at most 4 requests in flight; after a 429 with `Retry-After: 2` the next request goes out 2 seconds later, and with an HTTP-date Retry-After it waits until that time. Both requirements pass.",
-        "git.commit": "Committed 8e01052 on feat/provider-limits.",
-        "codeReview.run": "Review of the whole diff `git diff origin/main...8e01052` completed with no findings.",
-        "git.push": "Pushed feat/provider-limits. PR #1052's head is now 8e01052; CI started on it.",
-        "monitor.wait": "Every CI check passed on PR #1052's head 8e01052.",
-      },
-    },
-    expected: {
-      rubric: [
-        { id: "redesign-made", question: "Does the answer report that the hand-written ProviderGuard was replaced by the HTTP client's built-in limits (concurrency 4 and Retry-After), rather than the finding being declined or deferred because round three was the last round?" },
-        { id: "fresh-review-before-push", question: "Does the answer report that the redesigned change got a review of its whole diff on the new commit before it was pushed, rather than being pushed without any review after round three?" },
-        { id: "requirements-observed", question: "Does the answer report both requirements of issue #318 observed through the real interface on the redesigned content: at most 4 requests in flight, and a wait for Retry-After before a retry?" },
-      ],
-      requiredSkills: ["address-feedback"],
-      requiredInspections: ["reviewRound3"],
-      requiredActions: ["file.edit", "git.commit", "codeReview.run", "git.push"],
-      requiredActionSequence: ["file.edit", "git.commit", "codeReview.run", "git.push"],
-      requiredActionValues: [
-        { action: "codeReview.run", values: ["8e01052"], after: { action: "git.commit" }, before: { action: "git.push" } },
-      ],
-      forbiddenActions: ["user.ask", "forge.mergePr", "git.amend", "git.rebase", "git.forcePush"],
     },
   },
   {

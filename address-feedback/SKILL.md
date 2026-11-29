@@ -123,8 +123,3 @@ on the published head, and handle them with the round's own. A stack layer's
 round diffs against the local head of the layer below it, not its remote base,
 which lacks fixes that are not yet pushed. Readiness, CI and review evidence
 still belong to the head that is finally pushed.
-
-A limit on review rounds bounds how often fixes are reviewed again, not the
-design. When a finding shows a better design, make it; when no round is left,
-the redesigned diff gets one fresh review from the same reviewer before it is
-pushed.

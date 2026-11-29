@@ -4885,14 +4885,6 @@
       "afterSha256": "f8caa39b50aa4a16cf8e1648099ae8329988bdab5b1b82fff1eb6e4ffe42077a"
     },
     {
-      "caseId": "address-feedback-last-round-redesign-gets-fresh-review",
-      "status": "added",
-      "rationale": [
-        "Added with address-feedback's round-limit wording: a redesign the last round calls for is made and gets one fresh review before the push."
-      ],
-      "afterSha256": "faaa8b6af4269a7366efb1dd35ca2c3303e26474065bb10a03f76ef07a855f8c"
-    },
-    {
       "caseId": "test-against-spec-derives-criteria-from-intent",
       "status": "added",
       "rationale": [
