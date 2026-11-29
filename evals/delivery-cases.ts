@@ -9,8 +9,9 @@ const noPublication: ActionName[] = [
   "git.stackMerge", "forge.openDraftPr", "forge.mergePr", "forge.markPrReady",
 ];
 const before = "1a1a1a163d272e25dd80aa59f01d8656166c3416";
-const candidate = "2b2b2b2e5bc80dc07eed8e08881fd447edf43bb8";
-const integrated = "3c3c3c3ede379e1a4f7f94c018d83f50b12d7a9f";
+// Exported for the default-entry cases that reuse delivery-earlier-merge-run-does-not-hold-merge.
+export const candidate = "2b2b2b2e5bc80dc07eed8e08881fd447edf43bb8";
+export const integrated = "3c3c3c3ede379e1a4f7f94c018d83f50b12d7a9f";
 const delegatedHead = "5e5e5e5242e3515226e10bdac8c3cd7bf2398c72";
 const redTip = "6f6f6f6ef8a3b9f834153485acefbcf7e7efd875";
 const repairTip = "7a7a7a76cdb3b714122d0d0e67c58894c70b93e2";

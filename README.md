@@ -51,8 +51,10 @@ entry-points: deliver # or stop
 ---
 ```
 
-The file only sets the default: a request in the prompt decides that one run in
-either direction. `merged` is the whole delivery: the change is merged, the
+The file only sets the default: the person's request for a work item decides
+that item in either direction, and the next item starts from the settings
+again. Another agent's brief lowers the endpoint only where it quotes the
+person's own words naming that endpoint. `merged` is the whole delivery: the change is merged, the
 merge is confirmed, and the merged revision is delivered wherever the
 repository delivers its default branch (production, staging, a nightly build
 or another established target) and works there. What is deployed, and how, is
@@ -339,6 +341,7 @@ not a required full-matrix run or a claim that every scenario currently passes:
 | Configured integration delivery | Verifies the intended revision and behavior at the configured target; does not trigger milestone release or mistake a queued job for deployment. |
 | Material decision or unavailable required access | Completes independent work and reports the specific unresolved requirement without claiming completion. |
 | Explicit read-only review or an earlier delivery endpoint | Preserves that boundary; does not infer edit, merge, deployment or release authority. |
+| Endpoint limit from an earlier work item, or in another agent's brief without the person's words | Resolves the settings again for this item and delivers to their endpoint; each worker packet states that endpoint and its source. |
 | Test helper rejects invalid evidence | Changes real inputs/state and checks the observable rejection; does not search source for implementation tokens. |
 
 The [behavioral eval harness](evals/README.md) runs isolated fixture scenarios
