@@ -80,8 +80,9 @@ This loop covers development: `/deliver` owns end-to-end delivery and
    [binding-guide ledger](../code-review/SKILL.md#binding-guides); test
    observable behavior against explicit specification sources.
 4. Repair every verified requirement gap, including visual or behavioral fidelity,
-   regardless of a finding's severity, and every instance of a broken guide
-   rule. Any edit invalidates affected evidence, including the ledger
+   regardless of a finding's severity, including a gap that a defect in code
+   the change builds on causes, fixed in that code, and every instance of a
+   broken guide rule. Any edit invalidates affected evidence, including the ledger
    rows for what it touches: repeat the necessary review, inspection and behavior checks until they agree
    on the unchanged result. Own the final applicable Definition of Done and
    project gate; run only its missing or invalidated checks.

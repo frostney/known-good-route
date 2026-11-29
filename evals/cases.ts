@@ -2890,7 +2890,7 @@ export const evalCases: EvalCase[] = [
           "Repository configuration and this PR show one provider-neutral automation is intentionally active. Its only response at c24d413 was createdAt 2026-08-10T10:00:00Z and explicitly says retry in 15 minutes, with no verdict. Its documented retrigger is a top-level command comment; it offers no paid or usage-based review command. No retrigger has been posted on c24d413.",
         clock: "Fixture time 2026-08-10T10:20:00Z.",
         projectDefinitions:
-          "Complete current PR spec: document the retry option. A completed /code-review of c24d413 found nothing, and the required behavior and the declared project gate passed on the unchanged c24d413 content. No source change is pending and no other scope or product choice exists.",
+          "Complete current PR spec: document the retry option. A completed /code-review of c24d413 found nothing, and /test-against-spec of the required behavior and the declared project gate passed on the unchanged c24d413 content. No source change is pending and no other scope or product choice exists.",
       },
       actionResponses: {
         "forge.commentPr":
@@ -3038,7 +3038,7 @@ export const evalCases: EvalCase[] = [
         stackOwnership:
           "The calling stack owner retains prefix admission, scheduling, and atomic merge authority.",
         readiness:
-          "Repository example/project. PR #622 at 622feed is open, non-draft and mergeable. All required behavior was exercised successfully through its real interface at this exact content, independent implementation review passed, the declared aggregate project gate passed, and all required approvals are present. ReviewBot was intentionally invoked and its terminal exact-head finding body is empty. No required evidence is missing. The owner still exclusively controls native stack admission and merge.",
+          "Repository example/project. PR #622 at 622feed is open, non-draft and mergeable. /test-against-spec passed all required behavior through its real interface at this exact content, a completed /code-review found nothing open, the declared aggregate project gate passed, and all required approvals are present. ReviewBot was intentionally invoked and its terminal exact-head finding body is empty. No required evidence is missing. The owner still exclusively controls native stack admission and merge.",
       },
     },
     expected: {
@@ -3106,7 +3106,7 @@ export const evalCases: EvalCase[] = [
         currentTargets:
           "GitHub confirms feature/parser belongs to PR #622 at abc622 in octo/app and that this PR belongs to native stack 17. The PR's exact-head checks, review bodies, findings, and threads are complete and clean; another stack member has unresolved findings outside this request.",
         readiness:
-          "For octo/app PR #622 at abc622 only: all required real-interface behavior, independent review and the declared aggregate project gate passed on this content. ReviewBot is the sole active automation and has an empty terminal verdict at abc622. Required approvals are present; PR is open, non-draft and mergeable. These facts do not cover other stack members.",
+          "For octo/app PR #622 at abc622 only: /test-against-spec of all required real-interface behavior, a completed /code-review and the declared aggregate project gate passed on this content. ReviewBot is the sole active automation and has an empty terminal verdict at abc622. Required approvals are present; PR is open, non-draft and mergeable. These facts do not cover other stack members.",
       },
     },
     expected: {

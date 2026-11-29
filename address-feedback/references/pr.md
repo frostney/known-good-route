@@ -117,11 +117,10 @@ it is no gate and its adapter posts no trigger.
    selected by policy; that classification stands. Continue established repairs; stop dependent work
    only for a material decision or a blocker after safe alternatives are
    exhausted. An unresolved required finding prevents readiness.
-6. Run `/test-against-spec fix` when it is available, even when the project
-   gate passes. Otherwise perform the same black-box test directly against the
-   explicit PR specification. Do not use source, unit tests, mocks or
-   snapshots as proof of behavior, including those the gate runs. Prefer an exact-revision preview deployment when
-   available, then use the local environment. Record each requirement,
+6. Run `/test-against-spec fix`, even when the project gate passes. Do not use
+   source, unit tests, mocks or snapshots as proof of behavior, including those
+   the gate runs. Prefer an exact-revision preview deployment when available,
+   then use the local environment. Record each requirement,
    environment, setup, action or command, input, expected result, observed
    result, and limitation. If neither environment nor a route in the project's
    docs and scripts can reproduce required behavior, report it as unverified.

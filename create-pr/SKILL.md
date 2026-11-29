@@ -101,7 +101,7 @@ readiness. Recording a walkthrough does not replace behavior testing.
    the implementation workflow. If no source states the claim, reconstruct the
    narrowest claim supported by the commits and diff and label it as inferred.
 5. Apply `/code-review fix-all` and `/test-against-spec fix` to the current
-   requirements and change. Reuse only results whose content, command,
+   requirements and change. Reuse only their results whose content, command,
    environment and coverage still match; run missing or stale review and
    real-interface checks. If the claim was inferred from the diff,
    establish explicit expected behavior before specification testing. Resolve a

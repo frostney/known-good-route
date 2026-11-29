@@ -151,7 +151,7 @@ Apply these requirements across the mapped finding scope.
 
 - Establish the repository's relevant gate from current evidence or run the
   missing checks. In a composed workflow the caller owns the aggregate gate.
-  Reuse passing checks for matching content, command, environment, and
+  Reuse passing gate checks for matching content, command, environment, and
   coverage; rerun after changes, failures, gaps, or unresolved
   concerns. Preserve independent review judgment. Do not restate clear tooling
   failures.
