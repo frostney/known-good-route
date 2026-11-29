@@ -202,6 +202,11 @@ describe("local authenticated evaluations", () => {
         args: ["-c", 'model_provider="proxy"', "-c", 'model_providers={proxy={base_url="https://proxy.example.test/v1",experimental_bearer_token=" ",http_headers={X-Empty="\u0085"},env_http_headers={__proto__="KGR_CODEX_PROVIDER_HEADER_0"}}}'],
         env: { KGR_CODEX_PROVIDER_HEADER_0: "odd-name" },
       });
+      await Bun.write(path, ['model_provider = "proxy"', "[model_providers.proxy]", 'base_url = "https://proxy.example.test/v1"', 'model_catalog_url = "https://proxy.example.test/v1/models"'].join("\n"));
+      expect(await codexProxyConfig(path)).toEqual({
+        args: ["-c", 'model_provider="proxy"', "-c", 'model_providers={proxy={base_url="https://proxy.example.test/v1",model_catalog_url="https://proxy.example.test/v1/models"}}'],
+        env: {},
+      });
       await Bun.write(path, ['model_provider = "proxy"', "[model_providers.proxy]", 'base_url = "https://proxy.example.test/v1"', "[model_providers.proxy.query_params]", 'api_key = "query-sentinel"'].join("\n"));
       await expect(codexProxyConfig(path)).rejects.toThrow("query_params");
       await Bun.write(path, ['model_provider = "proxy"', "[model_providers.proxy]", 'base_url = "https://proxy.example.test/v1"', "[model_providers.proxy.http_headers]", 'Authorization = { value = "header-sentinel" }'].join("\n"));
@@ -219,6 +224,10 @@ describe("local authenticated evaluations", () => {
       await expect(codexProxyConfig(path)).rejects.toThrow("built-in gcp provider");
       for (const [setting, named] of [
         ['model_catalog_url = "https://proxy.example.test/models?key=url-sentinel"', "model_catalog_url"],
+        ['model_catalog_url = "proxy.example.test/models?key=url-sentinel"', "model_catalog_url"],
+        ['base_url = "proxy.example.test/v1?key=url-sentinel"', "base_url"],
+        ['model_catalog_url = ["https://proxy.example.test/v1/models"]', "model_catalog_url"],
+        ['model_catalog_url = { url = "url-sentinel" }', "model_catalog_url"],
         ['base_url = "https://user:url-sentinel@proxy.example.test/v1"', "base_url"],
         ['base_url = "https://proxy.example.test/v1?key=url-sentinel"', "base_url"],
         ['auth = { command = "helper", args = ["arg-sentinel"] }', "auth.args"],

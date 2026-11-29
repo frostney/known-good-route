@@ -61,7 +61,9 @@ function tomlKey(key: string) {
 // travel in the child's environment and the arguments name their variables.
 const proxyVariable = "KGR_CODEX_PROVIDER_";
 // Codex treats these settings as secret and has no environment form for them.
-const argumentOnlySecrets = new Set(["query_params", "model_catalog_url", "args"]);
+// It redacts model_catalog_url too, but a catalog URL is an address like
+// base_url: it passes under the same rule, with no credentials or query string.
+const argumentOnlySecrets = new Set(["query_params", "args"]);
 function refuseArgumentSecrets(value: unknown, path: string): void {
   if (typeof value === "string") {
     const url = URL.canParse(value) ? new URL(value) : undefined;
@@ -72,6 +74,12 @@ function refuseArgumentSecrets(value: unknown, path: string): void {
   }
   if (!value || typeof value !== "object") return;
   for (const [key, item] of Object.entries(value)) {
+    // A *_url value that is not a URL string Codex can parse could still carry
+    // a user name or a query string, so it is refused before the check above.
+    if (key.endsWith("_url") && (typeof item !== "string" || !URL.canParse(item)))
+      throw new Error(
+        `Codex provider proxy needs ${path}.${key} to be a string URL that parses.`,
+      );
     const set =
       typeof item === "object" && item ? Object.keys(item).length : item !== "";
     if (argumentOnlySecrets.has(key) && set)
