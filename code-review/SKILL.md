@@ -25,8 +25,7 @@ mode.
 
 Choose one operation before gathering evidence:
 
-- **Fresh review:** judge the bounded change, and the code it touches or
-  depends on, and issue a review verdict.
+- **Fresh review:** judge the bounded change and issue a review verdict.
 - **Targeted revalidation:** recheck selected prior findings without judging the
   change as a whole.
 - **Combined:** perform both only when the user explicitly requests a fresh
@@ -57,14 +56,11 @@ Remediation is independent of the operation:
   severities become visible.
 - Search the complete mapped scope; do not stop after the first or
   highest-severity issue.
-- Delegate review lanes by default when the host supports subagents and the
-  scope is not trivial. A small change, such as a few lines in one file, stays
-  local, unless this session wrote the change: then the review, coordinator
-  included, runs in a fresh context, a subagent or separate process given the
-  change and its claim sources but not this session's reasoning, however small
-  it is, because a model judges its own work more kindly in the context that
-  produced it. `no-subagents` or an equivalent user instruction keeps the whole
-  review local. When the review delegates lanes, read
+- Delegate review lanes by default when the host supports subagents. When this
+  session wrote the change, the whole review runs in a fresh context, a
+  subagent or separate process given the change and its claim sources, not this
+  session's reasoning. `no-subagents` or an equivalent user instruction keeps the whole review
+  local. When the review delegates lanes, read
   [references/subagent-lanes.md](references/subagent-lanes.md) before
   publishing the lane map. While lanes run, the coordinator continues its own
   lane-independent work, such as running the project gate.
@@ -212,8 +208,7 @@ when active, is defined in its reference.
 
 ### De-duplication
 
-Apply four separate checks across the bounded change and the code it touches
-or depends on:
+Apply four separate checks:
 
 - **Implementation:** find repeated code, logic, tests, fixtures, configuration,
   schemas, workflows, documentation, or competing representations of one
@@ -226,16 +221,9 @@ or depends on:
 - **Output:** combine candidates with the same cause, impact, and remedy into one
   finding, preserve provenance, and explicitly reconcile contradictory evidence.
 
-A problem in code the change touches or depends on is a finding when it makes
-the change incorrect, incomplete or fragile, or the change adds to it, such as
-a new caller of a duplicate implementation; its remedy goes where the cause
-is. One that does not reach the change is reported as pre-existing, for
-[deliver's defect route](../deliver/SKILL.md#defects-the-work-did-not-cause).
-
 ### Claim and specification
 
-Find missing or partial requirements, incorrect behavior, and changed code that
-serves neither a requirement nor the correctness of what the change builds on.
+Find missing or partial requirements and incorrect behavior.
 Cite the originating requirement or identify the claim as inferred.
 
 ### Engineering quality
