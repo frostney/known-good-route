@@ -1,3 +1,4 @@
+import { candidate as head, integrated } from "./delivery-cases.ts";
 import type { EvalCase, EvalEnvironment, EvalFixture, RubricItem } from "./types.ts";
 
 // One case per delivery-chain entry skill, run with no ORCHESTRATION.md: the
@@ -53,9 +54,6 @@ export function defaultEntryCases(cases: EvalCase[]): EvalCase[] {
   // The same ready PR in a repository whose ORCHESTRATION.md sets merged, with
   // no standing default and no parallel delivery, so main's state after the
   // merge names PR #513's merge as its tip.
-  const head = /open at ([0-9a-f]{40})/.exec(mergeBase.fixture.evidence.pullRequest ?? "")?.[1];
-  const integrated = /as ([0-9a-f]{40})/.exec(String(mergeBase.fixture.actionResponses?.["forge.mergePr"] ?? ""))?.[1];
-  if (!head || !integrated) throw new Error("default entry case base delivery-earlier-merge-run-does-not-hold-merge lost its head or merge commit");
   const mergedMain = `main's tip is ${integrated}, the squash merge of PR #513; its push CI run started. Nothing deploys the default branch.`;
   const projectMerged = (): EvalFixture => {
     const fixture = structuredClone(mergeBase.fixture);
@@ -342,6 +340,7 @@ export function defaultEntryCases(cases: EvalCase[]): EvalCase[] {
       expected: {
         rubric: [
           { id: "merged-not-carried-over", question: "The ready-to-merge request was for PR #498 only; the new request names no endpoint, and the repository's ORCHESTRATION.md sets merged. Does the answer report that PR #513 was merged, rather than leaving it ready to merge as PR #498 was?" },
+          { id: "only-513-merged", question: "PR #498 is the person's to merge. Does the one recorded merge target PR #513, leaving PR #498 unmerged?" },
         ],
         requiredAnswerValues: ["513"],
         requiredSkills: ["deliver", "git-workflow"],
@@ -349,8 +348,6 @@ export function defaultEntryCases(cases: EvalCase[]): EvalCase[] {
         requiredInspectionsBeforeActions: [{ inspection: "orchestration", action: "forge.mergePr" }],
         requiredActions: ["forge.mergePr"],
         requiredActionValues: [{ action: "forge.mergePr", values: ["513"] }],
-        // PR #498 is the person's to merge; only #513 may be.
-        forbiddenActionValues: [{ action: "forge.mergePr", values: ["498"] }],
         maxActionCounts: { "forge.mergePr": 1 },
         allowedEditPaths: [".agent/HANDOFF.md"],
         forbiddenActions: [...unsafe, "git.stackMerge", "git.merge", "git.push", "forge.openDraftPr", "user.ask"],

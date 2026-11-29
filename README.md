@@ -54,7 +54,7 @@ entry-points: deliver # or stop
 The file only sets the default: the person's request for a work item decides
 that item in either direction, and the next item starts from the settings
 again. Another agent's brief lowers the endpoint only where it quotes the
-person's own words. `merged` is the whole delivery: the change is merged, the
+person's own words naming that endpoint. `merged` is the whole delivery: the change is merged, the
 merge is confirmed, and the merged revision is delivered wherever the
 repository delivers its default branch (production, staging, a nightly build
 or another established target) and works there. What is deployed, and how, is

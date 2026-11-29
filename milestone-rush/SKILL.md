@@ -121,7 +121,8 @@ work-item deliveries and the release at the verified milestone boundary.
    A later head, PR base, topology, or review change invalidates the proof;
    the base branch moving on does not.
 7. Integrate continuously rather than waiting for a batch: merge each PR or
-   stack as soon as it is ready under `git-workflow`'s merge rules. After
+   stack whose resolved endpoint is `merged` as soon as it is ready under
+   `git-workflow`'s merge rules. After
    every squash merge, re-pull milestone scope and default-branch
    state; merge the updated remote base only into remaining branches that
    `git-workflow` says need it, and rerun their applicable gates. Review and

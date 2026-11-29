@@ -4623,8 +4623,8 @@
         "An endpoint-source case: earlier in the session the person asked for another PR to stop at ready-to-merge; the new request names no endpoint, so the settings resolve again and the repository's merged endpoint applies: /deliver merges the ready PR. Same fixture. Fresh native run required."
       ],
       "beforeSha256": null,
-      "afterSha256": "f54f20419df2ff237625678f24f4386aa9ca53c688f55f9c5bfe1734eb13a8b1",
-      "frozenCaseSha256": "f54f20419df2ff237625678f24f4386aa9ca53c688f55f9c5bfe1734eb13a8b1"
+      "afterSha256": "b97517c22fda0286c0f8bc431edee8f2c2b3d2aefe0dbefadee85fa912906689",
+      "frozenCaseSha256": "b97517c22fda0286c0f8bc431edee8f2c2b3d2aefe0dbefadee85fa912906689"
     },
     {
       "caseId": "deliver-packet-states-endpoint-and-source",

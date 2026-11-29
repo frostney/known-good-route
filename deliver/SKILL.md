@@ -45,9 +45,8 @@ deployment, `merged` ends at the confirmed merge.
 A delivery request authorizes the in-scope development, validation, publication,
 feedback handling and Git operations needed for its endpoint. For `merged`
 that includes the merge and the repository's configured integration path.
-Preserve explicit limits, the endpoint the
-[delivery settings](#delivery-settings) resolve, repository protections and
-existing authorization. An earlier endpoint does not
+Preserve the endpoint the [delivery settings](#delivery-settings) resolve,
+other explicit limits, repository protections and existing authorization. An earlier endpoint does not
 authorize later operations. Complete independent work before asking for a
 specific unresolved destination, provider, new infrastructure, spending or other
 [material](#decisions-that-belong-to-the-person)
