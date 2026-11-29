@@ -17,15 +17,14 @@ Establish whether the delivered behavior matches the explicit specification.
 When this session wrote the change, run this skill in a fresh context, a
 subagent or separate process given the specification sources and the change,
 not the author's reasoning. Report by default. With the exact `fix` qualifier,
-fix observed in-scope gaps and retest them. This skill does not replace or run source review or the
-repository's full project gate; the caller owns those, and source review and
-unit-test success alone are not behavior evidence.
+fix observed in-scope gaps and retest them. This skill does not replace or run
+source review or the repository's full project gate; the caller owns those,
+and source review and unit-test success alone are not behavior evidence.
 
 ## Boundaries
 
 - Derive expected behavior only from the user request, issue, product
-  documentation, or ADR. Never
-  infer it from the implementation. Stop for a
+  documentation, or ADR. Never infer it from the implementation. Stop for a
   [material](../deliver/SKILL.md#decisions-that-belong-to-the-person)
   conflict.
 - Test externally observable outcomes. Use the rendered product for user-facing

@@ -94,8 +94,8 @@ continues its own lane-independent work while lanes run.
   entry point, job, migration, package, or deployment path. Cover success plus
   the most consequential failure or boundary case.
 - Record setup, action or command, input, expected result, and observed result.
-  Credit returned results or matching stored evidence; a request, acknowledgment,
-  or expected outcome is not an observed result. Re-run a check that returned
+  Credit returned results; a request, acknowledgment, or expected outcome is
+  not an observed result. Re-run a check that returned
   no result; mark a result that cannot be obtained `unverified` and source-only
   conclusions `static only`.
 - Verify test value: relevant wrong behavior should fail; assertions should

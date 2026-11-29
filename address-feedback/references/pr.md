@@ -70,8 +70,8 @@ it is no gate and its adapter posts no trigger.
    checks, applicable project instructions, active review automation,
    terminal states, unresolved-thread count, and unanswered inline-automation-
    thread count. Establish the complete PR specification from the user request,
-   linked issue, required behavior, product docs, ADRs or durable decisions, and the nearest Definitions of Ready and
-   Done. Label any claim inferred from the current change rather than a source.
+   linked issue, required behavior, product docs, ADRs or durable decisions,
+   and the nearest Definitions of Ready and Done. Label any claim inferred from the current change rather than a source.
 2. If an ordinary branch needs a baseline update under `git-workflow`'s
    [up-to-date rule](../../git-workflow/SKILL.md#update-commit-and-push),
    merge the remote base by following `/update-pr`'s no-rebase workflow, but
@@ -100,8 +100,8 @@ it is no gate and its adapter posts no trigger.
    finding only when both axes pass and, where such a policy exists, it
    selects the finding; otherwise classify it as invalid, obsolete, duplicate,
    out of scope, not selected by policy, or a material decision, with
-   evidence. A valid finding about a different defect, one this PR neither
-   caused nor addresses, is out of scope here and is still
+   evidence. A valid finding about a defect this PR did not cause and that
+   does not affect its requested result is out of scope here and is still
    [filed and fixed](../../deliver/SKILL.md#defects-the-work-did-not-cause)
    as its own work item; its reply names that issue, or the decision or
    missing authority that keeps it unfiled. Reply inline to every automation

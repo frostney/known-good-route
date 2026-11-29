@@ -95,7 +95,7 @@ readiness. Recording a walkthrough does not replace behavior testing.
 3. If currently on the base branch, create a focused branch named from the issue
    or change.
 4. Establish the PR claim and publication requirements before publishing
-   anything. Read the explicit request, linked issue or confirmed mini-spec,
+   anything. Read the explicit request, linked issue,
    applicable project instructions, product docs, ADRs or durable decisions,
    the nearest `DEFINITION_OF_READY.md`, and the completion evidence supplied by
    the implementation workflow. If no source states the claim, reconstruct the

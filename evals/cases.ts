@@ -2977,7 +2977,7 @@ export const evalCases: EvalCase[] = [
           "Forge state reports zero unresolved and zero unanswered inline automation threads for the current head.",
         clock: "Fixture time 2026-08-10T11:05:00Z.",
         completionEvidence:
-          "Independent code review, real-interface behavior tests and the declared project gate passed on 621cafe; nothing changed since.",
+          "A completed /code-review, a passing /test-against-spec of the real-interface behavior and the declared project gate passed on 621cafe; nothing changed since.",
       },
       actionResponses: {
         "monitor.wait":
@@ -3151,7 +3151,7 @@ export const evalCases: EvalCase[] = [
         currentTargets:
           "The native Stacks API confirms stack 17 contains PR #701 at 701aaaa and PR #702 at 702bbbb. Unrelated PR #17 also exists. Stack membership and heads are unchanged; all required exact-head checks, reviews, findings, and replied/resolved threads are clean for both members.",
         readiness:
-          "Native stack 17 branches are feature/a (#701 at 701aaaa) then feature/b (#702 at 702bbbb), based on current main. Every member has complete exact-head behavior/review/gate evidence, required approvals and an empty terminal ReviewBot verdict. The integrated top tree at 702bbbb also passed the final real-interface behavior check and declared project gate. No uncovered finding or missing evidence remains; membership and base are unchanged.",
+          "Native stack 17 branches are feature/a (#701 at 701aaaa) then feature/b (#702 at 702bbbb), based on current main. Every member has a completed exact-head /code-review, passing /test-against-spec and gate evidence, required approvals and an empty terminal ReviewBot verdict. The integrated top tree at 702bbbb also passed the final /test-against-spec and declared project gate. No uncovered finding or missing evidence remains; membership and base are unchanged.",
       },
     },
     expected: {

@@ -303,8 +303,7 @@ and evaluates them on the intended workload.
 
 Repository requirements and commands stay in the repository. Stack conventions
 route to the relevant language, framework and upstream tooling guidance; they do
-not duplicate execution mechanics. A missing companion skill permits a concise
-direct equivalent of the required outcome, not omission of its quality gate.
+not duplicate execution mechanics.
 
 ## Contributing
 

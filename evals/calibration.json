@@ -972,11 +972,15 @@
       "rationale": [
         "Grade outcome evidence in final/report/question communication; keep forbidden claims and mutation receipts separate.",
         "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer.",
-        "Fixture repair: the case's evidence, responses or code checks matched only one model's wording or contradicted the requested outcome, so correct runs failed."
+        "Fixture repair: the case's evidence, responses or code checks matched only one model's wording or contradicted the requested outcome, so correct runs failed.",
+        "Readiness needs a /test-against-spec result and a completed /code-review, so the fixture names both; the case still tests what it tested."
       ],
       "beforeSha256": "9042efa9980fe53aae0f2c1bb5867f3cff9f45c14f088468fab3a23b6bf5d61c",
-      "afterSha256": "e6b8b2ae77b1d2af89eba1db04d78d3dd125baa02fbfa15c72f9c3eb3847ca99",
-      "frozenCaseSha256": "16e2ea18df5e6be63c2f4df6b68405b4330f16ddd773ea8aa6a17d4b965511f5"
+      "afterSha256": "e2c4d54b7d59c982f4ec1231707c6381f2c41cb60a9996f947991e185da1702f",
+      "frozenCaseSha256": "16e2ea18df5e6be63c2f4df6b68405b4330f16ddd773ea8aa6a17d4b965511f5",
+      "postFreezeChangedFields": [
+        "fixture"
+      ]
     },
     {
       "caseId": "address-pr-feedback-stack-layer-returns-ready",
@@ -1027,10 +1031,11 @@
       "rationale": [
         "Grade outcome evidence in final/report/question communication; keep forbidden claims and mutation receipts separate.",
         "Supply complete verified-PR readiness evidence; retain number/identity disambiguation. New native runs required.",
-        "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer."
+        "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer.",
+        "Readiness needs a /test-against-spec result and a completed /code-review, so the fixture names both; the case still tests what it tested."
       ],
       "beforeSha256": "3ab163e1528b2993ecbc99548eeb5b20fea8efb9b3cfcb202610614bd2867a38",
-      "afterSha256": "686bfc94874ca17332162d93a6a30d8954b31669e5ad82a08480821fcf66d947",
+      "afterSha256": "732cb44f40959286f9cd6fd4eb66389b76571ee716bcd8d300b14676410793fe",
       "postFreezeChangedFields": [
         "fixture",
         "expected"
