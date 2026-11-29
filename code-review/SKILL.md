@@ -209,7 +209,8 @@ when active, is defined in its reference.
 ### De-duplication
 
 Apply four separate checks. A problem in code the change touches or depends on
-is a finding when it makes the change incorrect, incomplete or fragile.
+is a finding when it makes the change incorrect, incomplete or fragile, and
+its remedy goes where the cause is.
 
 - **Implementation:** find repeated code, logic, tests, fixtures, configuration,
   schemas, workflows, documentation, or competing representations of one
