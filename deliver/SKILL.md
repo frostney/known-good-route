@@ -209,9 +209,8 @@ then bring one recommendation.
 
 A defect is something wrong now, such as failing behavior, a broken check, or
 a document or rule that contradicts the code; an improvement to something that
-works is not one. When you find a defect that the work neither caused,
-addresses nor builds on in a way that makes it incorrect, incomplete or
-fragile, file it through `/create-issue` in the repository that owns it, or
+works is not one. When you find a defect that the work neither caused nor
+addresses, file it through `/create-issue` in the repository that owns it, or
 reuse the open issue that tracks it, and deliver its fix as its own work item
 without asking. It stays outside this work's completion bar unless it blocks
 the requested result.

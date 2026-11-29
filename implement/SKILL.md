@@ -104,7 +104,8 @@ Finish when every verified requirement gap is resolved, the binding-guide
 ledger covers the final diff with no broken rule left, and applicable gates
 pass; improvements to code the change neither touches nor depends on do not
 extend the task. A different defect found, one the change neither caused,
-addresses nor builds on, does not extend it either: it is
+addresses nor builds on in a way that makes it incorrect, incomplete or
+fragile, does not extend it either: it is
 [filed and fixed](../deliver/SKILL.md#defects-the-work-did-not-cause)
 as its own work item, unless its fix needs the person's decision: then report
 it, with that decision, without filing it. Return the implemented

@@ -70,7 +70,7 @@ it is no gate and its adapter posts no trigger.
    checks, applicable project instructions, active review automation,
    terminal states, unresolved-thread count, and unanswered inline-automation-
    thread count. Establish the complete PR specification from the user request,
-   linked issue or a mini-spec the person confirmed, required behavior, PR body, product
+   linked issue or confirmed mini-spec, required behavior, PR body, product
    docs, ADRs or durable decisions, and the nearest Definitions of Ready and
    Done. Label any claim inferred from the current change rather than a source.
 2. If an ordinary branch needs a baseline update under `git-workflow`'s
@@ -102,8 +102,7 @@ it is no gate and its adapter posts no trigger.
    selects the finding; otherwise classify it as invalid, obsolete, duplicate,
    out of scope, not selected by policy, or a material decision, with
    evidence. A valid finding about a different defect, one this PR neither
-   caused, addresses nor builds on in a way that makes it incorrect,
-   incomplete or fragile, is out of scope here and is still
+   caused nor addresses, is out of scope here and is still
    [filed and fixed](../../deliver/SKILL.md#defects-the-work-did-not-cause)
    as its own work item; its reply names that issue, or the decision or
    missing authority that keeps it unfiled. Reply inline to every automation

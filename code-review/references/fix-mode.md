@@ -15,5 +15,5 @@ authorization and stop boundaries in `SKILL.md` still apply.
   defined in `SKILL.md` and do not turn it into a fresh review.
 
 Return fixed and unresolved findings to the caller, which owns the development
-or delivery loop. Record findings about code the change neither touches nor
-depends on separately; they do not extend the agreed work.
+or delivery loop. Record deferred optional improvements separately; they do not
+extend the agreed work.

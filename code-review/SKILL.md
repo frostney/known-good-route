@@ -60,10 +60,11 @@ Remediation is independent of the operation:
 - Delegate review lanes by default when the host supports subagents and the
   scope is not trivial. A small change, such as a few lines in one file, stays
   local, unless this session wrote the change: then the review, coordinator
-  included, runs in a fresh context, a subagent or separate process, however
-  small it is, because a model judges its own work more kindly in the context
-  that produced it. `no-subagents` or an equivalent user
-  instruction keeps the whole review local. When the review delegates lanes, read
+  included, runs in a fresh context, a subagent or separate process given the
+  change and its claim sources but not this session's reasoning, however small
+  it is, because a model judges its own work more kindly in the context that
+  produced it. `no-subagents` or an equivalent user instruction keeps the
+  review in that one context, with no further lanes. When the review delegates lanes, read
   [references/subagent-lanes.md](references/subagent-lanes.md) before
   publishing the lane map. While lanes run, the coordinator continues its own
   lane-independent work, such as running the project gate.
@@ -303,7 +304,7 @@ Include:
 - actionable findings as
   `[CR-N][BLOCKING|IMPORTANT|IMPROVEMENT|NITPICK][CLAIM|QUALITY|ARCHITECTURE_RISK|
   DISCOVERABILITY]
-  file:line: evidence, impact, gain, if not done, remedy`;
+  file:line: evidence, impact, gain, if not done, smallest remedy`;
 - verified claims, static-only or unreached areas, and retained probe artifacts.
 
 Render every literal repository path, filename including extensionless files,

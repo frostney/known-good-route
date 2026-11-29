@@ -31,8 +31,7 @@ validation, verdict, and report.
    done, smallest remedy, and any uncertainty or limitation, verified claims, limitations, and
    `complete` or `incomplete` status. Workers do not apply a severity or
    reporting threshold; the coordinator owns candidate filtering.
-5. Validate every candidate against the current checkout, dropping one only on
-   evidence that it is wrong, apply the
+5. Validate every candidate against the current checkout, apply the
    de-duplication checks in `SKILL.md`, reconcile conflicts across lanes, then
    assign final IDs, severities, categories, and verdict. Merge the lanes'
    ledger rows and check directly every guide section no lane recorded. Do not

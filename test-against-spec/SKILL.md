@@ -24,8 +24,8 @@ unit-test success alone are not behavior evidence.
 
 Reuse this skill's recorded result for a requirement when the implementation,
 requirement, environment, and inputs match, except that fix mode reproduces
-each failure first-hand before fixing it. The author's development runs are
-not such a result. Run missing or invalidated behavior checks after
+each failure first-hand before fixing it. The author's development runs, and
+a fix-mode retest by the context that made the fix, are not such a result. Run missing or invalidated behavior checks after
 changes, failures, or unresolved concerns.
 
 ## Boundaries
@@ -45,9 +45,9 @@ changes, failures, or unresolved concerns.
   the user's reference or acceptance criteria; passing metrics alone cannot
   establish visual fidelity or usability.
 - Do not use implementation source, test source, unit tests, mocks, snapshots,
-  or a patch as evidence that behavior works. Only a requirement that no
-  interface can observe, such as how the code is structured, is outside this
-  skill's scope and belongs to code review or the project gate.
+  or a patch as evidence that behavior works. Requirements with no executable
+  behavior are outside this skill's scope and belong to code review or the
+  project gate.
 - Prefer a preview deployment when it is available and tied to the exact
   revision under test. Use the local environment when no suitable preview
   exists or when local execution is needed to cover the current working change.
