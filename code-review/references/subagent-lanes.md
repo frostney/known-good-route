@@ -15,10 +15,7 @@ validation, verdict, and report.
 3. Give each worker its lane ID, assigned review axis or finding IDs, exact
    scope, claim or source finding, comparison boundary or baseline, the path of
    every listed [binding guide](../SKILL.md#binding-guides), and known
-   evidence. When this session wrote the change, start each worker without
-   this conversation's history, and give the claim as its sources state it
-   and the evidence as observed results, not your account of the change or
-   why it is right. Each worker opens every guide and, as that section describes,
+   evidence. Each worker opens every guide and, as that section describes,
    checks every rule that bears on its axis or findings across its complete
    scope, searching the whole diff after a first instance. A worker may inspect
    and run the safe probes allowed by this skill, but it must not edit, create
@@ -37,9 +34,8 @@ validation, verdict, and report.
    ledger rows and check directly every guide section no lane recorded. Do not
    repeat a completed lane wholesale.
 6. If sub-agents are unsupported, unavailable after any applicable bounded
-   retry, or leave a lane incomplete, complete that lane directly, or, when
-   this session wrote the change, in a separate process such as another CLI
-   run. Report the affected lane and reason as a single-agent fallback. Temporary capacity
+   retry, or leave a lane incomplete, complete that lane directly. Report the
+   affected lane and reason as a single-agent fallback. Temporary capacity
    exhaustion queues work rather than triggering immediate fallback.
 
 Before starting a worker, identify its actual model from host metadata. Deliver

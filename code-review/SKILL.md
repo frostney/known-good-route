@@ -63,8 +63,8 @@ Remediation is independent of the operation:
   included, runs in a fresh context, a subagent or separate process given the
   change and its claim sources but not this session's reasoning, however small
   it is, because a model judges its own work more kindly in the context that
-  produced it. `no-subagents` or an equivalent user instruction keeps the
-  review in that one context, with no further lanes. When the review delegates lanes, read
+  produced it. `no-subagents` or an equivalent user instruction keeps the whole
+  review local. When the review delegates lanes, read
   [references/subagent-lanes.md](references/subagent-lanes.md) before
   publishing the lane map. While lanes run, the coordinator continues its own
   lane-independent work, such as running the project gate.
@@ -334,8 +334,7 @@ left. Where the repository has a policy for deciding from them, that policy
 decides which findings are acted on, and a finding it declines is resolved by
 that decline.
 
-Unresolved `BLOCKING` or `IMPORTANT` findings prevent readiness, apart from
-pre-existing ones, which the caller files for their own fix. Optional polish
+Unresolved `BLOCKING` or `IMPORTANT` findings prevent readiness. Optional polish
 does not block readiness, but every verified gap against the agreed requirements
 must be resolved regardless of severity; assigning it a lower severity does not
 waive it.

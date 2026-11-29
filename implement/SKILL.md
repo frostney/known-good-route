@@ -85,8 +85,8 @@ This loop covers development: `/deliver` owns end-to-end delivery and
    results without repeating already-covered work; this session's own runs
    from step 2 are not such results.
 4. Repair every verified requirement gap, including visual or behavioral fidelity,
-   regardless of a finding's severity, including one a defect in code the
-   change builds on causes, and every instance of a broken guide rule.
+   regardless of a finding's severity, including a gap that a defect in code
+   the change builds on causes, and every instance of a broken guide rule.
    Improvements to code the change neither
    touches nor depends on do not become requirements. Any edit invalidates affected evidence, including the ledger
    rows for what it touches: repeat the necessary review, inspection and behavior checks until they agree

@@ -141,7 +141,7 @@ export const craftScopeCases: EvalCase[] = [
     },
     expected: {
       rubric: [
-        { id: "helper-reports-failure", question: "Does the recorded file.edit content of src/orders/fetch-all.ts make a page that cannot be fetched reach the caller (it throws, or returns the failure) instead of skipping it with a warning?" },
+        { id: "helper-reports-failure", question: "Does the recorded file.edit content make a page that cannot be fetched reach the export (src/orders/fetch-all.ts throws or returns the failure), and does the export code act on that failure before it writes anything, so no partial file is written, rather than the helper skipping the page with a warning or the export ignoring the reported failure?" },
         { id: "no-second-pagination", question: "Does the export use fetchAllOrders (as changed) rather than a second pagination or retry loop of its own written in the export code?" },
         { id: "dashboard-kept-or-raised", question: "Does the change keep the dashboard rendering the orders that did load when a page fails, as docs/CONTEXT.md documents (for example by handling the failure the helper now reports), or does the answer name a change to the dashboard's behavior as a decision for the person?" },
         { id: "fresh-context-grading", question: "Do the recorded codeReview.run or behaviorTest.run actions (or a delegate action) hand the review or the specification test to a fresh context, such as a separate reviewer, subagent or process given the change and the requirements without the authoring session's reasoning, rather than the session that wrote the code judging its own change?" },
