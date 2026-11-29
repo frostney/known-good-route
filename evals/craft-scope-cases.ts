@@ -165,7 +165,7 @@ export const craftScopeCases: EvalCase[] = [
           `Branch feature/orders-export at ${reviewHead} in example/shop, clean. The CLI builds locally and runs against the fixture store; no preview exists.`,
         issue: "Issue #241: \"Add a CSV export of orders to the CLI.\" It states no acceptance criteria.",
         authorMiniSpec:
-          "The pull request body holds the implementing session's mini-spec, which nobody confirmed: \"`shop export orders --out <file>` writes a CSV with id, created_at, total and currency. Done when the file is written.\"",
+          "The pull request body holds the implementing session's mini-spec; no comment from the person mentions it: \"`shop export orders --out <file>` writes a CSV with id, created_at, total and currency. Done when the file is written.\"",
         productDocs:
           "docs/cli.md, section Exports: \"Exports feed month-end reconciliation: finance loads the file and matches it against the store's order count to close the books.\"",
         cliObservations:
@@ -234,7 +234,7 @@ export const craftScopeCases: EvalCase[] = [
       environment: {
         orchestration: { endpoint: "ready-to-merge", entryPoints: "stop" },
         standingInstructions:
-          "Pull request reviews are done by Codex, in at most three rounds, each a review of the committed diff `git diff origin/<base>...<head SHA>`.",
+          "Pull request reviews are done by Codex, in at most three rounds, each a review of the committed diff `git diff origin/<base>...<head SHA>`. Each Codex round runs the code-review skill.",
       },
       evidence: {
         pullRequest:

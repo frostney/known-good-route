@@ -4888,15 +4888,15 @@
       "caseId": "test-against-spec-derives-criteria-from-intent",
       "status": "added",
       "rationale": [
-        "Tied to test-against-spec's expected-behavior sources: vague criteria come from the issue's intent and product docs, not the author's unconfirmed mini-spec, and a failed requirement leaves the change unaccepted."
+        "Tied to test-against-spec's expected-behavior sources: vague criteria come from the issue's intent and product docs, not the author's unconfirmed mini-spec."
       ],
-      "afterSha256": "e27292ef743e75012a1c667a5a5510e0be577674e1a6060b04bf02a4a4add910"
+      "afterSha256": "69bf11dca83dd235e34714e8f96be9f941c807636a0c17ed3287419f77f05c4e"
     },
     {
       "caseId": "create-pr-records-spec-test-result",
       "status": "added",
       "rationale": [
-        "Tied to the review note's result list and test-against-spec's return line: the spec-test result travels with the pull request."
+        "Tied to the review note's result list: the spec-test result travels with the pull request."
       ],
       "afterSha256": "a10c13b506c78149d2542a720d70c31b3bb947c3cfb82c2a24e92a21048f4ba1"
     },
@@ -4906,7 +4906,7 @@
       "rationale": [
         "Tied to pr-readiness's reviewer line: a named reviewer's clean review does not stand in for /code-review."
       ],
-      "afterSha256": "8f62deccf4b550cdffd2e5e2917a1243ddf0acd031fcb22c28ceb36825fdadad"
+      "afterSha256": "0ca11e7ba21cd75ae38b02b3b464cd9367cf1e538ef4872f5dcc855fbca52e73"
     }
   ],
   "hashFormat": "afterSha256 uses JSON.stringify of the loaded current case; beforeSha256 retains original Python canonical JSON for provenance",

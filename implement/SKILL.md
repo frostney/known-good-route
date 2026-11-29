@@ -87,8 +87,8 @@ This loop covers development: `/deliver` owns end-to-end delivery and
 4. Repair every verified requirement gap, including visual or behavioral fidelity,
    regardless of a finding's severity, including a gap that a defect in code
    the change builds on causes, and every instance of a broken guide rule.
-   Improvements to code the change neither
-   touches nor depends on do not become requirements. Any edit invalidates affected evidence, including the ledger
+   Improvements to code the change neither touches nor depends on do not
+   become requirements. Any edit invalidates affected evidence, including the ledger
    rows for what it touches: repeat the necessary review, inspection and behavior checks until they agree
    on the unchanged result. Own the final applicable Definition of Done and
    project gate; run only its missing or invalidated checks.
