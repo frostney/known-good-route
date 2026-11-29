@@ -95,8 +95,8 @@ owns that operation and resumes testing afterward.
 
 Finish when every verified requirement gap is resolved, the binding-guide
 ledger covers the final diff with no broken rule left, and applicable gates
-pass. A defect found that does not affect the requested result does not
-extend it: it is [filed and fixed](../deliver/SKILL.md#defects-the-work-did-not-cause)
+pass. A defect the change did not cause and that does not affect the requested
+result does not extend it: it is [filed and fixed](../deliver/SKILL.md#defects-the-work-did-not-cause)
 as its own work item, unless its fix needs the person's decision: then report
 it, with that decision, without filing it. Return the implemented
 result, observed requirement evidence, the ledger and any route that replaced

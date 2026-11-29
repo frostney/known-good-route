@@ -107,8 +107,7 @@ readiness. Recording a walkthrough does not replace behavior testing.
    establish explicit expected behavior before specification testing. Resolve a
    material ambiguity without inventing requirements from the implementation.
 6. Repair every verified in-scope requirement, fidelity, test and compatibility
-   gap, regardless of severity, through `/implement`'s development loop; use the
-   same documented checks directly if a companion skill is unavailable. After
+   gap, regardless of severity, through `/implement`'s development loop. After
    edits, obtain renewed review and specification results for the affected
    scope before publication or readiness. Targeted finding revalidation can
    reuse unchanged review coverage; fixing a finding does not itself renew the

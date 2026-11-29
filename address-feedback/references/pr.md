@@ -70,8 +70,7 @@ it is no gate and its adapter posts no trigger.
    checks, applicable project instructions, active review automation,
    terminal states, unresolved-thread count, and unanswered inline-automation-
    thread count. Establish the complete PR specification from the user request,
-   linked issue, required behavior, PR body, product
-   docs, ADRs or durable decisions, and the nearest Definitions of Ready and
+   linked issue, required behavior, product docs, ADRs or durable decisions, and the nearest Definitions of Ready and
    Done. Label any claim inferred from the current change rather than a source.
 2. If an ordinary branch needs a baseline update under `git-workflow`'s
    [up-to-date rule](../../git-workflow/SKILL.md#update-commit-and-push),

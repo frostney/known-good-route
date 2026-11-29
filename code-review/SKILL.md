@@ -162,8 +162,8 @@ Apply these requirements across the mapped finding scope.
   non-UI changes, exercise the real API, CLI, library entry point, job,
   migration, packaging, or deployment path.
 - Record setup, action or command, input, expected result, and observed result.
-  Credit returned results or matching stored evidence; a request, acknowledgment,
-  or expected outcome is not an observed result. Re-run a check that returned
+  Credit returned results; a request, acknowledgment, or expected outcome is
+  not an observed result. Re-run a check that returned
   no result; mark a result that cannot be obtained `unverified` and source-only
   conclusions `static only`.
 - Verify that changed tests fail for the relevant wrong behavior and assert
@@ -234,8 +234,7 @@ Cite the originating requirement or identify the claim as inferred.
 - Trace changed inputs, authorization, state transitions, failures, retries,
   concurrency, idempotency, deletions, and side effects where relevant.
 - Search the live repository before accepting new helpers, patterns, formats, or
-  abstractions. A second representation or implementation of the same concept
-  is a defect.
+  abstractions.
 - Prefer deletion, reuse, direct control flow, and existing dependencies. Report
   dead paths, duplication, speculative layers, needless wrappers, one-use
   indirection, and custom code already provided by the platform or dependencies.

@@ -41,8 +41,8 @@ unit-test success alone are not behavior evidence.
 - Prefer a preview deployment when it is available and tied to the exact
   revision under test. Use the local environment when no suitable preview
   exists or when local execution is needed to cover the current working change.
-  Use existing black-box automation when it exercises the real delivered
-  interface and its result is current.
+  Run existing black-box automation when it exercises the real delivered
+  interface.
 - This step does not commit, push, deploy, publish, or change external data
   unless the user separately authorized that action. Use disposable test data
   where possible and ask before a test would create a material external side effect.
