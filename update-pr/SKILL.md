@@ -53,8 +53,9 @@ not block the update.
    merges, apart from the merge fallback and retarget cases it names; never use
    raw rebase or force-push commands.
 4. Apply `/code-review fix-all` and `/test-against-spec fix` to the changed
-   behavior, including any baseline integration. Reuse only evidence whose
-   content, command, environment and coverage still match; a baseline merge or
+   behavior, including any baseline integration. Reuse only those skills'
+   results whose content, command, environment and coverage still match, not
+   the author's own runs; a baseline merge or
    edit invalidates the checks it affects. Run missing or invalidated checks. Repair every verified in-scope requirement
    gap through `/implement`'s development loop, then establish the declared PR
    gate. A preview needed to test an unpublished fix permits its draft update;

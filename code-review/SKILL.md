@@ -59,9 +59,10 @@ Remediation is independent of the operation:
   highest-severity issue.
 - Delegate review lanes by default when the host supports subagents and the
   scope is not trivial. A small change, such as a few lines in one file, stays
-  local, unless this session wrote the change: then the lanes run in a fresh
-  context however small it is, because a model judges its own work more
-  kindly in the context that produced it. `no-subagents` or an equivalent user
+  local, unless this session wrote the change: then the review, coordinator
+  included, runs in a fresh context, a subagent or separate process, however
+  small it is, because a model judges its own work more kindly in the context
+  that produced it. `no-subagents` or an equivalent user
   instruction keeps the whole review local. When the review delegates lanes, read
   [references/subagent-lanes.md](references/subagent-lanes.md) before
   publishing the lane map. While lanes run, the coordinator continues its own
@@ -125,10 +126,9 @@ follows the prior-findings reference instead.
    start the [binding-guide ledger](#binding-guides) from them.
 5. Include committed, staged, unstaged, and relevant untracked work. Separate
    dirty-worktree findings from committed-change findings.
-6. Establish the claim from the issue, PR, a mini-spec the person confirmed,
-   required behavior, product documentation and commits. If none exists,
-   reconstruct the outcome the request and product documentation intend, not
-   what the change happens to do, and label it as inferred.
+6. Establish the claim from the issue, PR, confirmed mini-spec, required
+   behavior, and commits. If none exists, reconstruct the narrowest supported
+   claim from the change and label it as inferred.
 7. Activate de-duplication, claim and specification, and engineering quality for
    every fresh review. Activate discoverability only for changes to public pages,
    routing, metadata, crawl controls, structured data, public content, or
@@ -165,7 +165,7 @@ Apply these requirements across the mapped finding scope.
   Credit returned results or matching stored evidence; a request, acknowledgment,
   or expected outcome is not an observed result. Re-run a check that returned
   no result; mark a result that cannot be obtained `unverified` and source-only
-  conclusions `static only`. An `unverified` required behavior is not a pass.
+  conclusions `static only`.
 - Verify that changed tests fail for the relevant wrong behavior and assert
   outcomes rather than implementation details. Do not credit brittle,
   over-mocked, incidental, or snapshot-heavy coverage.

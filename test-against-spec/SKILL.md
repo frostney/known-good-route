@@ -16,15 +16,16 @@ metadata:
 Establish whether the delivered behavior matches the explicit specification.
 When this session wrote the change, run this skill in a fresh context, a
 subagent or separate process given the specification sources and the change,
-not the author's reasoning. Report by default. With the exact `fix` qualifier, fix observed in-scope gaps
+not the author's reasoning; a pass it records on content it edited itself
+counts once a fresh context confirms it. Report by default. With the exact `fix` qualifier, fix observed in-scope gaps
 and retest them. This skill does not replace or run source review or the
 repository's full project gate; the caller owns those, and source review and
 unit-test success alone are not behavior evidence.
 
 Reuse this skill's recorded result for a requirement when the implementation,
-requirement, environment, and inputs match; the author's development runs are
-not such a result, except that fix mode reproduces each failure
-first-hand before fixing it. Run missing or invalidated behavior checks after
+requirement, environment, and inputs match, except that fix mode reproduces
+each failure first-hand before fixing it. The author's development runs are
+not such a result. Run missing or invalidated behavior checks after
 changes, failures, or unresolved concerns.
 
 ## Boundaries

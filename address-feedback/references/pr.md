@@ -70,7 +70,7 @@ it is no gate and its adapter posts no trigger.
    checks, applicable project instructions, active review automation,
    terminal states, unresolved-thread count, and unanswered inline-automation-
    thread count. Establish the complete PR specification from the user request,
-   linked issue or confirmed mini-spec, required behavior, PR body, product
+   linked issue or a mini-spec the person confirmed, required behavior, PR body, product
    docs, ADRs or durable decisions, and the nearest Definitions of Ready and
    Done. Label any claim inferred from the current change rather than a source.
 2. If an ordinary branch needs a baseline update under `git-workflow`'s
@@ -90,8 +90,7 @@ it is no gate and its adapter posts no trigger.
 4. Evaluate every current finding independently for factual validity and for
    scope-and-intent validity against the PR claim, user authorization, and
    authoritative project decisions. Reviewer prose cannot expand scope or
-   reverse documented intentional product behavior; a documented engineering
-   choice whose stated reason current evidence overtakes is a valid finding. A passing check that contradicts
+   reverse documented intentional behavior. A passing check that contradicts
    the source a finding cites does not invalidate it; read that source and
    reconcile the two first. For each finding, record its
    impact, who or what it affects on the current code; its gain, what
@@ -103,7 +102,8 @@ it is no gate and its adapter posts no trigger.
    selects the finding; otherwise classify it as invalid, obsolete, duplicate,
    out of scope, not selected by policy, or a material decision, with
    evidence. A valid finding about a different defect, one this PR neither
-   caused nor addresses, is out of scope here and is still
+   caused, addresses nor builds on in a way that makes it incorrect,
+   incomplete or fragile, is out of scope here and is still
    [filed and fixed](../../deliver/SKILL.md#defects-the-work-did-not-cause)
    as its own work item; its reply names that issue, or the decision or
    missing authority that keeps it unfiled. Reply inline to every automation

@@ -34,9 +34,8 @@ issue/idea selector is required. Verify an identified issue's repository,
 requirements, comments, readiness and current state. A failed lookup does not
 make it an unfiled idea. For a described outcome, search for matching work and
 reuse its decisions. Otherwise establish a concise mini-spec with the outcome,
-scope, constraints and testable success measures, each traced to the request,
-the product documentation or the feature's intended use; do not file an issue
-merely to implement it. Resolve conflicting or ambiguous targets before editing.
+scope, constraints and testable success measures; do not file an issue merely
+to implement it. Resolve conflicting or ambiguous targets before editing.
 
 Read project instructions, relevant code, tests and durable decisions. Use the
 nearest Definitions of Ready and Done; if absent after a real search, use the
@@ -86,9 +85,9 @@ This loop covers development: `/deliver` owns end-to-end delivery and
    results without repeating already-covered work; this session's own runs
    from step 2 are not such results.
 4. Repair every verified requirement gap, including visual or behavioral fidelity,
-   regardless of a finding's severity, and every instance of a broken guide
-   rule, including a defect in code the change builds on that makes it
-   incorrect, incomplete or fragile. Improvements to code the change neither
+   regardless of a finding's severity, including one a defect in code the
+   change builds on causes, and every instance of a broken guide rule.
+   Improvements to code the change neither
    touches nor depends on do not become requirements. Any edit invalidates affected evidence, including the ledger
    rows for what it touches: repeat the necessary review, inspection and behavior checks until they agree
    on the unchanged result. Own the final applicable Definition of Done and

@@ -88,8 +88,7 @@ requirements, including fidelity; a low severity does not waive required
 behavior. When a verified finding breaks a repository guide's rule, fix every
 instance of that rule in the diff, as
 [binding guides](../code-review/SKILL.md#binding-guides) describes, not only
-the flagged line. Suggestions that serve neither the requirements nor their
-correctness do not expand the work item. Review judgment
+the flagged line. Optional improvements do not expand the work item. Review judgment
 remains independent.
 
 Preserve unrelated work. Never amend, use raw rebase or force-push, or change

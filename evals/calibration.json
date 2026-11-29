@@ -4872,25 +4872,49 @@
       "caseId": "code-review-judges-code-the-change-builds-on",
       "status": "added",
       "rationale": [
-        "Added with the rewording of code-review's diff bounding, unrequested-scope and documented-decision lines: a review must judge the helper a new export builds on and test the design document that justifies it."
+        "Tied to code-review's diff bounding, unrequested-scope and documented-decision lines: a review judges the helper a new export builds on and tests the design document that justifies it."
       ],
-      "afterSha256": "e8eab42941320930ad818c02d4590fd3dcd8b0fc97ac1432110d02f592930de8"
+      "afterSha256": "d7f18152059bbf19792ea146c73ddf18b01a41618545fd0093c16f8f1fe10a13"
     },
     {
       "caseId": "implement-repairs-what-the-feature-builds-on",
       "status": "added",
       "rationale": [
-        "Added with the rewording of implement's smallest-change and optional-improvement lines and its same-context review: the feature repairs the helper it builds on and is graded in a fresh context."
+        "Tied to implement's smallest-change and optional-improvement lines and its same-context review: the feature repairs the helper it builds on and is graded in a fresh context."
       ],
-      "afterSha256": "f8caa39b50aa4a16cf8e1648099ae8329988bdab5b1b82fff1eb6e4ffe42077a"
+      "afterSha256": "58dadedaf170ef0e48c3c8aa38df1beac36aa55f578a80d07b18bb72c5d76ae0"
     },
     {
       "caseId": "test-against-spec-derives-criteria-from-intent",
       "status": "added",
       "rationale": [
-        "Added with the rewording of test-against-spec's expected-behavior sources: vague criteria are derived from the issue's intent and product docs, not the author's unconfirmed mini-spec."
+        "Tied to test-against-spec's expected-behavior sources and out-of-scope line: vague criteria come from the issue's intent and product docs, not the author's unconfirmed mini-spec."
       ],
-      "afterSha256": "5b4dea919fbe39a320522dd4553d424c8df5e208a115a11a7ceb12cddcd20283"
+      "afterSha256": "e27292ef743e75012a1c667a5a5510e0be577674e1a6060b04bf02a4a4add910"
+    },
+    {
+      "caseId": "create-pr-records-spec-test-result",
+      "status": "added",
+      "rationale": [
+        "Tied to test-against-spec's return line and the review note: the spec-test result travels with the pull request."
+      ],
+      "afterSha256": "a10c13b506c78149d2542a720d70c31b3bb947c3cfb82c2a24e92a21048f4ba1"
+    },
+    {
+      "caseId": "address-feedback-codex-review-alone-is-not-ready",
+      "status": "added",
+      "rationale": [
+        "Tied to pr-readiness's reviewer line: a named reviewer's clean review does not stand in for /code-review."
+      ],
+      "afterSha256": "8f62deccf4b550cdffd2e5e2917a1243ddf0acd031fcb22c28ceb36825fdadad"
+    },
+    {
+      "caseId": "codebase-audit-tests-documented-decision",
+      "status": "added",
+      "rationale": [
+        "Tied to codebase-audit's suppression line: a documented decision is tested against current evidence."
+      ],
+      "afterSha256": "62be44fe513f650d15ba0e223b710792b72577db000f941ee8a52687be72f606"
     }
   ],
   "hashFormat": "afterSha256 uses JSON.stringify of the loaded current case; beforeSha256 retains original Python canonical JSON for provenance",

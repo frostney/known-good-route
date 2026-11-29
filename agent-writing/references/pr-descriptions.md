@@ -110,7 +110,7 @@ logs stay out. Replies to a review thread stay in that thread.
 
 Edit: `1a2b3c4` reviewed
 
-- Code review: two findings fixed, none open.
+- Code review: approve; two findings fixed, none open.
 - Spec test: the export of every order passed through the CLI; a failed page
   exits 1 with no file, passed.
 - CI: every workflow run passed on `1a2b3c4`.

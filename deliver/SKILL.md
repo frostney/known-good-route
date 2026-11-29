@@ -103,8 +103,8 @@ workflow invoked returns to its caller.
   active through its review, merge and integration verification; never rewrite
   merged history or try to update a closed PR.
 - Use `/address-feedback` to converge required reviews and current findings.
-  Validate each finding against the agreed outcome; suggestions that serve
-  neither the requirements nor their correctness do not enlarge scope. Await pending checks and provider transitions through existing
+  Validate each finding against the agreed outcome; optional extras do not
+  enlarge scope. Await pending checks and provider transitions through existing
   deterministic helpers. Inspect failures and route fixable causes through the
   development loop, then publish and verify the new exact head.
 - At `ready-to-merge`, require the complete readiness contract defined by
@@ -152,7 +152,7 @@ it hands over through the skill that owns it, such as `/implement`,
 publication or merge commands such as `gh pr create` or `gh pr merge`; those
 bypass the skill's gates, native stack detection and readiness checks. Each
 packet names who repairs what the lane's change breaks outside its own scope:
-by default the lane itself, with that edit called out in its result.
+by default the lane itself, with the smallest edit called out in its result.
 Each packet records the capability tier its lane runs on. Read
 [capability tiers](../milestone-rush/references/orchestration.md#capability-tiers)
 when you write a packet, run one, or receive a lane's escalation. Include the
@@ -208,10 +208,10 @@ then bring one recommendation.
 ### Defects the work did not cause
 
 A defect is something wrong now, such as failing behavior, a broken check, or
-a document or rule that contradicts the code, or duplication or complexity
-that the problem does not earn; polish to code that already meets the review's
-bar is not one. When you find a defect that the work neither caused, addresses
-nor builds on, file it through `/create-issue` in the repository that owns it, or
+a document or rule that contradicts the code; an improvement to something that
+works is not one. When you find a defect that the work neither caused,
+addresses nor builds on in a way that makes it incorrect, incomplete or
+fragile, file it through `/create-issue` in the repository that owns it, or
 reuse the open issue that tracks it, and deliver its fix as its own work item
 without asking. It stays outside this work's completion bar unless it blocks
 the requested result.

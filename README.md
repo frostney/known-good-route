@@ -211,7 +211,8 @@ and Anthropic's
   self-check, double-check, or verifier passes around them. Size committed
   tests to the stated behavior; low-impact reversible changes need no new test.
 - Delegate sizeable independent parts to context-isolated workers by default
-  when the host supports it; keep small or tightly coupled work local. The
+  when the host supports it; keep small or tightly coupled work local, except
+  a review or specification test of a change the same session wrote. The
   coordinator keeps working on independent work while workers run and checks
   each result's evidence before accepting it. `no-subagents` keeps the work
   local.
@@ -297,7 +298,7 @@ and evaluates them on the intended workload.
 | `milestone-rush` | Coordinates several deliveries, dependencies and aggregate integration checks, then invokes `create-release` for the milestone. |
 | `create-release` | Owns milestone versioning, changelog, release PR and the repository's single established release publisher. It remains directly invocable for an explicit release request. |
 | `test-against-spec` | Tests externally observable behavior against explicit requirements. Reports by default; `fix` authorizes in-scope repairs. It does not replace source review or own the aggregate project gate. |
-| `code-review`, `codebase-audit` | Retain assessment-only defaults and delegate review lanes by default for non-trivial scopes; `no-subagents` keeps them local. `fix-all` permits in-scope remediation under the caller's acceptance criteria. `code-review` owns the binding-guide check and its ledger, which `implement` returns and `git-workflow`'s publication guard step applies to every commit, push and PR write. |
+| `code-review`, `codebase-audit` | Retain assessment-only defaults and delegate review lanes by default for non-trivial scopes, and for any change the reviewing session wrote; `no-subagents` keeps them local. `fix-all` permits in-scope remediation under the caller's acceptance criteria. `code-review` owns the binding-guide check and its ledger, which `implement` returns and `git-workflow`'s publication guard step applies to every commit, push and PR write. |
 | `git-workflow`, `delivery-wait` | Own Git rules, the default-branch health gate, guarded native stacks and deterministic waits underneath the delivery skills. |
 | `template-check` | Reports where an issue or PR body departs from the repository's template for `create-issue`, `create-pr` and `update-pr`, which own the heading rule and the fix. |
 | `run-retro` | Proposes improvements and applies only selected actions. An explicitly selected immediate delivery enters `deliver`; the retrospective remains active until that action is delivered or blocked. |
@@ -328,7 +329,7 @@ not a required full-matrix run or a claim that every scenario currently passes:
 | Existing work item, branch or PR | Infers the target, preserves settled scope and resumes without replaying completed stages. |
 | Missing or stale PR review/behavior evidence | Runs the required missing checks and fixes verified gaps before readiness; reuses valid evidence. |
 | CI or review exposes an in-scope defect | Repairs it, revalidates affected behavior and updates the same PR instead of stopping at diagnosis. |
-| Work finds a different defect it neither caused nor addresses | Files its own issue and delivers its fix as a separate work item, in the same pass or a lane started for it; reports it without filing only when the fix needs the person's decision or the work may not write to that repository. Never lists it as a follow-up. |
+| Work finds a different defect it neither caused, addresses nor builds on | Files its own issue and delivers its fix as a separate work item, in the same pass or a lane started for it; reports it without filing only when the fix needs the person's decision or the work may not write to that repository. Never lists it as a follow-up. |
 | Change breaks a rule in a repository guide | Lists the guides that govern the change, checks every applicable rule across the whole diff and reports or fixes every instance, not only the first one seen. |
 | Requested visual or interaction fidelity | Compares the actual result with requirements and references; does not treat a test count as acceptance. |
 | Delegated lane | Runs on the capability tier its packet records; at work above that tier it stops and returns its finding, and the coordinator starts a new lane at the needed tier. |
