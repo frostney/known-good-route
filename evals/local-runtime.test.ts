@@ -224,6 +224,8 @@ describe("local authenticated evaluations", () => {
       await expect(codexProxyConfig(path)).rejects.toThrow("built-in gcp provider");
       for (const [setting, named] of [
         ['model_catalog_url = "https://proxy.example.test/models?key=url-sentinel"', "model_catalog_url"],
+        ['model_catalog_url = "proxy.example.test/models?key=url-sentinel"', "model_catalog_url"],
+        ['base_url = "proxy.example.test/v1?key=url-sentinel"', "base_url"],
         ['base_url = "https://user:url-sentinel@proxy.example.test/v1"', "base_url"],
         ['base_url = "https://proxy.example.test/v1?key=url-sentinel"', "base_url"],
         ['auth = { command = "helper", args = ["arg-sentinel"] }', "auth.args"],
