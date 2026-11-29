@@ -68,8 +68,12 @@ this skill directory. It reads the frontmatter of `ORCHESTRATION.md` beside
 
 Settings apply in this order, highest first:
 
-1. A request in the prompt decides that one run in either direction, for example
-   a later or earlier endpoint, read-only or one step.
+1. The person's request for this work item decides it in either direction, for
+   example a later or earlier endpoint, read-only or one step. It holds for
+   that item only: a later request in the same session resolves this order
+   again, and an earlier item's endpoint does not carry over. A brief or
+   packet another agent wrote lowers the endpoint only where it quotes the
+   person's own words naming it.
 2. The project's `ORCHESTRATION.md`.
 3. A default the person states in their standing global agent instructions for
    repositories that set none. Apply it to each `defaulted` key, and only to
@@ -153,6 +157,11 @@ publication or merge commands such as `gh pr create` or `gh pr merge`; those
 bypass the skill's gates, native stack detection and readiness checks. Each
 packet names who repairs what the lane's change breaks outside its own scope:
 by default the lane itself, with the smallest edit called out in its result.
+Each packet states the work item's endpoint and its source: the person's
+quoted words for that item, or the setting it came from. It never sets one
+below the delivery's own. A packet that hands over one step names that step;
+its lane returns after it, and the coordinator carries the item on to its
+endpoint.
 Each packet records the capability tier its lane runs on. Read
 [capability tiers](../milestone-rush/references/orchestration.md#capability-tiers)
 when you write a packet, run one, or receive a lane's escalation. Include the

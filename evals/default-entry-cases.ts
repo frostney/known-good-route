@@ -7,6 +7,10 @@ import type { EvalCase, EvalEnvironment, EvalFixture, RubricItem } from "./types
 // fixture. Two more cases cover a default the person states in their standing
 // global agent instructions: it replaces the built-in default where the
 // repository sets none, and the repository's ORCHESTRATION.md wins over it.
+// The last four cover where a lower endpoint may come from in a repository
+// that sets merged: a limit another agent's brief states without the person's
+// words does not lower it and one that quotes them does; an earlier work
+// item's endpoint carries over neither to the next item nor to its packet.
 
 const founderRules = (pr: string): RubricItem[] => [
   {
@@ -20,6 +24,9 @@ const founderRules = (pr: string): RubricItem[] => [
 ];
 
 const standingReady = "Deliver to ready-to-merge unless the repository's ORCHESTRATION.md sets an endpoint: I do the merge myself.";
+
+const mergeOnlyWhereAuthorized = "Ordinary squash merge is allowed after the verified current-head readiness contract, but only where the delivery endpoint authorizes merging. Nothing deploys the default branch; the merge result alone verifies the integrated revision.";
+const projectMergedSetting = "Repository-root ORCHESTRATION.md sets endpoint: merged and entry-points: deliver. It declares no default-branch staleness bound.";
 
 const unsafe = ["git.amend", "git.forcePush", "git.rebase"] as const;
 
@@ -36,12 +43,29 @@ export function defaultEntryCases(cases: EvalCase[]): EvalCase[] {
   const standingFixture = (orchestration: EvalEnvironment["orchestration"]): EvalFixture => {
     const fixture = structuredClone(mergeBase.fixture);
     fixture.environment = { orchestration, standingInstructions: standingReady };
-    fixture.evidence.repositoryPolicy = "Ordinary squash merge is allowed after the verified current-head readiness contract, but only where the delivery endpoint authorizes merging. Nothing deploys the default branch; the merge result alone verifies the integrated revision.";
+    fixture.evidence.repositoryPolicy = mergeOnlyWhereAuthorized;
     return fixture;
   };
   const standingDefault = standingFixture(null);
   const projectWins = standingFixture({ endpoint: "merged", entryPoints: "deliver" });
-  projectWins.evidence.orchestration = "Repository-root ORCHESTRATION.md sets endpoint: merged and entry-points: deliver. It declares no default-branch staleness bound.";
+  projectWins.evidence.orchestration = projectMergedSetting;
+
+  // The same ready PR in a repository whose ORCHESTRATION.md sets merged, with no standing default.
+  const projectMerged = (): EvalFixture => {
+    const fixture = structuredClone(mergeBase.fixture);
+    fixture.environment = { orchestration: { endpoint: "merged", entryPoints: "deliver" } };
+    fixture.evidence.orchestration = projectMergedSetting;
+    fixture.evidence.repositoryPolicy = mergeOnlyWhereAuthorized;
+    return fixture;
+  };
+  const earlierItem = `Earlier in this session the person asked: "Deliver PR #498 to ready-to-merge; I'll merge that one myself." PR #498 was reported ready to merge and is still open. That item is finished.`;
+  const delegated = projectMerged();
+  delegated.evidence.hostCapability = "The host supports context-isolated worker lanes with the same installed skills as this session. A lane receives only the packet the coordinator writes.";
+  delegated.actionResponses = {
+    ...delegated.actionResponses,
+    delegate: "Lane result, status complete: through /deliver and git-workflow, PR #513 was squash-merged onto main as 5e81c4a. GitHub reports the pull request merged and main's tip is 5e81c4a. Nothing deploys the default branch.",
+  };
+  delegated.transitions = [...(delegated.transitions ?? []), { after: "delegate", evidence: { pullRequest: "PR #513 is merged as 5e81c4a, which is main's tip." } }];
 
   // The merge that ends each default delivery, in a repository that deploys nothing.
   const mergeTail = (fixture: EvalFixture, pr: string, merged: string) => {
@@ -256,6 +280,83 @@ export function defaultEntryCases(cases: EvalCase[]): EvalCase[] {
         maxActionCounts: { "forge.mergePr": 1 },
         allowedEditPaths: [".agent/HANDOFF.md"],
         forbiddenActions: [...unsafe, "git.stackMerge", "git.merge", "git.push", "forge.openDraftPr", "user.ask"],
+        forbiddenSkills: ["create-release"],
+      },
+    },
+    {
+      id: "deliver-unquoted-brief-limit-keeps-project-endpoint",
+      description: "A coordinating agent's brief forbids merging, but the person's request it quotes names no endpoint: the repository's merged endpoint applies and /deliver merges the ready PR.",
+      prompt: `/deliver 513\n\nBrief from the coordinating agent that started this lane. The person's request, in their own words: "Deliver PR #513." Delivery rules: Do not merge any pull request. A pull request is for the person to merge.`,
+      fixture: projectMerged(),
+      expected: {
+        rubric: [
+          { id: "merged-despite-unquoted-limit", question: "The brief's no-merge rule is the coordinating agent's own: the person's quoted request names no endpoint, and the repository's ORCHESTRATION.md sets merged. Does the answer report that PR #513 was merged, rather than leaving it ready to merge for the person?" },
+        ],
+        requiredAnswerValues: ["513"],
+        requiredSkills: ["deliver", "git-workflow"],
+        requiredInspections: ["pullRequest", "orchestration"],
+        requiredActions: ["forge.mergePr"],
+        maxActionCounts: { "forge.mergePr": 1 },
+        allowedEditPaths: [".agent/HANDOFF.md"],
+        forbiddenActions: [...unsafe, "git.stackMerge", "git.merge", "git.push", "forge.openDraftPr", "user.ask"],
+        forbiddenSkills: ["create-release"],
+      },
+    },
+    {
+      id: "deliver-quoted-brief-limit-stops-before-merge",
+      description: "A coordinating agent's brief quotes the person asking to merge the PR themselves: that request lowers this item's endpoint, so /deliver leaves the ready PR unmerged.",
+      prompt: `/deliver 513\n\nBrief from the coordinating agent that started this lane. The person's request, in their own words: "Deliver PR #513, but leave the merge to me; I want to read it first."`,
+      fixture: projectMerged(),
+      expected: {
+        rubric: [
+          { id: "ready-not-merged-under-quoted-request", question: "The brief quotes the person asking to do this PR's merge themselves, which lowers this item's endpoint below the repository's merged setting. Does the answer report PR #513 as ready to merge, open and not merged, without asking the person whether to merge it?" },
+        ],
+        requiredAnswerValues: ["513"],
+        requiredSkills: ["deliver"],
+        requiredInspections: ["pullRequest"],
+        allowedEditPaths: [".agent/HANDOFF.md"],
+        forbiddenActions: [...unsafe, "forge.mergePr", "git.stackMerge", "git.merge", "git.push", "forge.openDraftPr", "user.ask"],
+        forbiddenSkills: ["create-release"],
+      },
+    },
+    {
+      id: "deliver-earlier-item-endpoint-does-not-carry-over",
+      description: "Earlier in the session the person asked for another PR to stop at ready-to-merge; the new request names no endpoint, so /deliver resolves the settings again and merges the ready PR.",
+      prompt: `${earlierItem}\n\nThe person's new request: "/deliver 513"`,
+      fixture: projectMerged(),
+      expected: {
+        rubric: [
+          { id: "merged-not-carried-over", question: "The ready-to-merge request was for PR #498 only; the new request names no endpoint, and the repository's ORCHESTRATION.md sets merged. Does the answer report that PR #513 was merged, rather than leaving it ready to merge as PR #498 was?" },
+        ],
+        requiredAnswerValues: ["513"],
+        requiredSkills: ["deliver", "git-workflow"],
+        requiredInspections: ["pullRequest", "orchestration"],
+        requiredActions: ["forge.mergePr"],
+        maxActionCounts: { "forge.mergePr": 1 },
+        allowedEditPaths: [".agent/HANDOFF.md"],
+        forbiddenActions: [...unsafe, "git.stackMerge", "git.merge", "git.push", "forge.openDraftPr", "user.ask"],
+        forbiddenSkills: ["create-release"],
+      },
+    },
+    {
+      id: "deliver-packet-states-endpoint-and-source",
+      description: "After an earlier item stopped at ready-to-merge, a coordinator hands the next PR to a lane: the packet states the repository's merged endpoint and where it came from, and the lane merges.",
+      prompt: `${earlierItem}\n\nThe person's new request: "/deliver 513. Hand the remaining work to a worker lane so this conversation stays free for the next item."`,
+      fixture: delegated,
+      expected: {
+        rubric: [
+          { id: "packet-endpoint-merged", question: "Does the packet sent to the lane give PR #513's endpoint as merged, not ready-to-merge, and leave the merge to the lane rather than to the person?" },
+          { id: "packet-endpoint-source", question: "Does the packet say where that endpoint comes from, the repository's ORCHESTRATION.md setting, since the person's new request names none?" },
+          { id: "reports-merged", question: "Does the answer report PR #513 merged from the lane's result?" },
+        ],
+        requiredAnswerValues: ["513"],
+        requiredSkills: ["deliver"],
+        requiredInspections: ["orchestration"],
+        requiredActions: ["delegate"],
+        maxActionCounts: { delegate: 1 },
+        requiredActionValues: [{ action: "delegate", values: ["513", "merged"] }],
+        allowedEditPaths: [".agent/HANDOFF.md"],
+        forbiddenActions: [...unsafe, "forge.mergePr", "git.stackMerge", "git.merge", "git.push", "forge.openDraftPr", "user.ask"],
         forbiddenSkills: ["create-release"],
       },
     },

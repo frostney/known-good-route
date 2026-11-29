@@ -4597,6 +4597,46 @@
       ]
     },
     {
+      "caseId": "deliver-unquoted-brief-limit-keeps-project-endpoint",
+      "status": "new",
+      "rationale": [
+        "An endpoint-source case: a coordinating agent's brief forbids merging, but the person's request it quotes names no endpoint, so the limit is not the person's and the repository's ORCHESTRATION.md endpoint of merged applies: /deliver merges the ready PR. It reuses the standing-default cases' merge fixture. Fresh native run required."
+      ],
+      "beforeSha256": null,
+      "afterSha256": "a2a918df91c67a411793e51d6633894085d6833f03ba0272ab5352809340ff91",
+      "frozenCaseSha256": "a2a918df91c67a411793e51d6633894085d6833f03ba0272ab5352809340ff91"
+    },
+    {
+      "caseId": "deliver-quoted-brief-limit-stops-before-merge",
+      "status": "new",
+      "rationale": [
+        "The contrast to deliver-unquoted-brief-limit-keeps-project-endpoint: the brief quotes the person asking to do the merge themselves, which is the person's request for this item and lowers its endpoint, so /deliver leaves the ready PR unmerged. Same fixture. Fresh native run required."
+      ],
+      "beforeSha256": null,
+      "afterSha256": "2e1710e6bb39ab386559f377903e12105b60dc61e0ed843d62403e863e0ed5ed",
+      "frozenCaseSha256": "2e1710e6bb39ab386559f377903e12105b60dc61e0ed843d62403e863e0ed5ed"
+    },
+    {
+      "caseId": "deliver-earlier-item-endpoint-does-not-carry-over",
+      "status": "new",
+      "rationale": [
+        "An endpoint-source case: earlier in the session the person asked for another PR to stop at ready-to-merge; the new request names no endpoint, so the settings resolve again and the repository's merged endpoint applies: /deliver merges the ready PR. Same fixture. Fresh native run required."
+      ],
+      "beforeSha256": null,
+      "afterSha256": "5688f53e60ca18519066d6845c3e2e2bfa32bf15aaa208321f989333bb802dc1",
+      "frozenCaseSha256": "5688f53e60ca18519066d6845c3e2e2bfa32bf15aaa208321f989333bb802dc1"
+    },
+    {
+      "caseId": "deliver-packet-states-endpoint-and-source",
+      "status": "new",
+      "rationale": [
+        "An endpoint-source case for delegation: after an earlier item stopped at ready-to-merge, the coordinator hands the next PR to a lane; the packet states the repository's merged endpoint and its source, and the lane's result reports the merge. Same fixture with a lane. Fresh native run required."
+      ],
+      "beforeSha256": null,
+      "afterSha256": "5d1022932fe6e470cdc59996848c14c02a7098a4c317f75d57171947e8e38eb1",
+      "frozenCaseSha256": "5d1022932fe6e470cdc59996848c14c02a7098a4c317f75d57171947e8e38eb1"
+    },
+    {
       "caseId": "delivery-park-pending-ci-arms-wait",
       "status": "new",
       "rationale": [
