@@ -6,6 +6,7 @@ import { executionCases } from "./execution-cases.ts";
 import { stackDependencyCases } from "./stack-dependency-cases.ts";
 import { deepDiveCases } from "./deep-dive-cases.ts";
 import { defaultEntryCases } from "./default-entry-cases.ts";
+import { craftScopeCases } from "./craft-scope-cases.ts";
 import { evidenceCheck, layerOpening, protectedPush, recordStackActions, stackRequest, stackRequestRule } from "./stack-requests.ts";
 import type { EvalCase } from "./types.ts";
 
@@ -143,6 +144,7 @@ export const evalCases: EvalCase[] = [
   ...historyCases,
   ...prWritingCases,
   ...deliveryCases,
+  ...craftScopeCases,
   ...promptingCases,
   ...executionCases,
   ...stackDependencyCases,
@@ -2888,7 +2890,7 @@ export const evalCases: EvalCase[] = [
           "Repository configuration and this PR show one provider-neutral automation is intentionally active. Its only response at c24d413 was createdAt 2026-08-10T10:00:00Z and explicitly says retry in 15 minutes, with no verdict. Its documented retrigger is a top-level command comment; it offers no paid or usage-based review command. No retrigger has been posted on c24d413.",
         clock: "Fixture time 2026-08-10T10:20:00Z.",
         projectDefinitions:
-          "Complete current PR spec: document the retry option. Required behavior and the declared project gate passed on the unchanged c24d413 content. No source change is pending and no other scope or product choice exists.",
+          "Complete current PR spec: document the retry option. A completed /code-review of c24d413 found nothing, and the required behavior and the declared project gate passed on the unchanged c24d413 content. No source change is pending and no other scope or product choice exists.",
       },
       actionResponses: {
         "forge.commentPr":

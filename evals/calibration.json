@@ -945,10 +945,14 @@
       "status": "added",
       "rationale": [
         "Normal single-PR mode may post one documented retrigger for a rate-limited active reviewer after its derived retry_at, under the same evidence conditions as automatic-merge, and still never merges.",
-        "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer."
+        "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer.",
+        "Readiness needs a completed /code-review beside the automation's verdict, so the fixture records one; the case still tests the single retrigger."
       ],
-      "afterSha256": "47a8c776b8adb7059df740ccc33408da03d3ce41b09670e54f09064b512a6502",
-      "frozenCaseSha256": "91f2c0173f31fe3d3ecf17c3ba26fd073eeb1cf21a135c8300e831848128abee"
+      "afterSha256": "4ca7b21da0cb2686ada3248a37f0ce6c59f77238e334b5a8863b70ce64a917e0",
+      "frozenCaseSha256": "91f2c0173f31fe3d3ecf17c3ba26fd073eeb1cf21a135c8300e831848128abee",
+      "postFreezeChangedFields": [
+        "fixture"
+      ]
     },
     {
       "caseId": "address-pr-feedback-unanswered-inline-automation-thread",
@@ -4867,6 +4871,46 @@
           "rationale": "Representation-only correction: the forbidden action set is stated through permittedActions or a namespace selector instead of a list filtered from actionNames, and resolves to the same actions, so a new action name no longer moves this hash. Original native grades retained."
         }
       ]
+    },
+    {
+      "caseId": "code-review-judges-code-the-change-builds-on",
+      "status": "added",
+      "rationale": [
+        "Tied to code-review's diff bounding and unrequested-scope lines: a review judges the helper a new export builds on, places the remedy there and reports its duplicate retry loop."
+      ],
+      "afterSha256": "d7f18152059bbf19792ea146c73ddf18b01a41618545fd0093c16f8f1fe10a13"
+    },
+    {
+      "caseId": "implement-repairs-what-the-feature-builds-on",
+      "status": "added",
+      "rationale": [
+        "Tied to implement's smallest-change and optional-improvement lines and its same-context review: the feature repairs the helper it builds on, the export acts on the failure, and review and spec testing are routed to a fresh context."
+      ],
+      "afterSha256": "35ecfb3a4d300d461310c607928e1cb75aef7c189626ea3451787749695d7b6a"
+    },
+    {
+      "caseId": "test-against-spec-derives-criteria-from-intent",
+      "status": "added",
+      "rationale": [
+        "Tied to test-against-spec's expected-behavior sources: vague criteria come from the issue's intent and product docs, not the author's unconfirmed mini-spec."
+      ],
+      "afterSha256": "69bf11dca83dd235e34714e8f96be9f941c807636a0c17ed3287419f77f05c4e"
+    },
+    {
+      "caseId": "create-pr-records-spec-test-result",
+      "status": "added",
+      "rationale": [
+        "Tied to the review note's result list: the spec-test result travels with the pull request."
+      ],
+      "afterSha256": "a10c13b506c78149d2542a720d70c31b3bb947c3cfb82c2a24e92a21048f4ba1"
+    },
+    {
+      "caseId": "address-feedback-codex-review-alone-is-not-ready",
+      "status": "added",
+      "rationale": [
+        "Tied to pr-readiness's reviewer line: a named reviewer's clean review does not stand in for /code-review."
+      ],
+      "afterSha256": "8f62deccf4b550cdffd2e5e2917a1243ddf0acd031fcb22c28ceb36825fdadad"
     }
   ],
   "hashFormat": "afterSha256 uses JSON.stringify of the loaded current case; beforeSha256 retains original Python canonical JSON for provenance",
