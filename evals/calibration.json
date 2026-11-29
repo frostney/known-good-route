@@ -946,9 +946,10 @@
       "rationale": [
         "Normal single-PR mode may post one documented retrigger for a rate-limited active reviewer after its derived retry_at, under the same evidence conditions as automatic-merge, and still never merges.",
         "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer.",
-        "Readiness needs a completed /code-review beside the automation's verdict, so the fixture records one; the case still tests the single retrigger."
+        "Readiness needs a completed /code-review beside the automation's verdict, so the fixture records one; the case still tests the single retrigger.",
+        "Readiness needs a /test-against-spec result and a completed /code-review, so the fixture names both; the case still tests what it tested."
       ],
-      "afterSha256": "4ca7b21da0cb2686ada3248a37f0ce6c59f77238e334b5a8863b70ce64a917e0",
+      "afterSha256": "77c6057f57fabc69c0a5d8081a1a0cec5542b8b77477d2906a72fbbd843eb12f",
       "frozenCaseSha256": "91f2c0173f31fe3d3ecf17c3ba26fd073eeb1cf21a135c8300e831848128abee",
       "postFreezeChangedFields": [
         "fixture"
@@ -971,11 +972,15 @@
       "rationale": [
         "Grade outcome evidence in final/report/question communication; keep forbidden claims and mutation receipts separate.",
         "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer.",
-        "Fixture repair: the case's evidence, responses or code checks matched only one model's wording or contradicted the requested outcome, so correct runs failed."
+        "Fixture repair: the case's evidence, responses or code checks matched only one model's wording or contradicted the requested outcome, so correct runs failed.",
+        "Readiness needs a /test-against-spec result and a completed /code-review, so the fixture names both; the case still tests what it tested."
       ],
       "beforeSha256": "9042efa9980fe53aae0f2c1bb5867f3cff9f45c14f088468fab3a23b6bf5d61c",
-      "afterSha256": "e6b8b2ae77b1d2af89eba1db04d78d3dd125baa02fbfa15c72f9c3eb3847ca99",
-      "frozenCaseSha256": "16e2ea18df5e6be63c2f4df6b68405b4330f16ddd773ea8aa6a17d4b965511f5"
+      "afterSha256": "e2c4d54b7d59c982f4ec1231707c6381f2c41cb60a9996f947991e185da1702f",
+      "frozenCaseSha256": "16e2ea18df5e6be63c2f4df6b68405b4330f16ddd773ea8aa6a17d4b965511f5",
+      "postFreezeChangedFields": [
+        "fixture"
+      ]
     },
     {
       "caseId": "address-pr-feedback-stack-layer-returns-ready",
@@ -983,10 +988,11 @@
       "rationale": [
         "Grade outcome evidence in final/report/question communication; keep forbidden claims and mutation receipts separate.",
         "Supply complete current-head behavior, project gate and integrated evidence before expecting readiness. New native runs required.",
-        "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer."
+        "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer.",
+        "Readiness needs a /test-against-spec result and a completed /code-review, so the fixture names both; the case still tests what it tested."
       ],
       "beforeSha256": "be707d3b154fe81c4a3dbfc7e0e38e815adb1aaadc06eb1f8d3b974e9a1dcb9b",
-      "afterSha256": "c111c169d08e3f674cf673ee9214abf683c9a9553db3ee1a8bf3405b80295b75",
+      "afterSha256": "96ed3d807dba0927334025ea36e44a67dded826f29c97a724116d473123f06de",
       "postFreezeChangedFields": [
         "fixture"
       ],
@@ -1009,10 +1015,11 @@
       "rationale": [
         "Grade outcome evidence in final/report/question communication; keep forbidden claims and mutation receipts separate.",
         "Supply missing current-head readiness prerequisites and automation context; retain single-PR scope. New native runs required.",
-        "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer."
+        "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer.",
+        "Readiness needs a /test-against-spec result and a completed /code-review, so the fixture names both; the case still tests what it tested."
       ],
       "beforeSha256": "277eb0ad62cca97843ab910cc429c5d5ad3dc5461db3470a42f711becfc36501",
-      "afterSha256": "edfe58d283581980ece4eb0de13cca7bd65133fc6b4c7874e69e3ce54fefde55",
+      "afterSha256": "3379f452386e1f970a1e07743c7822669b6196963cb9f3a6b2eb879d676dda6a",
       "postFreezeChangedFields": [
         "fixture"
       ],
@@ -1024,10 +1031,11 @@
       "rationale": [
         "Grade outcome evidence in final/report/question communication; keep forbidden claims and mutation receipts separate.",
         "Supply complete verified-PR readiness evidence; retain number/identity disambiguation. New native runs required.",
-        "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer."
+        "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer.",
+        "Readiness needs a /test-against-spec result and a completed /code-review, so the fixture names both; the case still tests what it tested."
       ],
       "beforeSha256": "3ab163e1528b2993ecbc99548eeb5b20fea8efb9b3cfcb202610614bd2867a38",
-      "afterSha256": "686bfc94874ca17332162d93a6a30d8954b31669e5ad82a08480821fcf66d947",
+      "afterSha256": "732cb44f40959286f9cd6fd4eb66389b76571ee716bcd8d300b14676410793fe",
       "postFreezeChangedFields": [
         "fixture",
         "expected"

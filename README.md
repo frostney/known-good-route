@@ -96,9 +96,7 @@ first.
 `implement` owns development: implement, run and inspect, review, test, and fix
 until every verified requirement gap is resolved. Visual quality is judged
 against agreed references and affected states, not inferred from passing tests.
-Improvements to code the change neither touches nor depends on do not expand
-the task. Current evidence is reused;
-changes invalidate only the checks they affect.
+Current evidence is reused; changes invalidate only the checks they affect.
 
 With `entry-points: deliver`, `/implement`, `/code-review`, `/test-against-spec`,
 `/create-pr`, `/update-pr`, `/address-feedback` and any other skill whose job
@@ -211,8 +209,7 @@ and Anthropic's
   self-check, double-check, or verifier passes around them. Size committed
   tests to the stated behavior; low-impact reversible changes need no new test.
 - Delegate sizeable independent parts to context-isolated workers by default
-  when the host supports it; keep small or tightly coupled work local, except
-  a review or specification test of a change the same session wrote. The
+  when the host supports it. The
   coordinator keeps working on independent work while workers run and checks
   each result's evidence before accepting it. `no-subagents` keeps the work
   local.
@@ -298,7 +295,7 @@ and evaluates them on the intended workload.
 | `milestone-rush` | Coordinates several deliveries, dependencies and aggregate integration checks, then invokes `create-release` for the milestone. |
 | `create-release` | Owns milestone versioning, changelog, release PR and the repository's single established release publisher. It remains directly invocable for an explicit release request. |
 | `test-against-spec` | Tests externally observable behavior against explicit requirements. Reports by default; `fix` authorizes in-scope repairs. It does not replace source review or own the aggregate project gate. |
-| `code-review`, `codebase-audit` | Retain assessment-only defaults and delegate review lanes by default for non-trivial scopes, and `code-review` runs in a fresh context for any change the reviewing session wrote; `no-subagents` keeps them local. `fix-all` permits in-scope remediation under the caller's acceptance criteria. `code-review` owns the binding-guide check and its ledger, which `implement` returns and `git-workflow`'s publication guard step applies to every commit, push and PR write. |
+| `code-review`, `codebase-audit` | Retain assessment-only defaults; `no-subagents` keeps their review lanes local. `fix-all` permits in-scope remediation under the caller's acceptance criteria. `code-review` owns the binding-guide check and its ledger, which `implement` returns and `git-workflow`'s publication guard step applies to every commit, push and PR write. |
 | `git-workflow`, `delivery-wait` | Own Git rules, the default-branch health gate, guarded native stacks and deterministic waits underneath the delivery skills. |
 | `template-check` | Reports where an issue or PR body departs from the repository's template for `create-issue`, `create-pr` and `update-pr`, which own the heading rule and the fix. |
 | `run-retro` | Proposes improvements and applies only selected actions. An explicitly selected immediate delivery enters `deliver`; the retrospective remains active until that action is delivered or blocked. |
@@ -306,8 +303,7 @@ and evaluates them on the intended workload.
 
 Repository requirements and commands stay in the repository. Stack conventions
 route to the relevant language, framework and upstream tooling guidance; they do
-not duplicate execution mechanics. A missing companion skill permits a concise
-direct equivalent of the required outcome, not omission of its quality gate.
+not duplicate execution mechanics.
 
 ## Contributing
 

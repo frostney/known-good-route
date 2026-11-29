@@ -74,21 +74,15 @@ This loop covers development: `/deliver` owns end-to-end delivery and
    tests under the shared
    [long-command and lane rules](../delivery-wait/SKILL.md#long-commands-and-delegated-lanes);
    ending a turn with a tracked pending command does not finish implementation.
-3. Apply `/code-review fix-all` and `/test-against-spec fix` in a fresh context
-   that gets the change and the requirement sources, not this session's
-   reasoning, as each skill describes. Review the actual
+3. Apply `/code-review fix-all` and `/test-against-spec fix`. Review the actual
    change against the agreed requirements and, rule by rule, against the
    repository's binding guides, recording the review's
    [binding-guide ledger](../code-review/SKILL.md#binding-guides); test
-   observable behavior against explicit specification sources. Use their
-   direct documented equivalents if unavailable. Reuse their matching recorded
-   results without repeating already-covered work; this session's own runs
-   from step 2 are not such results.
+   observable behavior against explicit specification sources.
 4. Repair every verified requirement gap, including visual or behavioral fidelity,
    regardless of a finding's severity, including a gap that a defect in code
-   the change builds on causes, and every instance of a broken guide rule.
-   Improvements to code the change neither touches nor depends on do not
-   become requirements. Any edit invalidates affected evidence, including the ledger
+   the change builds on causes, fixed in that code, and every instance of a
+   broken guide rule. Any edit invalidates affected evidence, including the ledger
    rows for what it touches: repeat the necessary review, inspection and behavior checks until they agree
    on the unchanged result. Own the final applicable Definition of Done and
    project gate; run only its missing or invalidated checks.
@@ -102,11 +96,8 @@ owns that operation and resumes testing afterward.
 
 Finish when every verified requirement gap is resolved, the binding-guide
 ledger covers the final diff with no broken rule left, and applicable gates
-pass; improvements to code the change neither touches nor depends on do not
-extend the task. A different defect found, one the change neither caused,
-addresses nor builds on in a way that makes it incorrect, incomplete or
-fragile, does not extend it either: it is
-[filed and fixed](../deliver/SKILL.md#defects-the-work-did-not-cause)
+pass. A defect the change did not cause and that does not affect the requested
+result does not extend it: it is [filed and fixed](../deliver/SKILL.md#defects-the-work-did-not-cause)
 as its own work item, unless its fix needs the person's decision: then report
 it, with that decision, without filing it. Return the implemented
 result, observed requirement evidence, the ledger and any route that replaced
