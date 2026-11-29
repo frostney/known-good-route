@@ -67,18 +67,18 @@ const argumentOnlySecrets = new Set(["query_params", "args"]);
 function refuseArgumentSecrets(value: unknown, path: string): void {
   if (typeof value === "string") {
     const url = URL.canParse(value) ? new URL(value) : undefined;
-    // A *_url setting that does not parse could still carry a user name or a
-    // query string that Codex reads, so it is refused like one that does.
-    if (url?.username || url?.password || url?.search || (!url && path.endsWith("_url")))
+    if (url?.username || url?.password || url?.search)
       throw new Error(
-        `Codex provider proxy does not pass a URL that does not parse or has credentials or a query string (${path}): they would show in the process list.`,
+        `Codex provider proxy does not pass a URL with credentials or a query string (${path}): they would show in the process list.`,
       );
   }
   if (!value || typeof value !== "object") return;
   for (const [key, item] of Object.entries(value)) {
-    if (key.endsWith("_url") && typeof item !== "string")
+    // A *_url value that is not a URL string Codex can parse could still carry
+    // a user name or a query string, so it is refused before the check above.
+    if (key.endsWith("_url") && (typeof item !== "string" || !URL.canParse(item)))
       throw new Error(
-        `Codex provider proxy needs ${path}.${key} to be a string URL.`,
+        `Codex provider proxy needs ${path}.${key} to be a string URL that parses.`,
       );
     const set =
       typeof item === "object" && item ? Object.keys(item).length : item !== "";
