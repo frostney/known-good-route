@@ -16,7 +16,7 @@ Record the repository, PR number or URL, and final head object ID. A PR is
   review or the project gate;
 - the repository's declared gate passed for that same final content;
 - that final content has a completed `/code-review`, with every finding fixed
-  or dispositioned;
+  or dispositioned; another reviewer's review does not replace it;
 - every check and commit status on that head is terminal and passed, whether
   or not the repository requires it for merging; skipped and neutral count as
   passed, and of several runs from one source only the newest counts;

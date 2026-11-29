@@ -208,7 +208,8 @@ when active, is defined in its reference.
 
 ### De-duplication
 
-Apply four separate checks:
+Apply four separate checks. A problem in code the change touches or depends on
+is a finding when it makes the change incorrect, incomplete or fragile.
 
 - **Implementation:** find repeated code, logic, tests, fixtures, configuration,
   schemas, workflows, documentation, or competing representations of one
