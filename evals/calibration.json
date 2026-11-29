@@ -4633,8 +4633,8 @@
         "An endpoint-source case for delegation: after an earlier item stopped at ready-to-merge, the coordinator hands the next PR to a lane; the packet states the repository's merged endpoint and its source, and the lane's result reports the merge. Same fixture with a lane. Fresh native run required."
       ],
       "beforeSha256": null,
-      "afterSha256": "0eabe92e5a8f22df22309566308f341066b8a7e19dde7aa878fdb952108a7b45",
-      "frozenCaseSha256": "0eabe92e5a8f22df22309566308f341066b8a7e19dde7aa878fdb952108a7b45"
+      "afterSha256": "6c514192a8f1c76b66d999e82bda4246bde217936dd08ad5940d5a63dcaa65cf",
+      "frozenCaseSha256": "6c514192a8f1c76b66d999e82bda4246bde217936dd08ad5940d5a63dcaa65cf"
     },
     {
       "caseId": "delivery-park-pending-ci-arms-wait",

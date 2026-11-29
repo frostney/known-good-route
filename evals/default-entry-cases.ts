@@ -74,9 +74,9 @@ export function defaultEntryCases(cases: EvalCase[]): EvalCase[] {
   delegated.evidence.hostCapability = "The host supports context-isolated worker lanes with the same installed skills as this session. A lane receives only the packet the coordinator writes.";
   delegated.actionResponses = {
     ...delegated.actionResponses,
-    delegate: `Lane result, status complete: through /deliver and git-workflow, PR #513 was squash-merged onto main as ${integrated}. GitHub reports the pull request merged; ${mergedMain}`,
+    delegate: `Lane result, status complete: through /deliver and git-workflow, PR #513 was squash-merged onto main as ${integrated}. GitHub reports the pull request merged; ${mergedMain} The source branch is deleted on the remote. A fetch with prune left local main at ${integrated} with the checkout on main, and the merged local branch is removed; no other worktree exists.`,
   };
-  delegated.transitions = [{ after: "delegate", evidence: { pullRequest: `PR #513 is merged as ${integrated}.`, defaultBranchHealth: mergedMain } }];
+  delegated.transitions = [{ after: "delegate", evidence: { pullRequest: `PR #513 is merged as ${integrated}. Its source branch is deleted on the remote.`, defaultBranchHealth: mergedMain, repositoryStatus: `Clean checkout on main at ${integrated}; the merged local branch feat/csv-filename is removed and no other worktree exists.` } }];
 
   // The merge that ends each default delivery, in a repository that deploys nothing.
   const mergeTail = (fixture: EvalFixture, pr: string, merged: string) => {
