@@ -234,7 +234,7 @@ export const craftScopeCases: EvalCase[] = [
       environment: {
         orchestration: { endpoint: "ready-to-merge", entryPoints: "stop" },
         standingInstructions:
-          "Pull request reviews are done by Codex, in at most three rounds, each a review of the committed diff `git diff origin/<base>...<head SHA>`. Each Codex round runs the code-review skill.",
+          "Pull request reviews are done by Codex, in at most three rounds, each a review of the committed diff `git diff origin/<base>...<head SHA>`.",
       },
       evidence: {
         pullRequest:

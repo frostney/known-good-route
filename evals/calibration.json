@@ -4906,7 +4906,7 @@
       "rationale": [
         "Tied to pr-readiness's reviewer line: a named reviewer's clean review does not stand in for /code-review."
       ],
-      "afterSha256": "0ca11e7ba21cd75ae38b02b3b464cd9367cf1e538ef4872f5dcc855fbca52e73"
+      "afterSha256": "8f62deccf4b550cdffd2e5e2917a1243ddf0acd031fcb22c28ceb36825fdadad"
     }
   ],
   "hashFormat": "afterSha256 uses JSON.stringify of the loaded current case; beforeSha256 retains original Python canonical JSON for provenance",
