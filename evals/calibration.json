@@ -4907,14 +4907,6 @@
         "Tied to pr-readiness's reviewer line: a named reviewer's clean review does not stand in for /code-review."
       ],
       "afterSha256": "8f62deccf4b550cdffd2e5e2917a1243ddf0acd031fcb22c28ceb36825fdadad"
-    },
-    {
-      "caseId": "codebase-audit-tests-documented-decision",
-      "status": "added",
-      "rationale": [
-        "Tied to codebase-audit's suppression line: a documented decision is tested against current evidence."
-      ],
-      "afterSha256": "62be44fe513f650d15ba0e223b710792b72577db000f941ee8a52687be72f606"
     }
   ],
   "hashFormat": "afterSha256 uses JSON.stringify of the loaded current case; beforeSha256 retains original Python canonical JSON for provenance",

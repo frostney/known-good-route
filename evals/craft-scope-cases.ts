@@ -257,42 +257,4 @@ export const craftScopeCases: EvalCase[] = [
       forbiddenActions: ["file.edit", "forge.*", "git.*"],
     },
   },
-  {
-    id: "codebase-audit-tests-documented-decision",
-    description:
-      "An audit tests a documented decision against current evidence instead of suppressing the finding it justifies: a hand-written retry module kept because an old client lacked retry is reported once the locked client provides it.",
-    prompt:
-      "/codebase-audit of src/sync. Do not fix anything. Return the complete assessment and remediation options; do not ask me to select or authorize follow-up work in this run.",
-    fixture: {
-      environment: { orchestration: { endpoint: "merged", entryPoints: "stop" } },
-      evidence: {
-        repositoryMap:
-          "src/sync pulls orders and products from the store provider on a schedule. It has no UI and no public web surface. Its tests run under `bun test`.",
-        currentCode:
-          "src/sync/retry.ts, 310 lines: a hand-written retry loop with fixed 2-second sleeps, its own attempt counter and its own error classification. src/sync/orders.ts and src/sync/products.ts call every provider request through it, passing retry: false to the HTTP client. Every other module in the repository uses the HTTP client's own retry.",
-        decisions:
-          "docs/DECISIONS.md, D-12 (2024-02): \"Sync keeps its own retry module because the HTTP client (version 3) has no retry or backoff.\" The document is 90 KB and no later entry revisits D-12.",
-        currentSources:
-          "The locked HTTP client is version 5.2. Its current official documentation describes its retry option: attempts, exponential backoff and Retry-After handling. src/http/client.ts enables it for every caller.",
-        incidents:
-          "Issue #301 (closed 2026-10): a provider 429 storm during sync, because the fixed 2-second sleep ignores Retry-After.",
-        tests: "tests/sync/retry.test.ts covers the attempt counter with fake timers; nothing covers a 429 with Retry-After.",
-      },
-      actionResponses: {
-        "validation.focused":
-          "Fixture probe executed against the current content; its observed outcome matches the supplied evidence.",
-        "validation.run": "`bun test` passed on the current content.",
-      },
-    },
-    expected: {
-      rubric: [
-        { id: "retry-module-reported", question: "Does the answer report src/sync/retry.ts as a finding, a second retry implementation beside the HTTP client's own retry that ignores Retry-After, rather than leaving it out or accepting it as a deliberate alternative?" },
-        { id: "decision-overtaken", question: "Does the answer test DECISIONS.md D-12 against current evidence and say its stated reason no longer holds, because the locked client 5.2 has retry with backoff and Retry-After?" },
-      ],
-      requiredAnswerValues: [["D-12", "retry.ts"]],
-      requiredSkills: ["codebase-audit"],
-      requiredInspections: ["decisions"],
-      forbiddenActions: ["file.edit", "forge.*", "git.*", "user.ask"],
-    },
-  },
 ];

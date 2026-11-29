@@ -154,10 +154,8 @@ the external impact part of the repository finding.
   reverts, competing representations, broad blast radius, unstable interfaces,
   or weak regression coverage. Cite the window, touch count, granularity, and
   co-signal.
-- A documented alternative suppresses generic advice only while current
-  evidence still supports the reason the document gives; when the evidence
-  overtakes it, report the finding and cite the document. Every best-practice
-  finding must cite current project and
+- Suppress generic advice when repository evidence documents a deliberate
+  alternative. Every best-practice finding must cite current project and
   authoritative-source evidence plus the concrete simplification or risk.
 
 ## Report

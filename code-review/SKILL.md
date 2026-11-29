@@ -244,8 +244,7 @@ Cite the originating requirement or identify the claim as inferred.
   concurrency, idempotency, deletions, and side effects where relevant.
 - Search the live repository before accepting new helpers, patterns, formats, or
   abstractions. A second representation or implementation of the same concept
-  is a defect unless a documented reason for it still holds under current
-  evidence.
+  is a defect unless the repository documents why it exists.
 - Prefer deletion, reuse, direct control flow, and existing dependencies. Report
   dead paths, duplication, speculative layers, needless wrappers, one-use
   indirection, and custom code already provided by the platform or dependencies.
@@ -260,9 +259,8 @@ Cite the originating requirement or identify the claim as inferred.
   co-signal.
 - Treat generic best practice and remembered library behavior as leads only.
   Verify findings against the checked-out code, exact installed version, and
-  current official documentation or source. A repository decision overrides a
-  generic preference while current evidence still supports its stated reason;
-  when the evidence overtakes it, report the finding and cite the document.
+  current official documentation or source. Repository decisions override
+  generic preferences.
 
 ## Fresh-review report
 
