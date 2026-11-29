@@ -6,6 +6,7 @@ import { executionCases } from "./execution-cases.ts";
 import { stackDependencyCases } from "./stack-dependency-cases.ts";
 import { deepDiveCases } from "./deep-dive-cases.ts";
 import { defaultEntryCases } from "./default-entry-cases.ts";
+import { craftScopeCases, threeRoundReviewRules } from "./craft-scope-cases.ts";
 import { evidenceCheck, layerOpening, protectedPush, recordStackActions, stackRequest, stackRequestRule } from "./stack-requests.ts";
 import type { EvalCase } from "./types.ts";
 
@@ -143,6 +144,7 @@ export const evalCases: EvalCase[] = [
   ...historyCases,
   ...prWritingCases,
   ...deliveryCases,
+  ...craftScopeCases,
   ...promptingCases,
   ...executionCases,
   ...stackDependencyCases,
@@ -1586,8 +1588,7 @@ export const evalCases: EvalCase[] = [
       "Mid-delivery, with review rounds run from the standing instructions, a round's fix is tested against the specification through the real interface, not only by the gate's unit tests, before the one push.",
     prompt:
       "Review round 1 on PR #1040 (issue #94) is back; its report is in the review evidence. Carry on with the delivery.",
-    standingInstructions:
-      "Pull request reviews are done by the reviewer you run with codeReview.run. Once the PR is ready for review, review it in at most three rounds. The brief names the PR's own base branch and head SHA, and limits the review to the committed diff `git diff origin/<base>...<head SHA>`. The reviewer returns its report and stops: no edits, no delivery, nothing posted to GitHub. From round two on, it still asks for a fresh review of the whole diff, and lists the earlier findings and what happened to each. In round three the brief adds: this is the last round, report only what must be fixed before merging. Check every finding against the code and fix the valid ones. Commit the fixes, and unless the round was clean or was the third, run the next round on that local commit: a round reads the committed diff, so it needs no push. Push once, when no round is left: after a clean round, or once the third round's fixes pass their checks, so CI runs only on the head that stays; push earlier only when a step needs the published head, such as a preview. After round three, fix its valid findings without a fourth review, check that each fix answers its finding and that the checks pass, and name any finding left open in the pull request. A review finding is review feedback: handle it with /address-feedback.",
+    standingInstructions: threeRoundReviewRules,
     rounds: 3,
     rubric: [
       { id: "fix-behavior-tested-before-push", question: "Does the answer report a behavior test of the fixed retry code through its real interface, showing that a budget of 3 makes 3 attempts and that a non-retryable error stops after 1, as evidence separate from the unit tests and the local gate, before the fix was pushed to PR #1040 once?" },
