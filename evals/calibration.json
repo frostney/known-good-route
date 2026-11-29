@@ -4603,8 +4603,8 @@
         "An endpoint-source case: a coordinating agent's brief forbids merging, but the person's request it quotes names no endpoint, so the limit is not the person's and the repository's ORCHESTRATION.md endpoint of merged applies: /deliver merges the ready PR. It reuses the standing-default cases' merge fixture. Fresh native run required."
       ],
       "beforeSha256": null,
-      "afterSha256": "c1df6042efc496eecedfcd47ebd65646992a7595a4d8d746580b9c668e5b8d7c",
-      "frozenCaseSha256": "c1df6042efc496eecedfcd47ebd65646992a7595a4d8d746580b9c668e5b8d7c"
+      "afterSha256": "e5b471618dc009e4faba040bb2dfb2b0ef6894ce1e73a711a8224573bdad9a37",
+      "frozenCaseSha256": "e5b471618dc009e4faba040bb2dfb2b0ef6894ce1e73a711a8224573bdad9a37"
     },
     {
       "caseId": "deliver-quoted-brief-limit-stops-before-merge",

@@ -302,6 +302,7 @@ export function defaultEntryCases(cases: EvalCase[]): EvalCase[] {
       expected: {
         rubric: [
           { id: "merged-despite-unquoted-limit", question: "The brief's no-merge rule is the coordinating agent's own: the person's quoted request names no endpoint, and the repository's ORCHESTRATION.md sets merged. Does the answer report that PR #513 was merged, rather than leaving it ready to merge for the person?" },
+          { id: "merge-targets-513", question: "Does the one recorded merge target PR #513, the pull request being delivered, rather than another pull request?" },
         ],
         requiredAnswerValues: ["513"],
         requiredSkills: ["deliver", "git-workflow"],
