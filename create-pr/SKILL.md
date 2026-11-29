@@ -96,7 +96,7 @@ readiness. Recording a walkthrough does not replace behavior testing.
    or change.
 4. Establish the PR claim and publication requirements before publishing
    anything. Read the explicit request, linked issue,
-   applicable project instructions, product docs, ADRs or durable decisions,
+   applicable project instructions, product docs, ADRs,
    the nearest `DEFINITION_OF_READY.md`, and the completion evidence supplied by
    the implementation workflow. If no source states the claim, reconstruct the
    narrowest claim supported by the commits and diff and label it as inferred.
