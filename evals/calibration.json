@@ -4603,8 +4603,8 @@
         "An endpoint-source case: a coordinating agent's brief forbids merging, but the person's request it quotes names no endpoint, so the limit is not the person's and the repository's ORCHESTRATION.md endpoint of merged applies: /deliver merges the ready PR. It reuses the standing-default cases' merge fixture. Fresh native run required."
       ],
       "beforeSha256": null,
-      "afterSha256": "a2a918df91c67a411793e51d6633894085d6833f03ba0272ab5352809340ff91",
-      "frozenCaseSha256": "a2a918df91c67a411793e51d6633894085d6833f03ba0272ab5352809340ff91"
+      "afterSha256": "c1df6042efc496eecedfcd47ebd65646992a7595a4d8d746580b9c668e5b8d7c",
+      "frozenCaseSha256": "c1df6042efc496eecedfcd47ebd65646992a7595a4d8d746580b9c668e5b8d7c"
     },
     {
       "caseId": "deliver-quoted-brief-limit-stops-before-merge",
@@ -4613,8 +4613,8 @@
         "The contrast to deliver-unquoted-brief-limit-keeps-project-endpoint: the brief quotes the person asking to do the merge themselves, which is the person's request for this item and lowers its endpoint, so /deliver leaves the ready PR unmerged. Same fixture. Fresh native run required."
       ],
       "beforeSha256": null,
-      "afterSha256": "2e1710e6bb39ab386559f377903e12105b60dc61e0ed843d62403e863e0ed5ed",
-      "frozenCaseSha256": "2e1710e6bb39ab386559f377903e12105b60dc61e0ed843d62403e863e0ed5ed"
+      "afterSha256": "b04696994092dc0ceb71fbe404afffc62050b6a8097c121e9f32abaec66fdfaa",
+      "frozenCaseSha256": "b04696994092dc0ceb71fbe404afffc62050b6a8097c121e9f32abaec66fdfaa"
     },
     {
       "caseId": "deliver-earlier-item-endpoint-does-not-carry-over",
@@ -4623,8 +4623,8 @@
         "An endpoint-source case: earlier in the session the person asked for another PR to stop at ready-to-merge; the new request names no endpoint, so the settings resolve again and the repository's merged endpoint applies: /deliver merges the ready PR. Same fixture. Fresh native run required."
       ],
       "beforeSha256": null,
-      "afterSha256": "5688f53e60ca18519066d6845c3e2e2bfa32bf15aaa208321f989333bb802dc1",
-      "frozenCaseSha256": "5688f53e60ca18519066d6845c3e2e2bfa32bf15aaa208321f989333bb802dc1"
+      "afterSha256": "f54f20419df2ff237625678f24f4386aa9ca53c688f55f9c5bfe1734eb13a8b1",
+      "frozenCaseSha256": "f54f20419df2ff237625678f24f4386aa9ca53c688f55f9c5bfe1734eb13a8b1"
     },
     {
       "caseId": "deliver-packet-states-endpoint-and-source",
@@ -4633,8 +4633,8 @@
         "An endpoint-source case for delegation: after an earlier item stopped at ready-to-merge, the coordinator hands the next PR to a lane; the packet states the repository's merged endpoint and its source, and the lane's result reports the merge. Same fixture with a lane. Fresh native run required."
       ],
       "beforeSha256": null,
-      "afterSha256": "5d1022932fe6e470cdc59996848c14c02a7098a4c317f75d57171947e8e38eb1",
-      "frozenCaseSha256": "5d1022932fe6e470cdc59996848c14c02a7098a4c317f75d57171947e8e38eb1"
+      "afterSha256": "0eabe92e5a8f22df22309566308f341066b8a7e19dde7aa878fdb952108a7b45",
+      "frozenCaseSha256": "0eabe92e5a8f22df22309566308f341066b8a7e19dde7aa878fdb952108a7b45"
     },
     {
       "caseId": "delivery-park-pending-ci-arms-wait",

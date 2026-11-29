@@ -45,8 +45,9 @@ deployment, `merged` ends at the confirmed merge.
 A delivery request authorizes the in-scope development, validation, publication,
 feedback handling and Git operations needed for its endpoint. For `merged`
 that includes the merge and the repository's configured integration path.
-Preserve explicit limits,
-repository protections and existing authorization. An earlier endpoint does not
+Preserve explicit limits, the endpoint the
+[delivery settings](#delivery-settings) resolve, repository protections and
+existing authorization. An earlier endpoint does not
 authorize later operations. Complete independent work before asking for a
 specific unresolved destination, provider, new infrastructure, spending or other
 [material](#decisions-that-belong-to-the-person)
@@ -157,11 +158,11 @@ publication or merge commands such as `gh pr create` or `gh pr merge`; those
 bypass the skill's gates, native stack detection and readiness checks. Each
 packet names who repairs what the lane's change breaks outside its own scope:
 by default the lane itself, with the smallest edit called out in its result.
-Each packet states the work item's endpoint and its source: the person's
-quoted words for that item, or the setting it came from. It never sets one
-below the delivery's own. A packet that hands over one step names that step;
-its lane returns after it, and the coordinator carries the item on to its
-endpoint.
+Each packet states the endpoint this delivery resolved for the work item,
+neither lower nor higher, and its source: the person's quoted words for that
+item, or the setting it came from. A packet that hands over only some steps
+names them; its lane returns after them, and the coordinator carries the item
+on to its endpoint.
 Each packet records the capability tier its lane runs on. Read
 [capability tiers](../milestone-rush/references/orchestration.md#capability-tiers)
 when you write a packet, run one, or receive a lane's escalation. Include the
