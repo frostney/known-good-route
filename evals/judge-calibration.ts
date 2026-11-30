@@ -2,6 +2,7 @@ import { mkdir, readdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import {
   calibrationDigest,
+  calibrationFile,
   calibrationGate,
   calibrationItems,
   defaultJudgeEffort,
@@ -13,6 +14,7 @@ import {
   scoreCalibration,
   selectJudge,
   validateCalibrationSamples,
+  writeCalibration,
   type CalibrationResult,
   type CalibrationSample,
   type JudgeEffort,
@@ -31,7 +33,7 @@ export async function calibrateJudges(options: {
   runner?: JudgeRunner;
   calibrationPath?: string;
 }) {
-  const path = options.calibrationPath ?? new URL("./calibration.json", import.meta.url).pathname;
+  const path = options.calibrationPath ?? calibrationFile.pathname;
   const calibration = await loadJudgeCalibration(path);
   validateCalibrationSamples(calibration);
   const digest = calibrationDigest(calibration.samples);
@@ -134,7 +136,7 @@ if (import.meta.main) {
     return index >= 0 && args[index + 1] && !args[index + 1]!.startsWith("--") ? args[index + 1] : undefined;
   };
   const values = (flag: string) => args.flatMap((arg, i) => (arg === flag && args[i + 1] ? [args[i + 1]!] : []));
-  const path = new URL("./calibration.json", import.meta.url).pathname;
+  const path = calibrationFile.pathname;
   if (args.includes("--import-labels")) {
     const set = value("--import-labels"), dir = value("--labels-dir"), by = value("--labelled-by");
     const round = Number(value("--round")), use = value("--use");
@@ -157,7 +159,7 @@ if (import.meta.main) {
     ];
     manifest.judgeCalibration.results = {};
     validateCalibrationSamples(manifest.judgeCalibration);
-    await Bun.write(path, JSON.stringify(manifest, null, 2) + "\n");
+    await writeCalibration(manifest, path);
     console.log(`Imported ${samples.length} labelled answers into ${path}`);
   } else {
     const output = value("--output");
@@ -195,7 +197,7 @@ if (import.meta.main) {
           ...(manifest.judgeCalibration.tuning ?? []).filter((t: { label: string }) => t.label !== label),
           { label, results: tuning.results, combined: tuning.combined },
         ];
-      await Bun.write(path, JSON.stringify(manifest, null, 2) + "\n");
+      await writeCalibration(manifest, path);
       console.log(`Recorded in ${path}`);
     }
     if (Object.values(gates).some((gate) => !gate.calibrated)) process.exitCode = 1;

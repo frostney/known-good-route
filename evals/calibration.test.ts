@@ -7,6 +7,7 @@ import { gradeRun, validateCases } from "./grading.ts";
 import { createEvalTools } from "./tools.ts";
 import type { ActionName, ActionSelector, EvalCase, RunLedger } from "./types.ts";
 import { evalCases } from "./cases.ts";
+import { calibrationFile, formatCalibration } from "./judge.ts";
 test("synthetic full revisions are valid SHA-1 lengths and do not override concrete case revisions", () => {
   for (const c of evalCases) {
     const evidence = JSON.stringify(c.fixture);
@@ -352,4 +353,16 @@ test("calibration provenance covers and hashes the current loaded scenario inven
     );
     expect(entry?.rationale.length).toBeGreaterThan(0);
   }
+});
+test("calibration.json is in the form its writers produce, so adding an entry changes only that entry", async () => {
+  const text = await Bun.file(calibrationFile).text();
+  expect(text === formatCalibration(JSON.parse(text)), "calibration.json is not in the form its writers produce: run `bun run eval:format-calibration`").toBeTrue();
+  const manifest = JSON.parse(text);
+  const entry = { caseId: "probe", status: "new", rationale: ["A “quoted” rationale — with typographic punctuation…"], afterSha256: "0".repeat(64) };
+  manifest.cases.push(entry);
+  const block = JSON.stringify(entry, null, 2).replace(/^/gm, "    ");
+  const formatted = formatCalibration(manifest);
+  expect(formatted).toContain(`,\n${block}\n  ],`);
+  // Taking the new entry out again gives back the file exactly.
+  expect(formatted.replace(`,\n${block}\n  ],`, "\n  ],")).toBe(text);
 });

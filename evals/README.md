@@ -395,6 +395,14 @@ The import pairs each labelling-set entry with its label file (`items`,
 `terminal`, `note`, `terminalNote`). `--write` records each judge's result in
 `calibration.json`.
 
+`calibration.json` keeps the form its writers produce: `JSON.stringify` with
+two-space indentation and a final newline, with characters such as `“` written
+as themselves rather than as `\u` escapes. A tool that parses the file, adds or
+changes entries and writes it back that way changes only those entries. After
+editing it by hand or with another tool, such as Python's `json.dump`, which
+escapes those characters, run `bun run eval:format-calibration`; a test fails
+while the file is in any other form.
+
 ### Results
 
 Each row records its judge, whether the judge was cross-family and calibrated,
