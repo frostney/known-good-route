@@ -21,7 +21,13 @@ const leftover = async (dir: string) => {
   await writeFile(join(transcripts, "0-case.jsonl"), "partial\n");
   return transcripts;
 };
-const at = () => new Date("2026-11-30T10:20:30.456Z");
+const ended = async () => {
+  const p = Bun.spawn(["true"]);
+  await p.exited;
+  return { pid: p.pid, birth: "Mon Jan  1 00:00:00 2024", host: hostname() };
+};
+const record = (transcripts: string, owner: unknown) =>
+  writeFile(join(transcripts, ownerFile), typeof owner === "string" ? owner : JSON.stringify(owner));
 
 test("a claim creates the transcripts directory with this process recorded as its owner", async () => {
   await withDirectory(async (dir) => {
@@ -32,27 +38,25 @@ test("a claim creates the transcripts directory with this process recorded as it
   });
 });
 
-test("an interrupted run's transcripts are moved aside with their contents, whatever the owner record says", async () => {
-  const ended = Bun.spawn(["true"]);
-  await ended.exited;
-  const owners: Array<[string, unknown]> = [
-    ["no owner record, as a runner before the record left it", undefined],
-    ["an unreadable owner record", "{"],
-    ["an owner that has exited", { pid: ended.pid, birth: "Mon Jan  1 00:00:00 2024", host: hostname() }],
-    ["a reused process ID whose start time differs", { ...(await self()), birth: "Mon Jan  1 00:00:00 2024" }],
+test("an interrupted run's transcripts are moved aside under that run's name, whatever the owner record says", async () => {
+  const stopped = await ended();
+  const owners: Array<[string, unknown, string]> = [
+    ["no owner record, as a runner before the record left it", undefined, "unowned"],
+    ["an unreadable owner record", "{", "unowned"],
+    ["an owner that has exited", stopped, `${stopped.pid}-Mon-Jan-1-00-00-00-2024`],
+    ["a reused process ID whose start time differs", { ...(await self()), birth: "Mon Jan  1 00:00:00 2024" }, `${process.pid}-Mon-Jan-1-00-00-00-2024`],
   ];
-  for (const [name, record] of owners)
+  for (const [name, previous, suffix] of owners)
     await withDirectory(async (dir) => {
       const transcripts = await leftover(dir);
-      if (record !== undefined)
-        await writeFile(join(transcripts, ownerFile), typeof record === "string" ? record : JSON.stringify(record));
-      const claim = await claimTranscripts(join(dir, "out.json"), at);
-      const aside = `${transcripts}.interrupted-2026-11-30T10-20-30-456Z`;
+      if (previous !== undefined) await record(transcripts, previous);
+      const claim = await claimTranscripts(join(dir, "out.json"));
+      const aside = `${transcripts}.interrupted-${suffix}`;
       expect(claim, name).toEqual({ transcripts, setAside: aside });
       expect(await Bun.file(join(aside, "0-case.jsonl")).text(), name).toBe("partial\n");
       expect((await readdir(transcripts)).sort(), name).toEqual([ownerFile]);
       expect(await owner(transcripts), name).toEqual(await self());
-      expect((await readdir(dir)).sort(), name).toEqual(["out.json.transcripts", "out.json.transcripts.interrupted-2026-11-30T10-20-30-456Z"]);
+      expect((await readdir(dir)).sort(), name).toEqual(["out.json.transcripts", `out.json.transcripts.interrupted-${suffix}`]);
     });
 });
 
@@ -61,14 +65,55 @@ test("transcripts whose owner may still be running are refused and left as they 
     ["a live process on this machine", await self(), `(process ${process.pid} on this machine)`],
     ["a process on another machine", { pid: 1, birth: "Mon Jan  1 00:00:00 2024", host: `${hostname()}-other` }, "(process 1 on another machine)"],
   ];
-  for (const [name, record, detail] of live)
+  for (const [name, previous, detail] of live)
     await withDirectory(async (dir) => {
       const transcripts = await leftover(dir);
-      await writeFile(join(transcripts, ownerFile), JSON.stringify(record));
+      await record(transcripts, previous);
       await expect(claimTranscripts(join(dir, "out.json")), name).rejects.toThrow(`belongs to a run that is still going ${detail}`);
       expect((await readdir(transcripts)).sort(), name).toEqual(["0-case.jsonl", ownerFile, "snapshot"]);
       expect(await readdir(dir), name).toEqual(["out.json.transcripts"]);
     });
+});
+
+// Review CR-1: a claimant that judged a run stopped, then paused while another
+// run moved that run's transcripts aside and claimed the path, must not move
+// the new run's live directory.
+test("a claimant that paused after judging a run stopped leaves the run that claimed the path meanwhile alone", async () => {
+  await withDirectory(async (dir) => {
+    const transcripts = await leftover(dir), stopped = await ended();
+    await record(transcripts, stopped);
+    let first: Awaited<ReturnType<typeof claimTranscripts>> | undefined;
+    const late = claimTranscripts(join(dir, "out.json"), {
+      afterOwnerRead: async () => {
+        first ??= await claimTranscripts(join(dir, "out.json"));
+      },
+    });
+    await expect(late).rejects.toThrow(`belongs to a run that is still going (process ${process.pid} on this machine)`);
+    const aside = `${transcripts}.interrupted-${stopped.pid}-Mon-Jan-1-00-00-00-2024`;
+    expect(first).toEqual({ transcripts, setAside: aside });
+    expect(await readdir(transcripts)).toEqual([ownerFile]);
+    expect(await Bun.file(join(aside, "0-case.jsonl")).text()).toBe("partial\n");
+    expect((await readdir(dir)).sort()).toEqual(["out.json.transcripts", `out.json.transcripts.interrupted-${stopped.pid}-Mon-Jan-1-00-00-00-2024`]);
+  });
+});
+
+// Review CR-2: a run can pass the runner's output check, then find the
+// transcripts of a run that has since finished and written its output.
+test("a stopped run's transcripts are kept when its output exists, and a claim is given back when output appears", async () => {
+  await withDirectory(async (dir) => {
+    const transcripts = await leftover(dir), output = join(dir, "out.json");
+    await record(transcripts, await ended());
+    await writeFile(output, "{}\n");
+    await expect(claimTranscripts(output)).rejects.toThrow(`Evaluation output ${output} already exists`);
+    expect((await readdir(transcripts)).sort()).toEqual(["0-case.jsonl", ownerFile, "snapshot"]);
+    expect((await readdir(dir)).sort()).toEqual(["out.json", "out.json.transcripts"]);
+  });
+  await withDirectory(async (dir) => {
+    const output = join(dir, "out.json");
+    await writeFile(output, "{}\n");
+    await expect(claimTranscripts(output)).rejects.toThrow(`Evaluation output ${output} already exists`);
+    expect(await readdir(dir)).toEqual(["out.json"]);
+  });
 });
 
 test("of two runs claiming the same leftover at once, one takes it and the other is refused", async () => {
@@ -77,7 +122,7 @@ test("of two runs claiming the same leftover at once, one takes it and the other
     const claims = await Promise.allSettled([claimTranscripts(join(dir, "out.json")), claimTranscripts(join(dir, "out.json"))]);
     expect(claims.filter((c) => c.status === "fulfilled")).toHaveLength(1);
     const refused = claims.find((c) => c.status === "rejected") as PromiseRejectedResult;
-    expect(String(refused.reason)).toMatch(/still going|at the same time/);
+    expect(String(refused.reason)).toContain("still going");
     expect((await readdir(dir)).filter((name) => name.includes(".claim-"))).toEqual([]);
   });
 });

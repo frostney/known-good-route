@@ -213,9 +213,10 @@ output paths are refused so a rerun cannot overwrite prior evidence. A run
 keeps its transcripts in `<output>.transcripts`, which records the process that
 owns it. A run stopped before its first checkpoint leaves that directory and no
 output; the next run with the same `--output` moves it, with its contents, to
-`<output>.transcripts.interrupted-<time>` and starts. It refuses instead while
-the recorded process is still running, or when that process is on another
-machine.
+`<output>.transcripts.interrupted-<pid>-<start time>`, named after the stopped
+run, and starts. It refuses instead while the recorded process is still
+running, when that process is on another machine, or when the output has
+appeared meanwhile.
 Missing model metadata remains unavailable rather than being inferred from a
 model's self-description. Errors and behavior failures are distinguished; both
 produce a non-zero exit status.
