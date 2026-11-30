@@ -9,15 +9,15 @@ type Owner = ProcessIdentity & { host: string };
 
 const errorCode = (error: unknown) => (error as NodeJS.ErrnoException | undefined)?.code;
 const taken = (error: unknown) => ["EEXIST", "ENOTEMPTY"].includes(errorCode(error) ?? "");
-const exists = async (path: string) => {
+const statOf = async (path: string) => {
   try {
-    await stat(path);
-    return true;
+    return await stat(path);
   } catch (error) {
-    if (errorCode(error) === "ENOENT") return false;
+    if (errorCode(error) === "ENOENT") return undefined;
     throw error;
   }
 };
+const exists = async (path: string) => !!(await statOf(path));
 export const outputExists = (output: string) =>
   new Error(`Evaluation output ${output} already exists; choose a new --output path to preserve evidence.`);
 
@@ -29,6 +29,19 @@ async function recordedOwner(directory: string): Promise<Owner | undefined> {
     if (errorCode(error) !== "ENOENT" && !(error instanceof SyntaxError)) throw error;
   }
   return undefined;
+}
+
+// The owner of the directory now at the path, read between two looks that see
+// the same directory. Undefined when the path is empty or changed meanwhile,
+// such as while another claimant moves a stopped run's transcripts aside: a
+// missing owner record then says nothing about the directory that comes next.
+async function claimAt(transcripts: string): Promise<{ owner: Owner | undefined } | undefined> {
+  const before = await statOf(transcripts);
+  if (!before) return undefined;
+  const owner = await recordedOwner(transcripts);
+  const after = await statOf(transcripts);
+  if (!after || after.ino !== before.ino || after.dev !== before.dev) return undefined;
+  return { owner };
 }
 
 // Whether the run that owns a transcripts directory may still be writing it. A
@@ -55,7 +68,10 @@ const asideFor = (transcripts: string, owner: Owner | undefined) =>
  * its contents, to `<output>.transcripts.interrupted-<that run>`. One whose
  * owner is still running is refused, and so is any claim once the output exists.
  */
-export async function claimTranscripts(output: string, hooks: { afterOwnerRead?: () => Promise<void> } = {}) {
+export async function claimTranscripts(
+  output: string,
+  hooks: { beforeOwnerRead?: () => Promise<void>; afterOwnerRead?: () => Promise<void> } = {},
+) {
   const transcripts = `${output}.transcripts`;
   const owner: Owner = { ...(await processIdentity(process.pid)), host: hostname() };
   const staging = `${transcripts}.claim-${randomUUID()}`;
@@ -68,7 +84,10 @@ export async function claimTranscripts(output: string, hooks: { afterOwnerRead?:
         await rename(staging, transcripts);
       } catch (error) {
         if (!taken(error)) throw error;
-        const existing = await recordedOwner(transcripts);
+        await hooks.beforeOwnerRead?.();
+        const claim = await claimAt(transcripts);
+        if (!claim) continue;
+        const existing = claim.owner;
         if (await ownerMayBeLive(existing))
           throw new Error(
             `${transcripts} belongs to a run that is still going (process ${existing!.pid} on ${existing!.host === owner.host ? "this machine" : "another machine"}); wait for it to finish or choose a new --output path.`,

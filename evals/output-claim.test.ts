@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { chmod, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { hostname, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { claimTranscripts, ownerFile } from "./output-claim.ts";
@@ -116,6 +116,32 @@ test("a stopped run's transcripts are kept when its output exists, and a claim i
   });
 });
 
+// Review round 2: while another claimant moves a stopped run's transcripts
+// aside, the path is briefly empty; a missing owner record then must not make
+// the directory that the other claimant installs next look unowned.
+test("a claimant that finds the path empty while another moves a stopped run's transcripts looks again", async () => {
+  await withDirectory(async (dir) => {
+    const transcripts = await leftover(dir), stopped = await ended(), output = join(dir, "out.json");
+    await record(transcripts, stopped);
+    const aside = `${transcripts}.interrupted-${stopped.pid}-Mon-Jan-1-00-00-00-2024`;
+    let moved = false, other: unknown;
+    const first = await claimTranscripts(output, {
+      beforeOwnerRead: async () => {
+        if (!moved) await rename(transcripts, aside);
+        moved = true;
+      },
+      afterOwnerRead: async () => {
+        other ??= await claimTranscripts(output).catch((error: unknown) => error);
+      },
+    }).catch((error: unknown) => error);
+    other ??= await claimTranscripts(output).catch((error: unknown) => error);
+    expect([first, other].filter((claim) => !(claim instanceof Error))).toEqual([{ transcripts }]);
+    expect(String([first, other].find((claim) => claim instanceof Error))).toContain("still going");
+    expect((await readdir(dir)).sort()).toEqual(["out.json.transcripts", `out.json.transcripts.interrupted-${stopped.pid}-Mon-Jan-1-00-00-00-2024`]);
+    expect(await Bun.file(join(aside, "0-case.jsonl")).text()).toBe("partial\n");
+  });
+});
+
 test("of two runs claiming the same leftover at once, one takes it and the other is refused", async () => {
   await withDirectory(async (dir) => {
     await leftover(dir);
@@ -132,7 +158,8 @@ test("of two runs claiming the same leftover at once, one takes it and the other
 test("a rerun with the same --output works after a run was killed before its first checkpoint", async () => {
   await withDirectory(async (dir) => {
     const hang = join(dir, "hang.sh"), fail = join(dir, "fail.sh");
-    await writeFile(hang, "#!/bin/sh\nexec sleep 600\n");
+    const started = join(dir, "started");
+    await writeFile(hang, `#!/bin/sh\n: > '${started}'\nexec sleep 600\n`);
     await writeFile(fail, "#!/bin/sh\nexit 1\n");
     await chmod(hang, 0o755);
     await chmod(fail, 0o755);
@@ -149,7 +176,8 @@ test("a rerun with the same --output works after a run was killed before its fir
     const first = run(hang, true);
     try {
       const deadline = Date.now() + 30000;
-      while (!(await Bun.file(join(transcripts, "snapshot", "evals", "run.ts")).exists())) {
+      // The fake CLI marks its start, so the first run is in preflight.
+      while (!(await Bun.file(started).exists())) {
         if (first.exitCode !== null) throw new Error(`the first run exited before preflight: ${await new Response(first.stderr).text()}`);
         if (Date.now() > deadline) throw new Error("the first run never reached preflight");
         await Bun.sleep(100);
