@@ -429,8 +429,18 @@ export function messageGate(
   return { calibrated: true, reason: `message agreement ${result.message.agreed}/${result.message.total}` };
 }
 
+// calibration.json has one form, the one its writers produce, so a tool that
+// parses it, adds an entry and writes it back changes only that entry.
+export const calibrationFile = new URL("./calibration.json", import.meta.url);
+export function formatCalibration(manifest: unknown) {
+  return JSON.stringify(manifest, null, 2) + "\n";
+}
+export async function writeCalibration(manifest: unknown, path: string | URL = calibrationFile) {
+  await Bun.write(path, formatCalibration(manifest));
+}
+
 export async function loadJudgeCalibration(
-  path: string | URL = new URL("./calibration.json", import.meta.url),
+  path: string | URL = calibrationFile,
 ): Promise<JudgeCalibration> {
   const manifest = await Bun.file(path).json();
   if (!manifest.judgeCalibration) throw new Error("calibration.json lacks judgeCalibration");
