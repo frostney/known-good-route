@@ -92,15 +92,20 @@ test("a rerun with the same --output works after a run was killed before its fir
     await chmod(hang, 0o755);
     await chmod(fail, 0o755);
     const output = join(dir, "results", "out.json"), transcripts = `${output}.transcripts`;
+    // The fake CLIs make no model calls, so the runner's refusal of live runs in CI does not apply.
+    const env: Record<string, string | undefined> = { ...process.env };
+    delete env.CI;
+    delete env.GITHUB_ACTIONS;
     const run = (cli: string, detached = false) =>
       Bun.spawn(
         [process.execPath, "run", resolve(import.meta.dir, "run.ts"), "--model", "claude:probe", "--case", "prompting-settled-implementation", "--output", output],
-        { cwd: resolve(import.meta.dir, ".."), detached, stdout: "pipe", stderr: "pipe", env: { ...process.env, KGR_CLAUDE_BIN: cli, KGR_CODEX_BIN: cli } },
+        { cwd: resolve(import.meta.dir, ".."), detached, stdout: "pipe", stderr: "pipe", env: { ...env, KGR_CLAUDE_BIN: cli, KGR_CODEX_BIN: cli } },
       );
     const first = run(hang, true);
     try {
       const deadline = Date.now() + 30000;
       while (!(await Bun.file(join(transcripts, "snapshot", "evals", "run.ts")).exists())) {
+        if (first.exitCode !== null) throw new Error(`the first run exited before preflight: ${await new Response(first.stderr).text()}`);
         if (Date.now() > deadline) throw new Error("the first run never reached preflight");
         await Bun.sleep(100);
       }
@@ -108,7 +113,11 @@ test("a rerun with the same --output works after a run was killed before its fir
       expect(await concurrent.exited).toBe(1);
       expect(await new Response(concurrent.stderr).text()).toContain(`belongs to a run that is still going (process ${first.pid} on this machine)`);
     } finally {
-      process.kill(-first.pid, "SIGKILL");
+      try {
+        process.kill(-first.pid, "SIGKILL");
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+      }
       await first.exited;
     }
     expect(await Bun.file(output).exists()).toBeFalse();
