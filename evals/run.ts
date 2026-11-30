@@ -1,5 +1,6 @@
 import { mkdir } from "node:fs/promises";
 import { freezeSnapshot } from "./snapshot.ts";
+import { claimTranscripts } from "./output-claim.ts";
 import { dirname, resolve } from "node:path";
 import { agentsFileFor, caseEnvironment } from "./agents-context.ts";
 import { evalCases } from "./cases.ts";
@@ -213,8 +214,11 @@ export async function run() {
       "Evaluation output already exists; choose a new --output path to preserve evidence.",
     );
   await mkdir(dirname(options.output), { recursive: true });
-  const transcripts = `${options.output}.transcripts`;
-  await mkdir(transcripts);
+  // A run that stopped before its first checkpoint leaves only its transcripts;
+  // the claim moves them aside instead of failing on the existing directory.
+  const { transcripts, setAside } = await claimTranscripts(options.output);
+  if (setAside)
+    console.log(`Moved the transcripts of an interrupted run without results to ${setAside}`);
   const snapshot = resolve(transcripts, "snapshot");
   await freezeSnapshot(snapshot, options.skillsRoot);
   skills = await loadSkills(snapshot);

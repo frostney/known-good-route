@@ -209,7 +209,13 @@ loaded skills and references, actions, registered-skill invocation context,
 checks, elapsed time, reported token usage, CLI version, requested model,
 provider-observed model IDs when exposed, and a native event transcript path. Each run retains a snapshot of its skills
 and harness with file hashes; later edits cannot change an active run. Existing
-output paths are refused so a rerun cannot overwrite prior evidence.
+output paths are refused so a rerun cannot overwrite prior evidence. A run
+keeps its transcripts in `<output>.transcripts`, which records the process that
+owns it. A run stopped before its first checkpoint leaves that directory and no
+output; the next run with the same `--output` moves it, with its contents, to
+`<output>.transcripts.interrupted-<time>` and starts. It refuses instead while
+the recorded process is still running, or when that process is on another
+machine.
 Missing model metadata remains unavailable rather than being inferred from a
 model's self-description. Errors and behavior failures are distinguished; both
 produce a non-zero exit status.

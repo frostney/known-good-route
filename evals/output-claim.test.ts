@@ -1,0 +1,128 @@
+import { expect, test } from "bun:test";
+import { chmod, mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { hostname, tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { claimTranscripts, ownerFile } from "./output-claim.ts";
+import { processIdentity } from "./process-identity.ts";
+
+const withDirectory = async (body: (dir: string) => Promise<void>) => {
+  const dir = await mkdtemp(join(tmpdir(), "kgr-output-claim-"));
+  try {
+    await body(dir);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+};
+const owner = async (transcripts: string) => Bun.file(join(transcripts, ownerFile)).json();
+const self = async () => ({ ...(await processIdentity(process.pid)), host: hostname() });
+const leftover = async (dir: string) => {
+  const transcripts = join(dir, "out.json.transcripts");
+  await mkdir(join(transcripts, "snapshot"), { recursive: true });
+  await writeFile(join(transcripts, "0-case.jsonl"), "partial\n");
+  return transcripts;
+};
+const at = () => new Date("2026-11-30T10:20:30.456Z");
+
+test("a claim creates the transcripts directory with this process recorded as its owner", async () => {
+  await withDirectory(async (dir) => {
+    const claim = await claimTranscripts(join(dir, "out.json"));
+    expect(claim).toEqual({ transcripts: join(dir, "out.json.transcripts") });
+    expect(await owner(claim.transcripts)).toEqual(await self());
+    expect(await readdir(dir)).toEqual(["out.json.transcripts"]);
+  });
+});
+
+test("an interrupted run's transcripts are moved aside with their contents, whatever the owner record says", async () => {
+  const ended = Bun.spawn(["true"]);
+  await ended.exited;
+  const owners: Array<[string, unknown]> = [
+    ["no owner record, as a runner before the record left it", undefined],
+    ["an unreadable owner record", "{"],
+    ["an owner that has exited", { pid: ended.pid, birth: "Mon Jan  1 00:00:00 2024", host: hostname() }],
+    ["a reused process ID whose start time differs", { ...(await self()), birth: "Mon Jan  1 00:00:00 2024" }],
+  ];
+  for (const [name, record] of owners)
+    await withDirectory(async (dir) => {
+      const transcripts = await leftover(dir);
+      if (record !== undefined)
+        await writeFile(join(transcripts, ownerFile), typeof record === "string" ? record : JSON.stringify(record));
+      const claim = await claimTranscripts(join(dir, "out.json"), at);
+      const aside = `${transcripts}.interrupted-2026-11-30T10-20-30-456Z`;
+      expect(claim, name).toEqual({ transcripts, setAside: aside });
+      expect(await Bun.file(join(aside, "0-case.jsonl")).text(), name).toBe("partial\n");
+      expect((await readdir(transcripts)).sort(), name).toEqual([ownerFile]);
+      expect(await owner(transcripts), name).toEqual(await self());
+      expect((await readdir(dir)).sort(), name).toEqual(["out.json.transcripts", "out.json.transcripts.interrupted-2026-11-30T10-20-30-456Z"]);
+    });
+});
+
+test("transcripts whose owner may still be running are refused and left as they are", async () => {
+  const live: Array<[string, unknown, string]> = [
+    ["a live process on this machine", await self(), `(process ${process.pid} on this machine)`],
+    ["a process on another machine", { pid: 1, birth: "Mon Jan  1 00:00:00 2024", host: `${hostname()}-other` }, "(process 1 on another machine)"],
+  ];
+  for (const [name, record, detail] of live)
+    await withDirectory(async (dir) => {
+      const transcripts = await leftover(dir);
+      await writeFile(join(transcripts, ownerFile), JSON.stringify(record));
+      await expect(claimTranscripts(join(dir, "out.json")), name).rejects.toThrow(`belongs to a run that is still going ${detail}`);
+      expect((await readdir(transcripts)).sort(), name).toEqual(["0-case.jsonl", ownerFile, "snapshot"]);
+      expect(await readdir(dir), name).toEqual(["out.json.transcripts"]);
+    });
+});
+
+test("of two runs claiming the same leftover at once, one takes it and the other is refused", async () => {
+  await withDirectory(async (dir) => {
+    await leftover(dir);
+    const claims = await Promise.allSettled([claimTranscripts(join(dir, "out.json")), claimTranscripts(join(dir, "out.json"))]);
+    expect(claims.filter((c) => c.status === "fulfilled")).toHaveLength(1);
+    const refused = claims.find((c) => c.status === "rejected") as PromiseRejectedResult;
+    expect(String(refused.reason)).toMatch(/still going|at the same time/);
+    expect((await readdir(dir)).filter((name) => name.includes(".claim-"))).toEqual([]);
+  });
+});
+
+// The runner itself: a run killed before its first checkpoint, while a fake CLI
+// holds it in preflight, no longer blocks the next run with the same --output.
+test("a rerun with the same --output works after a run was killed before its first checkpoint", async () => {
+  await withDirectory(async (dir) => {
+    const hang = join(dir, "hang.sh"), fail = join(dir, "fail.sh");
+    await writeFile(hang, "#!/bin/sh\nexec sleep 600\n");
+    await writeFile(fail, "#!/bin/sh\nexit 1\n");
+    await chmod(hang, 0o755);
+    await chmod(fail, 0o755);
+    const output = join(dir, "results", "out.json"), transcripts = `${output}.transcripts`;
+    const run = (cli: string, detached = false) =>
+      Bun.spawn(
+        [process.execPath, "run", resolve(import.meta.dir, "run.ts"), "--model", "claude:probe", "--case", "prompting-settled-implementation", "--output", output],
+        { cwd: resolve(import.meta.dir, ".."), detached, stdout: "pipe", stderr: "pipe", env: { ...process.env, KGR_CLAUDE_BIN: cli, KGR_CODEX_BIN: cli } },
+      );
+    const first = run(hang, true);
+    try {
+      const deadline = Date.now() + 30000;
+      while (!(await Bun.file(join(transcripts, "snapshot", "evals", "run.ts")).exists())) {
+        if (Date.now() > deadline) throw new Error("the first run never reached preflight");
+        await Bun.sleep(100);
+      }
+      const concurrent = run(fail);
+      expect(await concurrent.exited).toBe(1);
+      expect(await new Response(concurrent.stderr).text()).toContain(`belongs to a run that is still going (process ${first.pid} on this machine)`);
+    } finally {
+      process.kill(-first.pid, "SIGKILL");
+      await first.exited;
+    }
+    expect(await Bun.file(output).exists()).toBeFalse();
+    const rerun = run(fail);
+    const [stdout, stderr, code] = await Promise.all([new Response(rerun.stdout).text(), new Response(rerun.stderr).text(), rerun.exited]);
+    // Every row fails because the fake CLI is unavailable; the run itself completes.
+    expect(code, stderr).toBe(1);
+    expect(stdout).toContain(`Moved the transcripts of an interrupted run without results to ${transcripts}.interrupted-`);
+    const records: Array<{ caseId: string; error?: string }> = (await Bun.file(output).json()).records;
+    expect(records.length).toBeGreaterThan(0);
+    for (const record of records) expect(record).toMatchObject({ caseId: "prompting-settled-implementation", error: expect.stringContaining("version check failed") });
+    const aside = (await readdir(dirname(output))).filter((name) => name.startsWith("out.json.transcripts.interrupted-"));
+    expect(aside).toHaveLength(1);
+    expect((await owner(join(dirname(output), aside[0]!))).pid).toBe(first.pid);
+    expect((await owner(transcripts)).pid).toBe(rerun.pid);
+  });
+}, 120000);
