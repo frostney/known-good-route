@@ -210,9 +210,11 @@ checks, elapsed time, reported token usage, CLI version, requested model,
 provider-observed model IDs when exposed, and a native event transcript path. Each run retains a snapshot of its skills
 and harness with file hashes; later edits cannot change an active run. Existing
 output paths are refused so a rerun cannot overwrite prior evidence. A run
-keeps its transcripts in `<output>.transcripts`, which records the process that
-owns it. A run stopped before its first checkpoint leaves that directory and no
-output; the next run with the same `--output` moves it, with its contents, to
+claims `<output>.transcripts`, which records the process that owns it, and
+keeps its snapshot and transcripts in a `run-<id>` directory of its own inside
+it, so a process a stopped run started and that outlived it cannot write among
+a later run's files. A run stopped before its first checkpoint leaves that
+directory and no output; the next run with the same `--output` moves it, with its contents, to
 `<output>.transcripts.interrupted-<pid>-<start time>`, named after the stopped
 run, and starts. It refuses instead while the recorded process is still
 running, when that process is on another machine, or when the output has

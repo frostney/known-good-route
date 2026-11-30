@@ -67,6 +67,11 @@ const asideFor = (transcripts: string, owner: Owner | undefined) =>
  * One left by a run that stopped before writing any output is moved aside, with
  * its contents, to `<output>.transcripts.interrupted-<that run>`. One whose
  * owner is still running is refused, and so is any claim once the output exists.
+ *
+ * The run writes into `transcripts`, a directory of its own inside the claim,
+ * so a process the stopped run started and that outlived it, such as a
+ * delegated worker, finds its directory gone rather than writing among the
+ * next run's files.
  */
 export async function claimTranscripts(
   output: string,
@@ -74,8 +79,8 @@ export async function claimTranscripts(
 ) {
   const transcripts = `${output}.transcripts`;
   const owner: Owner = { ...(await processIdentity(process.pid)), host: hostname() };
-  const staging = `${transcripts}.claim-${randomUUID()}`;
-  await mkdir(staging);
+  const id = randomUUID(), staging = `${transcripts}.claim-${id}`, run = `run-${id}`;
+  await mkdir(join(staging, run), { recursive: true });
   await writeFile(join(staging, ownerFile), JSON.stringify(owner) + "\n", { flag: "wx" });
   let setAside: string | undefined;
   try {
@@ -113,7 +118,7 @@ export async function claimTranscripts(
         await rm(transcripts, { recursive: true, force: true });
         throw outputExists(output);
       }
-      return { transcripts, ...(setAside ? { setAside } : {}) };
+      return { claim: transcripts, transcripts: join(transcripts, run), ...(setAside ? { setAside } : {}) };
     }
     throw new Error(`${transcripts} kept changing while this run claimed it; choose a new --output path.`);
   } finally {

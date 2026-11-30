@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
-import { chmod, mkdir, mkdtemp, readdir, rename, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, open, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { hostname, tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { claimTranscripts, ownerFile } from "./output-claim.ts";
 import { processIdentity } from "./process-identity.ts";
 
@@ -26,14 +26,19 @@ const ended = async () => {
   await p.exited;
   return { pid: p.pid, birth: "Mon Jan  1 00:00:00 2024", host: hostname() };
 };
+// A claim's entries, with its run directory's unique name left out.
+const layout = async (claim: string) => (await readdir(claim)).map((name) => (name.startsWith("run-") ? "run-*" : name)).sort();
 const record = (transcripts: string, owner: unknown) =>
   writeFile(join(transcripts, ownerFile), typeof owner === "string" ? owner : JSON.stringify(owner));
 
 test("a claim creates the transcripts directory with this process recorded as its owner", async () => {
   await withDirectory(async (dir) => {
     const claim = await claimTranscripts(join(dir, "out.json"));
-    expect(claim).toEqual({ transcripts: join(dir, "out.json.transcripts") });
-    expect(await owner(claim.transcripts)).toEqual(await self());
+    expect(claim.claim).toBe(join(dir, "out.json.transcripts"));
+    expect(dirname(claim.transcripts)).toBe(claim.claim);
+    expect(await owner(claim.claim)).toEqual(await self());
+    expect(await layout(claim.claim)).toEqual([ownerFile, "run-*"]);
+    expect(await readdir(claim.transcripts)).toEqual([]);
     expect(await readdir(dir)).toEqual(["out.json.transcripts"]);
   });
 });
@@ -52,9 +57,9 @@ test("an interrupted run's transcripts are moved aside under that run's name, wh
       if (previous !== undefined) await record(transcripts, previous);
       const claim = await claimTranscripts(join(dir, "out.json"));
       const aside = `${transcripts}.interrupted-${suffix}`;
-      expect(claim, name).toEqual({ transcripts, setAside: aside });
+      expect(claim, name).toMatchObject({ claim: transcripts, setAside: aside });
       expect(await Bun.file(join(aside, "0-case.jsonl")).text(), name).toBe("partial\n");
-      expect((await readdir(transcripts)).sort(), name).toEqual([ownerFile]);
+      expect(await layout(transcripts), name).toEqual([ownerFile, "run-*"]);
       expect(await owner(transcripts), name).toEqual(await self());
       expect((await readdir(dir)).sort(), name).toEqual(["out.json.transcripts", `out.json.transcripts.interrupted-${suffix}`]);
     });
@@ -90,8 +95,8 @@ test("a claimant that paused after judging a run stopped leaves the run that cla
     });
     await expect(late).rejects.toThrow(`belongs to a run that is still going (process ${process.pid} on this machine)`);
     const aside = `${transcripts}.interrupted-${stopped.pid}-Mon-Jan-1-00-00-00-2024`;
-    expect(first).toEqual({ transcripts, setAside: aside });
-    expect(await readdir(transcripts)).toEqual([ownerFile]);
+    expect(first).toMatchObject({ claim: transcripts, setAside: aside });
+    expect(await layout(transcripts)).toEqual([ownerFile, "run-*"]);
     expect(await Bun.file(join(aside, "0-case.jsonl")).text()).toBe("partial\n");
     expect((await readdir(dir)).sort()).toEqual(["out.json.transcripts", `out.json.transcripts.interrupted-${stopped.pid}-Mon-Jan-1-00-00-00-2024`]);
   });
@@ -135,10 +140,29 @@ test("a claimant that finds the path empty while another moves a stopped run's t
       },
     }).catch((error: unknown) => error);
     other ??= await claimTranscripts(output).catch((error: unknown) => error);
-    expect([first, other].filter((claim) => !(claim instanceof Error))).toEqual([{ transcripts }]);
+    expect([first, other].filter((claim) => !(claim instanceof Error)).map((claim) => (claim as { claim: string }).claim)).toEqual([transcripts]);
     expect(String([first, other].find((claim) => claim instanceof Error))).toContain("still going");
     expect((await readdir(dir)).sort()).toEqual(["out.json.transcripts", `out.json.transcripts.interrupted-${stopped.pid}-Mon-Jan-1-00-00-00-2024`]);
     expect(await Bun.file(join(aside, "0-case.jsonl")).text()).toBe("partial\n");
+  });
+});
+
+// Review round 3: a runner killed on its own can leave a process it started,
+// such as a delegated worker, which later opens a file under the path it was
+// given. That path names the stopped run's own directory, which the rerun has
+// moved aside, so the write fails instead of landing in the rerun's files.
+test("a process that outlived a stopped run cannot write into the next run's transcripts", async () => {
+  await withDirectory(async (dir) => {
+    const output = join(dir, "out.json");
+    const stopped = await claimTranscripts(output);
+    const late = join(stopped.transcripts, "0-case.jsonl.worker.jsonl");
+    await record(stopped.claim, await ended());
+    const next = await claimTranscripts(output);
+    expect(next.claim).toBe(stopped.claim);
+    expect(next.transcripts).not.toBe(stopped.transcripts);
+    await expect(open(late, "wx")).rejects.toMatchObject({ code: "ENOENT" });
+    expect(await readdir(next.transcripts)).toEqual([]);
+    expect(await readdir(join(next.setAside!, basename(stopped.transcripts)))).toEqual([]);
   });
 });
 
