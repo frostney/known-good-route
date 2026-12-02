@@ -537,36 +537,57 @@ class SilentHead:
             pass
 
 
-# An event name in a workflow's `on:` block. Quotes are neither word
-# characters nor dots or dashes, so a quoted name matches too, and
-# `pull_request` does not match `pull_request_target`.
-def trigger(event: str) -> re.Pattern[str]:
-    return re.compile(r"(?<![\w.-])" + event + r"(?![\w.-])")
+def workflow_events(text: str) -> set[str]:
+    """The event names at the first level of a workflow file's top-level `on:`.
 
-
-def workflow_events_text(text: str) -> str:
-    """The top-level `on:` value of a workflow file, without comments.
-
-    Only the events there start the workflow: a job named after an event, an
-    `if:` condition or an environment value elsewhere starts nothing. Branch,
-    path and type filters under an event are not evaluated.
+    Only those start the workflow: a job, an `if:` condition, an input or a
+    branch or path filter under an event that names one starts nothing.
+    Branch, path and type filters are not evaluated.
     """
-    lines = [re.sub(r"(^|\s)#.*$", "", line).rstrip() for line in text.splitlines()]
+    unquote = lambda value: value.strip().strip("'\"").strip()
+    lines = [re.sub(r"(^|\s)#.*$", "", line).rstrip() for line in text.lstrip("\ufeff").splitlines()]
     for index, line in enumerate(lines):
         match = re.match(r"""^(?:on|"on"|'on'|true)\s*:(.*)$""", line)
         if not match:
             continue
-        block = [match.group(1)]
+        value = match.group(1).strip()
+        if value.startswith("["):
+            return {unquote(item) for item in value.strip("[]").split(",") if unquote(item)}
+        if value.startswith("{"):
+            # The keys at depth one of a flow mapping.
+            events, depth, token = set(), 0, ""
+            for character in value[1:]:
+                if character in "{[":
+                    depth += 1
+                elif character in "}]":
+                    depth -= 1
+                elif character == ":" and depth == 0 and token.strip():
+                    events.add(unquote(token.split(",")[-1]))
+                    token = ""
+                    continue
+                if depth == 0 and character == ",":
+                    token = ""
+                elif depth == 0:
+                    token += character
+            return events
+        if value:
+            return {unquote(value)}
+        events, indent = set(), None
         for following in lines[index + 1:]:
-            if following and not following[0].isspace():
+            if not following.strip():
+                continue
+            if not following[0].isspace() and not following.startswith("- "):
                 break
-            block.append(following)
-        return "\n".join(block)
-    return ""
-
-
-DISPATCH_TRIGGER = trigger("workflow_dispatch")
-PULL_REQUEST_TRIGGER = trigger("pull_request")
+            width = len(following) - len(following.lstrip())
+            if indent is None:
+                indent = width
+            if width != indent:
+                continue
+            item = re.match(r"^\s*(?:-\s+)?([^:]+?)\s*(?::.*)?$", following)
+            if item:
+                events.add(unquote(item.group(1)))
+        return events
+    return set()
 
 
 def dispatchable_workflows(gh: Gh, repo: str, head: str, branch: str | None) -> dict[str, Any]:
@@ -600,10 +621,10 @@ def dispatchable_workflows(gh: Gh, repo: str, head: str, branch: str | None) -> 
         if not isinstance(content, dict) or not content.get("content"):
             unread.append(file)
             continue
-        text = workflow_events_text(base64.b64decode(str(content["content"])).decode("utf-8", "replace"))
-        if not PULL_REQUEST_TRIGGER.search(text):
+        events = workflow_events(base64.b64decode(str(content["content"])).decode("utf-8", "replace"))
+        if "pull_request" not in events:
             continue
-        (candidates if DISPATCH_TRIGGER.search(text) else others).append(file)
+        (candidates if "workflow_dispatch" in events else others).append(file)
     return {"branch": branch, "candidates": candidates, "notDispatchable": others, "unread": unread, "fork": False}
 
 
@@ -1036,7 +1057,9 @@ def stalled_reason(stalled: dict[str, Any], repo: str) -> str:
             f"; the workflows that run for pull requests and take workflow_dispatch are {', '.join(dispatch['candidates'])}: "
             f"start the ones that give the pull request its checks with `gh workflow run FILE --repo {repo} --ref "
             f"{dispatch['branch']}` once you have read what their workflow_dispatch does, since a dispatch can do more "
-            "than a pull request run, such as deploying; then wait again on the same head, whose census counts those runs"
+            "than a pull request run, such as deploying, and that their jobs run rather than skip outside pull_request "
+            "events; then wait again on the same head, whose census counts those runs, and treat a dispatched run whose "
+            "jobs all skipped as no evidence"
         )
     else:
         reason += "; none of the workflows that run for pull requests takes workflow_dispatch, so none can be started by hand"

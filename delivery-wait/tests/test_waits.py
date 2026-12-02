@@ -2406,7 +2406,7 @@ class WaitCommandsTest(unittest.TestCase):
             workflows=[workflow(1, "ci.yml"), workflow(2, "runtime.yml"), workflow(3, "bench.yml"),
                        workflow(4, "old.yml", "disabled_manually"), workflow(5, "deploy.yml"), workflow(6, "target.yml"),
                        # Deleted, but GitHub still lists it as active: no file at the head.
-                       workflow(7, "gone.yml"), workflow(8, "release.yml")],
+                       workflow(7, "gone.yml"), workflow(8, "release.yml"), workflow(9, "ship.yml"), workflow(10, "docs.yml")],
             workflowFiles={
                 ".github/workflows/ci.yml": "on:\n  pull_request:\n  workflow_dispatch:\n",
                 # Quoted event names are as valid as bare ones.
@@ -2417,6 +2417,9 @@ class WaitCommandsTest(unittest.TestCase):
                 # Not run for pull requests, so never dispatched on one's branch.
                 ".github/workflows/deploy.yml": "on:\n  push:\n    branches: [main]\n  workflow_dispatch:\n",
                 ".github/workflows/target.yml": "on: [pull_request_target, workflow_dispatch]\n",
+                # An input or a path filter that names an event is no event.
+                ".github/workflows/ship.yml": "on:\n  push:\n    branches: [main]\n  workflow_dispatch:\n    inputs:\n      pull_request:\n        type: string\n",
+                ".github/workflows/docs.yml": "on:\n  pull_request:\n    paths: ['workflow_dispatch/**']\n",
                 # Names pull_request only outside its `on:` block, so it never runs for one.
                 ".github/workflows/release.yml": ("on:\n  push:\n    tags: ['v*']\n  workflow_dispatch:\njobs:\n  pull_request_notes:\n"
                                                   "    name: pull_request release\n    if: github.event_name != 'pull_request'\n"
@@ -2447,13 +2450,14 @@ class WaitCommandsTest(unittest.TestCase):
         _, output = self.census_wait("--state", str(state))
         self.assertEqual(output["state"], "stalled", output["reason"])
         self.assertEqual(output["observation"]["noRuns"]["dispatch"], {
-            "branch": "layer-4", "candidates": ["ci.yml", "runtime.yml"], "notDispatchable": ["bench.yml"], "unread": [], "fork": False,
+            "branch": "layer-4", "candidates": ["ci.yml", "runtime.yml"], "notDispatchable": ["bench.yml", "docs.yml"], "unread": [], "fork": False,
         })
         self.assertIn("has not computed the pull request's mergeability", output["reason"])
         self.assertIn("take workflow_dispatch are ci.yml, runtime.yml", output["reason"])
         self.assertIn("`gh workflow run FILE --repo owner/repo --ref layer-4`", output["reason"])
         self.assertIn("a dispatch can do more than a pull request run", output["reason"])
-        self.assertIn("pull request workflows without workflow_dispatch: bench.yml", output["reason"])
+        self.assertIn("pull request workflows without workflow_dispatch: bench.yml, docs.yml", output["reason"])
+        self.assertIn("treat a dispatched run whose jobs all skipped as no evidence", output["reason"])
         self.assertNotIn("deploy.yml", output["reason"])
         _, inspected = self.run_json(
             DELIVERY, "inspect", "checks-terminal", "--repo", "owner/repo", "--pr", "7",
@@ -2481,6 +2485,11 @@ class WaitCommandsTest(unittest.TestCase):
         state.write_text(json.dumps(checkpoint))
         _, later = self.census_wait("--state", str(state), deadline=self.short_deadline())
         self.assertEqual(later["state"], "timed-out", later["reason"])
+
+    def test_the_grace_periods_are_the_ten_and_two_minutes_the_docs_name(self) -> None:
+        sys.path.insert(0, str(DELIVERY.parent))
+        from delivery_wait import NO_RUNS_GRACE, RESUMED_GRACE
+        self.assertEqual((NO_RUNS_GRACE, RESUMED_GRACE), (600, 120))
 
     def test_a_resumed_stall_needs_two_minutes_of_silence_from_the_resume(self) -> None:
         sys.path.insert(0, str(DELIVERY.parent))

@@ -210,8 +210,8 @@ update, merge the freshly fetched remote base and push normally.
   other bypass of the repository's protections. Handle any other result as
   that result.
 - A layer that `gh stack link` opened can get no workflow run at all while
-  GitHub never computes its mergeability. `checks-terminal --all-workflows`
-  then reports `stalled` after ten minutes, naming the workflows that can be
+  GitHub never computes its mergeability. `checks-terminal --all-workflows
+  --pr <layer>` then reports `stalled` after ten minutes, naming the workflows that can be
   dispatched on the layer's branch; handle it as `delivery-wait`'s Results
   section says.
 - A stack merges whole. Before merging a prefix, count the layers above it:

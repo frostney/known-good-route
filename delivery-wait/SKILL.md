@@ -202,8 +202,9 @@ requires its own identity flags, which `--help` also lists:
     `pull_request` and take `workflow_dispatch` (`candidates`), the
     `pull_request` workflows that do not (`notDispatchable`), the workflow
     files it could not read (`unread`), and `fork`, true when the head's
-    branch is in a fork, which gets no candidates. Only the events in a
-    workflow's top-level `on:` count; workflows without `pull_request` there,
+    branch is in a fork, which gets no candidates. Only the event names at the
+    first level of a workflow's top-level `on:` count, not its inputs or
+    filters; workflows without `pull_request` there,
     `pull_request_target` ones included, are left out, and branch, path and
     type filters are not evaluated. A wait resumed after a `stalled` result
     reports it again only after two more minutes with no run from the resume,
@@ -275,7 +276,9 @@ the candidates that give the pull request its checks with
 `gh workflow run FILE --repo REPO --ref BRANCH`, then wait again on the same
 head: the dispatched runs are on the head and count in its census. Read what a
 workflow's `workflow_dispatch` does first; a dispatch can do more than its
-pull request run, such as deploying. A workflow without `workflow_dispatch`
+pull request run, such as deploying, and jobs that run only for `pull_request`
+events skip, which the census counts as passing. A dispatched run whose jobs
+all skipped is no evidence. A workflow without `workflow_dispatch`
 cannot start that way; if it is required, if a needed one is in `unread`, or
 if there is no candidate, as for a fork's branch, report the stall. `invalidated` means the
 expected head, ref, or saved identity no longer matches, `timed-out` means the

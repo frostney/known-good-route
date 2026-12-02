@@ -41,7 +41,7 @@ reports on the checks merging requires and ignores the rest. Only repository
 policy can declare a check advisory; without that, a check that failed, was
 cancelled, timed out or needs action keeps the PR from ready, and one still
 queued or running keeps it pending. Await the whole set through
-`delivery-wait`'s `checks-terminal`: `--all-workflows` where the repository
+`delivery-wait`'s `checks-terminal` with the PR's `--pr`: `--all-workflows` where the repository
 runs GitHub Actions on the head, and one `--check` for each commit status or
 other app's check on it. Where nothing runs in Actions, or policy declares an
 Actions workflow advisory, name every other check with `--check` instead,
@@ -52,7 +52,8 @@ result gives and await `checks-terminal` again on the same head, one rerun
 at a time when it names several. A `stalled` result means GitHub started no
 workflow for the head and never computed the PR's mergeability: dispatch on
 the head's branch the candidate workflows it names that give the PR its
-checks, after reading what each one's dispatch does, and await
+checks, after reading what each one's dispatch does and checking that its jobs
+run rather than skip outside `pull_request` events, and await
 `checks-terminal` again on the same head. Report the stall when there is no
 candidate, a required workflow cannot be dispatched, or a needed one's file
 could not be read (`unread`). The PR
