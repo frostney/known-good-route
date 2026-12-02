@@ -190,6 +190,20 @@ requires its own identity flags, which `--help` also lists:
     record and wait on it with `workflow-terminal`, or name the commit status
     it posts on your commit with `--check`. A `pull_request_target` run is
     recorded on the pull request's head and counts.
+  - GitHub sends a pull request's `pull_request` event, which its workflows
+    start from, only once it has computed the pull request's mergeability.
+    For a pull request it never computes, as seen on a stack layer that
+    `gh stack link` opened, no run appears at all, not even a queued one.
+    With `--pr`, while the head has no workflow run the observation's
+    `noRuns` records since when, kept in the checkpoint, and the mergeability
+    GitHub reports. After ten minutes with no run while mergeability stays
+    `UNKNOWN`, the wait reports `stalled`, with `noRuns.dispatch`: the
+    head's branch, the active workflows that run on `pull_request` and take
+    `workflow_dispatch` (`candidates`), and the `pull_request` workflows
+    that do not. Workflows that never run for pull requests are left out. A
+    run on the head ends the silence. Ten minutes with no run while GitHub has
+    computed mergeability goes on waiting: the repository may run nothing for
+    the pull request.
   - `--all-workflows` does not cover commit statuses or check runs from other
     apps, such as CodeRabbit or Vercel. Add a `--check` for each one the caller
     needs; the wait then also requires those contexts to succeed.
@@ -246,7 +260,17 @@ If `gh run rerun` reports that the run is already running, the rerun was
 accepted; wait again. The wait sees only the head's own runs, so a group that
 spans other branches can still lose a run elsewhere to the rerun. A rerun
 retries the same commit; it is never a reason to bypass a required check or
-merge protection. `invalidated` means the
+merge protection. `stalled`, from
+`checks-terminal --all-workflows --pr`, means GitHub has started no workflow
+run for the head in ten minutes and has not computed the pull request's
+mergeability, so it has not sent the event the workflows start from. Start
+the candidates that give the pull request its checks with
+`gh workflow run FILE --repo REPO --ref BRANCH`, then wait again on the same
+head: the dispatched runs are on the head and count in its census. Read what a
+workflow's `workflow_dispatch` does first; a dispatch can do more than its
+pull request run, such as deploying. A workflow without `workflow_dispatch`
+cannot start that way; if it is required, or there is no candidate, as for a
+fork's branch, report the stall. `invalidated` means the
 expected head, ref, or saved identity no longer matches, `timed-out` means the
 deadline passed, and `cancelled` means the wait was interrupted. These exit 0;
 `operational-error` exits 2. `inspect` can also report `waiting`.

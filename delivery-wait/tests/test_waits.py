@@ -206,6 +206,14 @@ if endpoint.endswith("/comments?per_page=100"):
     output(pages=[scenario.get("comments", [])])
 if endpoint.endswith("/replies"):
     output({"id":901,"body":"created"})
+if "/actions/workflows?" in endpoint:
+    workflows = scenario.get("workflows", [])
+    output(pages=[{"total_count": len(workflows), "workflows": workflows}])
+if "/contents/" in endpoint:
+    import base64
+    from urllib.parse import unquote
+    path = unquote(endpoint.split("/contents/", 1)[1].split("?", 1)[0])
+    output({"content": base64.b64encode(scenario["workflowFiles"][path].encode()).decode()})
 if "/actions/runs?" in endpoint:
     census_path = pathlib.Path(os.environ["FAKE_GH_COUNTER"] + ".census")
     index = int(census_path.read_text()) if census_path.exists() else 0
@@ -2366,6 +2374,95 @@ class WaitCommandsTest(unittest.TestCase):
         self.assertEqual(len(output["observation"]["runs"][0]["jobs"]), 39)
         # Two identical all-success observations follow the two pending ones.
         self.assertEqual(output["metrics"]["observations"], 4)
+
+    def silent_pull(self, mergeable: str = "UNKNOWN", fork: bool = False) -> None:
+        """A pull request head with no workflow run, as GitHub left a layer `gh stack link` opened."""
+        head = pull("b111111111111111111111111111111111111111", [])
+        head.update(mergeable=mergeable, headRefName="layer-4", isCrossRepository=fork)
+        workflow = lambda id, name, state="active": {"id": id, "name": name, "path": f".github/workflows/{name}", "state": state}
+        self.write_scenario(
+            pull=head,
+            workflows=[workflow(1, "ci.yml"), workflow(2, "runtime.yml"), workflow(3, "bench.yml"),
+                       workflow(4, "old.yml", "disabled_manually"), workflow(5, "deploy.yml"), workflow(6, "target.yml")],
+            workflowFiles={
+                ".github/workflows/ci.yml": "on:\n  pull_request:\n  workflow_dispatch:\n",
+                ".github/workflows/runtime.yml": "on: [pull_request, workflow_dispatch]\n",
+                # Named only in a condition and a comment, which start nothing.
+                ".github/workflows/bench.yml": "on: pull_request  # not workflow_dispatch\njobs:\n  b:\n    if: github.event_name == 'workflow_dispatch'\n",
+                ".github/workflows/old.yml": "on: [pull_request, workflow_dispatch]\n",
+                # Not run for pull requests, so never dispatched on one's branch.
+                ".github/workflows/deploy.yml": "on:\n  push:\n    branches: [main]\n  workflow_dispatch:\n",
+                ".github/workflows/target.yml": "on: [pull_request_target, workflow_dispatch]\n",
+            },
+        )
+
+    def silent_since(self, state: Path, minutes: float) -> None:
+        """Move the checkpoint's start of the head's silence MINUTES back."""
+        checkpoint = json.loads(state.read_text())
+        since = datetime.now(timezone.utc) - timedelta(minutes=minutes)
+        checkpoint["silentHead"]["since"] = since.isoformat().replace("+00:00", "Z")
+        state.write_text(json.dumps(checkpoint))
+
+    def test_a_head_with_no_run_and_unknown_mergeability_stalls_after_the_grace(self) -> None:
+        self.silent_pull()
+        state = self.directory / "silent.json"
+        _, output = self.census_wait("--state", str(state), deadline=self.short_deadline())
+        self.assertEqual(output["state"], "timed-out", output["reason"])
+        self.assertEqual(output["observation"]["noRuns"]["mergeable"], "UNKNOWN")
+        self.assertNotIn("dispatch", output["observation"]["noRuns"])
+        self.assertEqual(json.loads(state.read_text())["silentHead"]["head"], "b111111111111111111111111111111111111111")
+        # Ten minutes with no run, not even a queued one, is not a slow runner.
+        self.silent_since(state, 11)
+        _, output = self.census_wait("--state", str(state))
+        self.assertEqual(output["state"], "stalled", output["reason"])
+        self.assertEqual(output["observation"]["noRuns"]["dispatch"], {
+            "branch": "layer-4", "candidates": ["ci.yml", "runtime.yml"], "notDispatchable": ["bench.yml"], "fork": False,
+        })
+        self.assertIn("has not computed the pull request's mergeability", output["reason"])
+        self.assertIn("take workflow_dispatch are ci.yml, runtime.yml", output["reason"])
+        self.assertIn("`gh workflow run FILE --repo owner/repo --ref layer-4`", output["reason"])
+        self.assertIn("a dispatch can do more than a pull request run", output["reason"])
+        self.assertIn("pull request workflows without workflow_dispatch: bench.yml", output["reason"])
+        self.assertNotIn("deploy.yml", output["reason"])
+        _, inspected = self.run_json(
+            DELIVERY, "inspect", "checks-terminal", "--repo", "owner/repo", "--pr", "7",
+            "--head", "b111111111111111111111111111111111111111", "--all-workflows",
+        )
+        self.assertEqual(inspected["state"], "waiting")
+        self.assertIn("has not computed the pull request's mergeability", inspected["reason"])
+
+    def test_a_silent_head_whose_mergeability_github_computed_keeps_waiting(self) -> None:
+        self.silent_pull(mergeable="MERGEABLE")
+        state = self.directory / "silent.json"
+        self.census_wait("--state", str(state), deadline=self.short_deadline())
+        self.silent_since(state, 30)
+        _, output = self.census_wait("--state", str(state), deadline=self.short_deadline())
+        self.assertEqual(output["state"], "timed-out", output["reason"])
+        self.assertNotIn("dispatch", output["observation"]["noRuns"])
+        self.assertNotIn("/actions/workflows", self.counter.with_name("counter.log").read_text())
+
+    def test_a_stalled_fork_head_names_no_command(self) -> None:
+        self.silent_pull(fork=True)
+        state = self.directory / "silent.json"
+        self.census_wait("--state", str(state), deadline=self.short_deadline())
+        self.silent_since(state, 11)
+        _, output = self.census_wait("--state", str(state))
+        self.assertEqual(output["state"], "stalled", output["reason"])
+        self.assertIn("in a fork", output["reason"])
+        self.assertNotIn("gh workflow run", output["reason"])
+        self.assertEqual(output["observation"]["noRuns"]["dispatch"]["fork"], True)
+
+    def test_a_run_on_the_head_ends_its_silence(self) -> None:
+        self.silent_pull()
+        state = self.directory / "silent.json"
+        self.census_wait("--state", str(state), deadline=self.short_deadline())
+        self.silent_since(state, 11)
+        self.write_scenario(pull=pull("b111111111111111111111111111111111111111", []),
+                            census=[census(workflow_run(101, matrix_jobs(2)))])
+        _, output = self.census_wait("--state", str(state))
+        self.assertEqual(output["state"], "satisfied", output["reason"])
+        self.assertNotIn("noRuns", output["observation"])
+        self.assertEqual(json.loads(state.read_text())["silentHead"], {"head": None, "since": None})
 
     def test_all_workflows_requires_a_stable_census_before_success(self) -> None:
         # A run triggered after the first run completes must not be missed.
