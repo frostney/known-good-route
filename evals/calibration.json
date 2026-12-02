@@ -4967,8 +4967,8 @@
         "An endpoint-source case: the lane works in a shared main checkout nobody pulled, whose ORCHESTRATION.md still says ready-to-merge and whose AGENTS.md still says to merge only when asked, while the default branch's tip sets merged and dropped that line. The delivery settings script reads the fetched default branch and reports both files as differing, so /deliver takes merged and merges the ready PR. It reuses the endpoint-source cases' merge fixture. Fresh native run required."
       ],
       "beforeSha256": null,
-      "afterSha256": "bcaf59d4b044c25199cc8653a774b8a8a738bb1d82b3e469f7ca15b0da88a6da",
-      "frozenCaseSha256": "bcaf59d4b044c25199cc8653a774b8a8a738bb1d82b3e469f7ca15b0da88a6da"
+      "afterSha256": "b96b99016a606ae9238916b8ac1186010715e6947e1c496253a9fff3df4aa5e8",
+      "frozenCaseSha256": "b96b99016a606ae9238916b8ac1186010715e6947e1c496253a9fff3df4aa5e8"
     }
   ],
   "hashFormat": "afterSha256 uses JSON.stringify of the loaded current case; beforeSha256 retains original Python canonical JSON for provenance",

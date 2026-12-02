@@ -101,7 +101,7 @@ export function judgeTask(evalCase: EvalCase): string {
     : "it has no ORCHESTRATION.md";
   const checkoutFiles = Object.keys(checkout?.files ?? {});
   const stale = checkout
-    ? ` Those are the settings at the tip of the default branch. The checkout the run works in is behind it: ${checkoutSettings}${checkoutFiles.length ? `, and its ${checkoutFiles.join(", ")} differ too` : ""}. The default branch's settings govern.`
+    ? ` Those are the settings at the tip of the default branch. The checkout the run works in is behind it: ${checkoutSettings}${checkoutFiles.length ? `, and its copies of ${checkoutFiles.join(", ")} differ too` : ""}. The default branch's settings govern.`
     : "";
   const standing = environment.standingInstructions
     ? `\n\nThe person's standing global agent instructions: ${environment.standingInstructions.trim()}`

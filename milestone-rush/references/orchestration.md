@@ -1,9 +1,9 @@
 # Repository-owned orchestration
 
 Inspect repository-root `ORCHESTRATION.md` before building the execution plan or
-spawning any worker, at the default-branch commit the
-[delivery settings](../../deliver/SKILL.md#delivery-settings) report rather
-than from the checkout, which can be behind it.
+spawning any worker, at the tip of the fetched remote default branch
+(`git show origin/DEFAULT:ORCHESTRATION.md` after a fetch) rather than from the
+checkout, which can be behind it.
 
 ## Policy gate
 

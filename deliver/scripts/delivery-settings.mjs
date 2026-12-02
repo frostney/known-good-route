@@ -71,6 +71,12 @@ export async function readDeliverySettings(projectRoot) {
   return parseDeliverySettings(await readWorkingTreeFile(projectRoot, ORCHESTRATION_FILE));
 }
 
+// Git's own error line, not the hint lines it prints after one.
+function failureLine(stderr) {
+  const lines = stderr.split("\n").map((line) => line.trim()).filter(Boolean);
+  return lines.findLast((line) => /^(fatal|error):/.test(line)) ?? lines.at(-1);
+}
+
 function git(projectRoot, args, input) {
   const run = spawnSync("git", ["-C", projectRoot, ...args], {
     input,
@@ -82,7 +88,7 @@ function git(projectRoot, args, input) {
   const stderr = run.stderr?.toString("utf8").trim() ?? "";
   const reason = run.error
     ? run.error.code === "ETIMEDOUT" ? `timed out after ${GIT_TIMEOUT_MS / 1000} s` : run.error.message
-    : run.status === 0 ? null : stderr.split("\n").filter(Boolean).at(-1) ?? `exit ${run.status}`;
+    : run.status === 0 ? null : failureLine(stderr) ?? `exit ${run.status}`;
   return { ok: reason === null, stdout: run.stdout ?? Buffer.alloc(0), reason };
 }
 
@@ -105,18 +111,44 @@ function pickRemote(projectRoot) {
   throw new Fallback(remotes.length === 0 ? "the repository has no remote" : `no origin among the remotes ${remotes.join(", ")}`);
 }
 
-// The branch the remote's HEAD names, asked of the remote itself so a renamed
-// default branch is followed; a remote that does not say falls back to the
-// remote-tracking HEAD a clone recorded.
-function defaultBranch(projectRoot, remote) {
-  const asked = git(projectRoot, ["ls-remote", "--symref", remote, "HEAD"]);
-  if (!asked.ok) throw new Fallback(`could not reach ${remote}: ${asked.reason}`);
-  const named = asked.stdout.toString("utf8").match(/^ref: refs\/heads\/(\S+)\tHEAD$/m);
-  if (named) return named[1];
+// The default branch the clone recorded for the remote when it last fetched.
+function recordedDefaultBranch(projectRoot, remote) {
   const recorded = git(projectRoot, ["symbolic-ref", "--quiet", `refs/remotes/${remote}/HEAD`]);
-  const local = recorded.ok && recorded.stdout.toString("utf8").trim().match(new RegExp(`^refs/remotes/${remote.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/(.+)$`));
-  if (local) return local[1];
-  throw new Fallback(`${remote} names no default branch`);
+  const prefix = `refs/remotes/${remote}/`;
+  const ref = recorded.ok ? recorded.stdout.toString("utf8").trim() : "";
+  return ref.startsWith(prefix) ? ref.slice(prefix.length) : null;
+}
+
+const resolveCommit = (projectRoot, ref) => {
+  const tip = git(projectRoot, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
+  return tip.ok ? tip.stdout.toString("utf8").trim() : null;
+};
+
+// Fetches the remote's default branch and returns its tip. The branch is the
+// one the remote's HEAD names, asked of the remote itself so a renamed default
+// branch is followed. When the remote cannot be asked or fetched, the tip the
+// clone last fetched stands in, so a branch never reads its own copy while a
+// copy of the default branch exists; only without one does this fall back.
+function fetchDefaultBranch(projectRoot, remote) {
+  const asked = git(projectRoot, ["ls-remote", "--symref", remote, "HEAD"]);
+  const named = asked.ok ? asked.stdout.toString("utf8").match(/^ref: refs\/heads\/(\S+)\tHEAD$/m)?.[1] : null;
+  const branch = named ?? recordedDefaultBranch(projectRoot, remote);
+  let reason;
+  if (!asked.ok) reason = `could not reach ${remote}: ${asked.reason}`;
+  else if (!branch) throw new Fallback(`${remote} names no default branch`);
+  else {
+    const tracking = `refs/remotes/${remote}/${branch}`;
+    const fetched = git(projectRoot, ["fetch", "--quiet", "--no-tags", "--no-recurse-submodules", remote, `+refs/heads/${branch}:${tracking}`]);
+    if (fetched.ok) {
+      const commit = resolveCommit(projectRoot, tracking);
+      if (!commit) throw new Error(`fetched ${remote}/${branch} but cannot resolve it`);
+      return { source: `${remote}/${branch}`, commit };
+    }
+    reason = `could not fetch ${remote}/${branch}: ${fetched.reason}`;
+  }
+  const commit = branch ? resolveCommit(projectRoot, `refs/remotes/${remote}/${branch}`) : null;
+  if (!commit) throw new Fallback(reason);
+  return { source: `${remote}/${branch}`, commit, fallback: `${reason}; read ${remote}/${branch} as last fetched` };
 }
 
 // Reads paths at a commit in one call, following symlinks inside the tree as
@@ -156,35 +188,30 @@ const sameText = (left, right) => (left === null || right === null ? left === ri
 
 // The settings that govern delivery: ORCHESTRATION.md at the tip of the
 // remote default branch, fetched first, because a checkout can be days behind
-// it or on a branch that changes the file. Without a git repository, a remote
-// or a reachable remote, the working tree's copy is read instead and
-// `fallback` says why.
+// it or on a branch that changes the file. When the remote cannot be reached,
+// the tip last fetched is read and `fallback` says so. With no git repository,
+// no remote or no fetched copy of the default branch, the working tree's copy
+// is read instead and `fallback` says why.
 export async function resolveDeliverySettings(projectRoot) {
-  let location;
+  let prefix, location;
   try {
-    const prefix = git(projectRoot, ["rev-parse", "--show-prefix"]);
-    if (!prefix.ok) throw new Fallback(`not a git repository (${prefix.reason})`);
-    const remote = pickRemote(projectRoot);
-    const branch = defaultBranch(projectRoot, remote);
-    const tracking = `refs/remotes/${remote}/${branch}`;
-    const fetched = git(projectRoot, ["fetch", "--quiet", "--no-tags", "--no-recurse-submodules", remote, `+refs/heads/${branch}:${tracking}`]);
-    if (!fetched.ok) throw new Fallback(`could not fetch ${remote}/${branch}: ${fetched.reason}`);
-    const tip = git(projectRoot, ["rev-parse", "--verify", "--quiet", `${tracking}^{commit}`]);
-    if (!tip.ok) throw new Error(`fetched ${remote}/${branch} but cannot resolve it: ${tip.reason}`);
-    location = { prefix: prefix.stdout.toString("utf8").trim(), source: `${remote}/${branch}`, commit: tip.stdout.toString("utf8").trim() };
+    const shown = git(projectRoot, ["rev-parse", "--show-prefix"]);
+    if (!shown.ok) throw new Fallback(`not a git repository (${shown.reason})`);
+    prefix = shown.stdout.toString("utf8").trim();
+    location = fetchDefaultBranch(projectRoot, pickRemote(projectRoot));
   } catch (error) {
     if (!(error instanceof Fallback)) throw error;
     return { ...(await readDeliverySettings(projectRoot)), source: "working tree", fallback: error.message };
   }
 
-  const { prefix, source, commit } = location;
+  const { source, commit, fallback } = location;
   const remoteCopies = readAtCommit(projectRoot, commit, COMPARED_FILES.map((name) => `${prefix}${name}`));
   const settings = parseDeliverySettings(remoteCopies[0], `${ORCHESTRATION_FILE} on ${source}`);
   const differs = [];
   for (const [index, name] of COMPARED_FILES.entries()) {
     if (!sameText(await readWorkingTreeFile(projectRoot, name), remoteCopies[index])) differs.push(name);
   }
-  return { ...settings, source, commit, differs };
+  return { ...settings, source, commit, differs, ...(fallback ? { fallback } : {}) };
 }
 
 // Node loads the main module from its real path, while argv[1] keeps the path

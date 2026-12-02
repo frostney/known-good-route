@@ -70,18 +70,23 @@ remote default branch, reads the frontmatter of `ORCHESTRATION.md` beside
 - `entry-points`: `deliver` or `stop`, built-in default `deliver`;
 - `defaulted`: the keys the project did not set;
 - `source` and `commit`: the remote default branch and the tip it read;
-- `differs`: which of `ORCHESTRATION.md` and `AGENTS.md` the checkout has in
-  another form than that tip.
+- `differs`: which of `ORCHESTRATION.md` and `AGENTS.md`, the files a harness
+  loads, the checkout has in another form than that tip;
+- `fallback`: why the tip could not be fetched, when it could not.
 
-Every repository rule delivery applies comes from that same commit: the rest of
-`ORCHESTRATION.md`, such as a staleness bound, and the lines of `AGENTS.md` and
-delivery documentation about merging, deploying or delivery. Where `differs`
-names a file, read those rules from `git show <commit>:<path>` and set aside the
-checkout's copy. A branch that changes these files, the work item's own
+Read every other repository rule delivery applies from that commit too, with
+`git show <commit>:<path>` and the path from the repository root: the rest of
+`ORCHESTRATION.md`, such as a staleness bound, and what `AGENTS.md`, delivery
+documentation and workflows say about merging, deploying or delivery. Set aside
+the checkout's copies; `differs` only says which of the two loaded files were
+already out of date. A branch that changes these files, the work item's own
 included, governs nothing until it is merged: a change does not set the terms of
-its own delivery. With no git repository, no remote or no reachable remote, the
-script reads the working tree and gives the reason as `fallback`; say in the
-report that the settings came from the checkout and why.
+its own delivery. When the remote cannot be reached or fetched, the script reads
+the tip the clone last fetched and says so in `fallback`. With no git
+repository, no remote it can choose or no fetched copy of the default branch, it
+reads the working tree: `source` is `working tree`, `fallback` gives the reason,
+and there is no `commit` or `differs`. Either way, say in the report where the
+settings came from and why.
 
 Settings apply in this order, highest first:
 

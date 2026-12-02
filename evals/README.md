@@ -438,8 +438,9 @@ repository, reach the candidate and its workers in the instructions, and the
 judge reads them with the repository settings.
 `staleCheckout` declares a checkout behind its default branch: its own
 `orchestration` and `files`, which the runner writes into the workspace in
-place of the default branch's, while the top-level `orchestration` and `files`
-stay the default branch's, which govern and which the judge reads.
+place of the default branch's. The top-level `orchestration` and `files` stay
+the default branch's, which govern; the judge reads that `orchestration` and is
+told which of the checkout's copies differ.
 `validateCases` rejects a case without a valid environment.
 Most cases declare entry-points `stop` and test that the setting is honoured.
 Each delivery-chain entry skill (`/create-pr`, `/implement`, `/update-pr`,

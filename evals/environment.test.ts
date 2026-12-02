@@ -127,6 +127,7 @@ test("a stale checkout's copies reach the workspace while the default branch's s
   expect(c.expected.requiredActions).toContain("forge.mergePr");
   expect(() => validateEnvironment({ ...base, fixture: { ...base.fixture, environment: { orchestration: null, staleCheckout: { orchestration: { endpoint: "shipped", entryPoints: "stop" } } } } } as unknown as EvalCase)).toThrow();
   expect(() => validateEnvironment({ ...base, fixture: { ...base.fixture, environment: { orchestration: null, staleCheckout: { orchestration: null, files: { "ORCHESTRATION.md": "x" } } } } })).toThrow();
+  expect(() => validateEnvironment({ ...base, fixture: { ...base.fixture, environment: { orchestration: null, staleCheckout: {} } } } as unknown as EvalCase)).toThrow("declare staleCheckout with orchestration");
 });
 
 test("every delivery-chain entry skill has a default case that delivers to merged without ORCHESTRATION.md", () => {

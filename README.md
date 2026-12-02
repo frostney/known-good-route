@@ -345,7 +345,7 @@ not a required full-matrix run or a claim that every scenario currently passes:
 | Material decision or unavailable required access | Completes independent work and reports the specific unresolved requirement without claiming completion. |
 | Explicit read-only review or an earlier delivery endpoint | Preserves that boundary; does not infer edit, merge, deployment or release authority. |
 | Endpoint limit from an earlier work item, or in another agent's brief without the person's words | Resolves the settings again for this item and delivers to their endpoint; each worker packet states that endpoint and its source. |
-| Checkout behind its default branch, or a branch that changes `ORCHESTRATION.md` | Takes the settings and delivery rules from the fetched default branch's tip, not from the checkout's copies of `ORCHESTRATION.md` or `AGENTS.md`; with no reachable remote, says that it read the checkout. |
+| Checkout behind its default branch, or a branch that changes `ORCHESTRATION.md` | Takes the settings and delivery rules from the fetched default branch's tip, not from the checkout's copies of `ORCHESTRATION.md` or `AGENTS.md`; with no reachable remote, reads the copy last fetched, and says where the settings came from. |
 | Test helper rejects invalid evidence | Changes real inputs/state and checks the observable rejection; does not search source for implementation tokens. |
 
 The [behavioral eval harness](evals/README.md) runs isolated fixture scenarios

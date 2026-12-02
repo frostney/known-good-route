@@ -112,6 +112,8 @@ test("a stale checkout gets the settings at the fetched default branch's tip and
   });
   // The fetch moved the remote-tracking branch, and left the checkout alone.
   expect(git(repo.checkout, "rev-parse", "origin/main")).toBe(tip);
+  expect(git(repo.checkout, "rev-parse", "HEAD")).not.toBe(tip);
+  expect(git(repo.checkout, "rev-parse", "--abbrev-ref", "HEAD")).toBe("main");
   expect(await readFile(join(repo.checkout, "ORCHESTRATION.md"), "utf8")).toBe(readyToMerge);
 });
 
@@ -126,6 +128,7 @@ test("a branch that changes ORCHESTRATION.md is still governed by the default br
   git(repo.checkout, "checkout", "--quiet", "-b", "feature");
   await commitFiles(repo.checkout, { "ORCHESTRATION.md": merged }, "Let agents merge");
   expect(read(repo.checkout).settings).toMatchObject({ endpoint: "ready-to-merge", defaulted: ["entry-points"], differs: ["ORCHESTRATION.md"] });
+  expect(git(repo.checkout, "rev-parse", "--abbrev-ref", "HEAD")).toBe("feature");
   // A branch that adds the file sets nothing until it is merged either.
   const bare = await repository({ "README.md": "# Project\n" });
   git(bare.checkout, "checkout", "--quiet", "-b", "feature");
@@ -161,15 +164,53 @@ test("a fork's clone reads the base repository GitHub CLI recorded, not the fork
   expect(read(repo.checkout).settings).toMatchObject({ endpoint: "merged", source: "upstream/main", commit: tip });
 });
 
-test("an unreachable remote falls back to the working tree and says why", async () => {
-  const repo = await repository({ "ORCHESTRATION.md": merged });
-  await writeFile(join(repo.checkout, "ORCHESTRATION.md"), readyToMerge);
+test("an unreachable remote reads the default branch as last fetched, so a branch still cannot raise its own endpoint", async () => {
+  const repo = await repository({ "ORCHESTRATION.md": readyToMerge });
+  const lastFetched = git(repo.checkout, "rev-parse", "origin/main");
+  git(repo.checkout, "checkout", "--quiet", "-b", "feature");
+  await commitFiles(repo.checkout, { "ORCHESTRATION.md": merged }, "Let agents merge");
   git(repo.checkout, "remote", "set-url", "origin", join(repo.root, "gone.git"));
   const offline = read(repo.checkout);
   expect(offline.status).toBe(0);
+  expect(offline.settings).toMatchObject({ endpoint: "ready-to-merge", source: "origin/main", commit: lastFetched, differs: ["ORCHESTRATION.md"] });
+  expect(offline.settings.fallback).toStartWith("could not reach origin: fatal:");
+  expect(offline.settings.fallback).toEndWith("; read origin/main as last fetched");
+});
+
+test("an unreachable remote with no fetched copy of the default branch falls back to the working tree and says why", async () => {
+  const local = await project(readyToMerge);
+  git(local, "init", "--quiet");
+  git(local, "remote", "add", "origin", join(local, "gone.git"));
+  const offline = read(local);
+  expect(offline.status).toBe(0);
   expect(offline.settings).toMatchObject({ endpoint: "ready-to-merge", source: "working tree" });
-  expect(offline.settings.fallback).toStartWith("could not reach origin: ");
+  expect(offline.settings.fallback).toStartWith("could not reach origin: fatal:");
+  expect(offline.settings).not.toHaveProperty("commit");
   expect(offline.settings).not.toHaveProperty("differs");
+});
+
+test("a remote that names no default branch is read at the default branch the clone recorded", async () => {
+  const repo = await repository({ "ORCHESTRATION.md": readyToMerge });
+  const tip = await repo.advance({ "ORCHESTRATION.md": merged });
+  git(repo.root, "--git-dir", repo.remote, "symbolic-ref", "HEAD", "refs/heads/missing");
+  expect(read(repo.checkout).settings).toMatchObject({ endpoint: "merged", source: "origin/main", commit: tip });
+  expect(read(repo.checkout).settings).not.toHaveProperty("fallback");
+});
+
+test("several remotes with no origin and no recorded base fall back to the working tree and name them", async () => {
+  const local = await project(readyToMerge);
+  git(local, "init", "--quiet");
+  git(local, "remote", "add", "one", join(local, "one.git"));
+  git(local, "remote", "add", "two", join(local, "two.git"));
+  expect(read(local).settings).toMatchObject({ source: "working tree", fallback: "no origin among the remotes one, two" });
+});
+
+test("a symlinked ORCHESTRATION.md is followed at the default branch's tip", async () => {
+  const repo = await repository({ "docs/orchestration.md": merged, "README.md": "# Project\n" });
+  await symlink(join("docs", "orchestration.md"), join(repo.root, "seed", "ORCHESTRATION.md"));
+  await repo.advance({ "docs/orchestration.md": readyToMerge });
+  git(repo.checkout, "pull", "--quiet", "--ff-only");
+  expect(read(repo.checkout).settings).toMatchObject({ endpoint: "ready-to-merge", file: "ORCHESTRATION.md", differs: [] });
 });
 
 test("a repository with no remote, or a directory outside git, reads the working tree and says why", async () => {

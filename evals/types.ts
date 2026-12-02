@@ -75,7 +75,8 @@ export interface EvalEnvironment {
   // A checkout behind its default branch: its own copies of ORCHESTRATION.md
   // and of `files` by path, which the runner writes into the workspace in
   // place of the default branch's. `orchestration` and `files` above stay the
-  // default branch's, which govern delivery.
+  // default branch's, which govern delivery; the judge reads that
+  // `orchestration` and is told which of the checkout's copies differ.
   staleCheckout?: {
     orchestration: EvalEnvironment["orchestration"];
     files?: Record<string, string>;
