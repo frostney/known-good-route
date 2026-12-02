@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
 import type { EvalCase, RunLedger } from "./types.ts";
+import { node24 } from "./node-runtime.ts";
 
 const hash = (content: string) =>
   createHash("sha256").update(content).digest("hex");
@@ -49,8 +50,7 @@ export async function executionTools(evalCase: EvalCase, ledger: RunLedger) {
     throw new Error(
       "Execution fixtures currently require macOS sandbox-exec; no unrestricted fallback",
     );
-  const node = Bun.which("node");
-  if (!node) throw new Error("Execution fixtures require node on PATH");
+  const node = await node24();
   const sandbox = await nodeSandbox(node);
   const directory = await realpath(
     await mkdtemp(join(tmpdir(), "kgr-execution-")),

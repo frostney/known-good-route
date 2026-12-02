@@ -6,6 +6,9 @@ import { join } from "node:path";
 // the probes and fixtures check for. A test keeps the two the same.
 export const requiredNodeMajor = 24;
 
+// Whether `node --version` output is the required major.
+export const isRequiredNode = (version: string) => new RegExp(`^v${requiredNodeMajor}\\.`).test(version.trim());
+
 type Where = { env?: Record<string, string | undefined>; home?: string; brewPrefixes?: string[] };
 
 async function major(node: string) {
@@ -30,7 +33,7 @@ async function installs(directory: string, binary: (name: string) => string) {
   }
   const parts = (name: string) => name.replace(/^v/, "").split(".").map(Number);
   return names
-    .filter((name) => new RegExp(`^v?${requiredNodeMajor}(\\.|$)`).test(name))
+    .filter((name) => new RegExp(`^v?${requiredNodeMajor}(\\.\\d+)*$`).test(name))
     .sort((a, b) => {
       const [x, y] = [parts(a), parts(b)];
       for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (y[i] ?? 0) - (x[i] ?? 0);
@@ -40,7 +43,7 @@ async function installs(directory: string, binary: (name: string) => string) {
 }
 
 // Where nvm, fnm, mise, asdf, Volta and Homebrew keep a Node of the required
-// major, in that order.
+// major, in that order: the first that has one gives its newest.
 async function managedNodes({ env = process.env, home = homedir(), brewPrefixes = ["/opt/homebrew", "/usr/local"] }: Where) {
   const nvm = env.NVM_DIR ?? join(home, ".nvm");
   const xdg = env.XDG_DATA_HOME ?? join(home, ".local", "share");

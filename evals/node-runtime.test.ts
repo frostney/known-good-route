@@ -29,8 +29,12 @@ test("a newer default node is passed over for the newest Node 24 a version manag
   await withHome(async (home, pathDir) => {
     await fakeNode(join(pathDir, "node"), "v26.8.1");
     await fakeNode(join(home, ".nvm/versions/node/v22.12.0/bin/node"), "v22.12.0");
-    await fakeNode(join(home, ".nvm/versions/node/v24.9.1/bin/node"), "v24.9.1");
+    // A plain string sort would pick v24.9.1; the newest is v24.19.0.
+    for (const version of ["v24.2.0", "v24.9.1", "v24.10.0"])
+      await fakeNode(join(home, `.nvm/versions/node/${version}/bin/node`), version);
     const newest = await fakeNode(join(home, ".nvm/versions/node/v24.19.0/bin/node"), "v24.19.0");
+    // A name that is not a version is passed over.
+    await fakeNode(join(home, ".nvm/versions/node/v24.99.0-rc.1/bin/node"), "v24.99.0-rc.1");
     expect(await findNode(where(home, pathDir))).toBe(newest);
   });
 });
@@ -44,6 +48,12 @@ test("each version manager's and Homebrew's Node 24 is found", async () => {
     [".volta/tools/image/node/24.1.0/bin/node"],
     ["brew/opt/node@24/bin/node"],
     ["custom-nvm/versions/node/v24.1.0/bin/node", { NVM_DIR: "custom-nvm" }],
+    ["data/fnm/node-versions/v24.1.0/installation/bin/node", { XDG_DATA_HOME: "data" }],
+    ["custom-fnm/node-versions/v24.1.0/installation/bin/node", { FNM_DIR: "custom-fnm" }],
+    ["data/mise/installs/node/24.1.0/bin/node", { XDG_DATA_HOME: "data" }],
+    ["custom-mise/installs/node/24.1.0/bin/node", { MISE_DATA_DIR: "custom-mise" }],
+    ["custom-asdf/installs/nodejs/24.1.0/bin/node", { ASDF_DATA_DIR: "custom-asdf" }],
+    ["custom-volta/tools/image/node/24.1.0/bin/node", { VOLTA_HOME: "custom-volta" }],
   ];
   for (const [layout, env = {}] of layouts)
     await withHome(async (home, pathDir) => {
@@ -70,6 +80,14 @@ test("without a Node 24 the gate stops with one message naming what it found", a
     await fakeNode(join(home, ".nvm/versions/node/v22.12.0/bin/node"), "v22.12.0");
     await expect(findNode(where(home, pathDir))).rejects.toThrow(
       `These checks need Node 24, the version CI uses. The node on PATH is ${onPath} (v26.8.1), and no Node 24 was found under nvm, fnm, mise, asdf, Volta or Homebrew. Install Node 24 with one of them, or set KGR_NODE_BIN to its node binary.`,
+    );
+    await expect(findNode({ ...where(home, pathDir), env: { PATH: join(home, "empty") } })).rejects.toThrow(
+      "The node on PATH is missing, and no Node 24 was found",
+    );
+    await writeFile(join(pathDir, "node"), "not a program\n");
+    await expect(findNode(where(home, pathDir))).rejects.toThrow(`The node on PATH is ${onPath} (not runnable)`);
+    await expect(findNode(where(home, pathDir, { KGR_NODE_BIN: join(home, "absent") }))).rejects.toThrow(
+      `KGR_NODE_BIN is ${join(home, "absent")} (not a runnable node)`,
     );
     const wrong = await fakeNode(join(home, "wrong/node"), "v26.8.1");
     await expect(findNode(where(home, pathDir, { KGR_NODE_BIN: wrong }))).rejects.toThrow(

@@ -39,6 +39,7 @@ const modelIndex = Bun.argv.indexOf("--model");
 const models = modelIndex >= 0 ? [Bun.argv[modelIndex + 1]!] : defaultModels;
 if (models.some((m) => !defaultModels.includes(m)))
   throw new Error("Choose an exact supported native model");
+const node = await node24();
 await Bun.write(
   join(output, "plan.json"),
   JSON.stringify({ runId, models, inventory, snapshot: skillsRoot }, null, 2),
@@ -56,7 +57,7 @@ await Promise.all(
       evidence,
       skillsRoot,
       branch: `codex/eval-${runId}-${label}`,
-      nodeBinary: await node24(),
+      nodeBinary: node,
     };
     validateTarget(c);
     try {

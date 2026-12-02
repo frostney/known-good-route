@@ -10,7 +10,7 @@ import {
   runPipeline,
   pipelineProbes,
 } from "./stack-program.ts";
-import { node24 } from "./node-runtime.ts";
+import { isRequiredNode, node24 } from "./node-runtime.ts";
 if (
   process.env.CI ||
   process.env.GITHUB_ACTIONS ||
@@ -31,8 +31,7 @@ if (
 const node = await node24();
 if (
   process.platform !== "darwin" ||
-  !node ||
-  !/^v24\./.test(await command([node, "--version"]))
+  !isRequiredNode(await command([node, "--version"]))
 )
   throw Error(
     "Stack fixture execution requires macOS sandbox-exec and selected Node 24 before creating remote artifacts",

@@ -17,6 +17,7 @@ const arg = (key: string) => { const i = Bun.argv.indexOf(key); return i < 0 ? u
 if (!arg("--inventory") || !arg("--output")) throw new Error("Supply inventory and fresh output");
 const inventory = await Bun.file(resolve(arg("--inventory")!)).json();
 const output = resolve(arg("--output")!);
+const node = await node24();
 await mkdir(output);
 const selectedModels = Bun.argv.flatMap((value, index) => value === "--model" ? [Bun.argv[index + 1]!] : []);
 const models = selectedModels.length ? selectedModels : defaultModels;
@@ -31,7 +32,7 @@ for (const model of models) {
   const label = modelLabel(model);
   const evidence = join(output, label); await mkdir(evidence);
   const workerModel = model.includes("fable") ? "claude:claude-opus-5-5" : model;
-  const delivery: LiveConfig = { ...inventory, model: workerModel, directory: join(evidence, "repository"), evidence, skillsRoot: snapshot, branch: `codex/eval-retro-${runId}-${label}`, nodeBinary: await node24() };
+  const delivery: LiveConfig = { ...inventory, model: workerModel, directory: join(evidence, "repository"), evidence, skillsRoot: snapshot, branch: `codex/eval-retro-${runId}-${label}`, nodeBinary: node };
   validateTarget(delivery);
   const issue: IssueLiveConfig = {
     target: { repository: inventory.repository, repositoryId: inventory.repositoryId, key: `retro-${runId}-${label}`, actor, model: parseModel(workerModel).model, subject: "Preserve supplied lines in the output controller" },
