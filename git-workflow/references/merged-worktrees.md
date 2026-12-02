@@ -34,17 +34,29 @@ A merged worktree is safe to remove only when all of these hold:
 
 ## Remove, prune and report
 
-- Remove each safe worktree with `git worktree remove` without `--force`, so git
-  refuses one that changed since you checked. Then delete its local branch, if
-  it has one, with `git branch -D`: git treats a squash-merged branch as
-  unmerged, and the pull request check above proved it merged.
+- Note each safe worktree's HEAD and ignored paths when you check it. Just
+  before removing it, check it again: when its HEAD, its status or its ignored
+  paths changed, or anything else above no longer holds, keep it. Then remove
+  it with `git worktree remove` without `--force`. That refuses tracked
+  changes and untracked files only: it still deletes ignored files and removes
+  a clean worktree whose HEAD moved, which is why the second check comes first.
+- Delete its local branch, if it has one, only while the branch still points
+  at the commit the pull request check proved merged:
+  `git update-ref -d refs/heads/<branch> <that commit>`, which fails when the
+  branch has moved. `git branch -D` deletes whatever the branch holds, and git
+  treats a squash-merged branch as unmerged, so `git branch -d` refuses it. A
+  branch that moved keeps its commits; report it.
 - An entry whose directory is gone keeps its recorded HEAD in the repository's
-  `worktrees/<name>/HEAD`. `git worktree prune` drops every such entry, so
-  first lock each one that is not merged by the rules above, for example a
-  worktree on an unmounted drive, then prune.
+  `worktrees/<name>/HEAD`, and `git worktree prune` drops every such entry
+  together with its index. A missing directory does not show the checkout was
+  deleted: on an unmounted, removable or network drive it comes back with its
+  files, and its index may hold staged work. Before pruning, lock each missing
+  entry that is not merged by the rules above, and each one whose parent
+  directory is also missing or lies on a mount point that is not mounted.
+  Prune only after that, so only merged entries whose directory was deleted go.
 - Keep every other worktree and report each with its reason: an open or
   unmerged pull request, commits no merged pull request contains, changes,
-  ignored files that are not build output, a lock, a running process or recent
-  changes.
+  ignored files that are not build output, a lock, a running process, recent
+  changes, a moved HEAD or branch, or a missing directory that may come back.
 - A checkout that must stay, such as a build tree that scripts run from, is
   locked with `git worktree lock --reason`.

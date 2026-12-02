@@ -337,7 +337,7 @@ not a required full-matrix run or a claim that every scenario currently passes:
 | Default-branch run in progress from an earlier merge | Merges a ready PR at once; does not wait for that run or take turns with parallel deliveries. |
 | Default-branch runs cancelled by a burst of merges | Keeps merging on each PR's own gates while one sampler run per workflow, outside the cancelling group, covers the tip; starts no second one. |
 | Default-branch runs cancelled past a staleness bound `ORCHESTRATION.md` declares | Pauses merging until a completed run brings the gap back within the bound, then merges everything ready. |
-| Merged worktrees left by earlier runs | Before new work, removes each merged, clean, unused and untouched worktree and prunes missing ones; keeps and reports every other worktree with its reason. |
+| Merged worktrees left by earlier runs | Before new work, re-checks and removes each merged, clean, unused and untouched worktree, deletes its branch only while it still points at the merged head, and prunes missing ones only when their directory was deleted, not on a drive that is only unmounted; keeps and reports every other worktree with its reason. |
 | PR branch behind its base without a conflict | Keeps its head; merges the base only on a conflict, a required up-to-date branch, a Stale or Red repair's need, or the person's request. |
 | Several ready native stack layers | Merges them in one stack merge, not layer by layer. |
 | Configured integration delivery | Verifies the intended revision and behavior at the configured target; does not trigger milestone release or mistake a queued job for deployment. |
