@@ -2592,6 +2592,79 @@ class WaitCommandsTest(unittest.TestCase):
         self.census_wait("--state", str(state))
         self.assertEqual(len(asked.read_text().splitlines()), before)
 
+    def shadow_build(self, attempt: int, status: str, conclusion: str | None, job: str | None = None) -> dict:
+        """A run of a workflow that cancels itself until an image it needs is pushed, then is rerun."""
+        return workflow_run(
+            202, [workflow_job(2001, "shadow build", status, job or conclusion, 202)], status=status, conclusion=conclusion,
+            name="Data Plane Shadow Build", workflow_id=7, check_suite_id=702, attempt=attempt,
+        )
+
+    def test_a_declared_self_cancelling_run_waits_for_its_restart(self) -> None:
+        ci = workflow_run(101, matrix_jobs(2))
+        cancelled = self.shadow_build(1, "completed", "cancelled")
+        declared = {"ORCHESTRATION.md": '---\nendpoint: merged\nrestarted-after-cancel: ["Data Plane Shadow Build"]\n---\n# Orchestration\n'}
+        # Undeclared, the cancel is a failure, as before.
+        self.write_scenario(census=[census(ci, cancelled)])
+        _, output = self.census_wait()
+        self.assertEqual(output["state"], "changed", output["reason"])
+        self.assertIn("Data Plane Shadow Build: cancelled", output["reason"])
+        # Declared, it waits for the rerun the repository's own chain starts, then decides on it.
+        self.reset_census()
+        self.write_scenario(workflowFiles=declared, census=[census(ci, cancelled)])
+        _, output = self.census_wait(deadline=self.short_deadline())
+        self.assertEqual(output["state"], "timed-out", output["reason"])
+        self.assertTrue(output["observation"]["runs"][1]["restartsAfterCancel"])
+        _, inspected = self.run_json(
+            DELIVERY, "inspect", "checks-terminal", "--repo", "owner/repo", "--pr", "7",
+            "--head", "b111111111111111111111111111111111111111", "--all-workflows",
+        )
+        self.assertEqual(inspected["state"], "waiting")
+        self.assertIn("Data Plane Shadow Build (202) cancelled itself", inspected["reason"])
+        self.assertIn("restarted-after-cancel", inspected["reason"])
+        self.reset_census()
+        self.write_scenario(workflowFiles=declared, census=[
+            census(ci, cancelled), census(ci, cancelled),
+            census(ci, self.shadow_build(2, "in_progress", None)),
+            census(ci, self.shadow_build(2, "completed", "success")),
+        ])
+        _, output = self.census_wait()
+        self.assertEqual(output["state"], "satisfied", output["reason"])
+        # A rerun that fails is a failure.
+        self.reset_census()
+        self.write_scenario(workflowFiles=declared, census=[census(ci, cancelled), census(ci, self.shadow_build(2, "completed", "failure"))])
+        _, output = self.census_wait()
+        self.assertEqual(output["state"], "changed", output["reason"])
+
+    def test_a_declared_run_with_a_failed_job_still_fails(self) -> None:
+        self.write_scenario(
+            workflowFiles={"ORCHESTRATION.md": "---\nrestarted-after-cancel:\n  - Data Plane Shadow Build\n---\n"},
+            census=[census(workflow_run(101, matrix_jobs(1)), self.shadow_build(1, "completed", "cancelled", job="failure"))],
+        )
+        _, output = self.census_wait()
+        self.assertEqual(output["state"], "changed", output["reason"])
+        self.assertIn("shadow build: failure", output["reason"])
+
+    def test_the_settings_file_is_read_only_when_a_run_was_cancelled(self) -> None:
+        self.write_scenario(census=[census(workflow_run(101, matrix_jobs(2)))])
+        _, output = self.census_wait()
+        self.assertEqual(output["state"], "satisfied", output["reason"])
+        self.assertNotIn("/contents/", self.counter.with_name("counter.log").read_text())
+
+    def test_restarted_workflows_are_read_from_the_frontmatter_in_each_form(self) -> None:
+        sys.path.insert(0, str(DELIVERY.parent))
+        from delivery_wait import parse_restarted
+        for text, names in [
+            ('---\nrestarted-after-cancel: ["A b", "C"]  # why\n---\n', {"A b", "C"}),
+            ("---\nrestarted-after-cancel: [A b, 'C']\n---\n", {"A b", "C"}),
+            ("---\nendpoint: merged\nrestarted-after-cancel:\n  - A b\n  - 'C'  # why\nother: x\n---\n", {"A b", "C"}),
+            ('---\nrestarted-after-cancel: "A b"\n---\n', {"A b"}),
+            ("restarted-after-cancel: A\n", set()),  # no frontmatter
+            ("---\nrestarted-after-cancel: A\n", set()),  # unterminated
+            ("---\nendpoint: merged\n---\nrestarted-after-cancel: A\n", set()),  # below the frontmatter
+        ]:
+            with self.subTest(text=text):
+                self.assertEqual(parse_restarted(text), names)
+
     def test_all_workflows_requires_a_stable_census_before_success(self) -> None:
         # A run triggered after the first run completes must not be missed.
         first = workflow_run(101, matrix_jobs(4))

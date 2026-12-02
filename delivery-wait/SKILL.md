@@ -190,6 +190,17 @@ requires its own identity flags, which `--help` also lists:
     record and wait on it with `workflow-terminal`, or name the commit status
     it posts on your commit with `--check`. A `pull_request_target` run is
     recorded on the pull request's head and counts.
+  - Some workflows cancel their own run by design and are started again,
+    such as a build that cancels itself while an image it needs waits for a
+    runner and is rerun once the image is pushed. A repository declares them
+    by name in the frontmatter of its default branch's `ORCHESTRATION.md`,
+    as `restarted-after-cancel: ["Data Plane Shadow Build"]`, a block list
+    of `- name` lines, or one name. The wait reads that file only once a
+    census holds a cancelled run. A cancelled run of a declared workflow,
+    with no job that failed another way, is marked `restartsAfterCancel`
+    and keeps the wait waiting for its next attempt, which then decides; its
+    cancelled named checks wait with it. If that attempt never comes, the
+    wait runs to its deadline, naming the run it waits for.
   - GitHub sends a pull request's `pull_request` event, which its workflows
     start from, only once it has computed the pull request's mergeability.
     For a pull request it never computes, as seen on a stack layer that

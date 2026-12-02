@@ -628,6 +628,96 @@ def dispatchable_workflows(gh: Gh, repo: str, head: str, branch: str | None) -> 
     return {"branch": branch, "candidates": candidates, "notDispatchable": others, "unread": unread, "fork": False}
 
 
+# A repository declares, under this key of its ORCHESTRATION.md frontmatter,
+# the workflows that cancel their own run by design and are started again,
+# such as a build that cancels itself while an image it needs waits for a
+# runner and is rerun once the image is pushed:
+#
+#   restarted-after-cancel: ["Data Plane Shadow Build"]
+#
+# A block list (`- name` lines) or one name also works. Only the default
+# branch's copy counts, as for the delivery settings.
+SETTINGS_FILE = "ORCHESTRATION.md"
+RESTARTED_KEY = "restarted-after-cancel"
+
+
+def parse_restarted(text: str) -> set[str]:
+    """The workflow names the frontmatter of TEXT lists under RESTARTED_KEY."""
+    lines = text.lstrip("\ufeff").splitlines()
+    if not lines or lines[0].strip() != "---":
+        return set()
+    end = next((index for index, line in enumerate(lines[1:], 1) if line.strip() == "---"), None)
+    if end is None:
+        return set()
+    unquote = lambda value: value.strip().strip("'\"").strip()
+    names: set[str] = set()
+    for index in range(1, end):
+        match = re.match(rf"^{re.escape(RESTARTED_KEY)}:(.*)$", lines[index])
+        if not match:
+            continue
+        value = re.sub(r"\s#.*$", "", match.group(1)).strip()
+        if value.startswith("["):
+            try:
+                items = json.loads(value)
+            except json.JSONDecodeError:
+                items = value.strip("[]").split(",")
+            names.update(unquote(str(item)) for item in items)
+        elif value:
+            names.add(unquote(value))
+        else:
+            for line in lines[index + 1:end]:
+                item = re.match(r"^\s+-\s+(.*)$", line)
+                if not item:
+                    break
+                names.add(unquote(re.sub(r"\s#.*$", "", item.group(1))))
+    return {name for name in names if name}
+
+
+def restarted_after_cancel(gh: Gh, repo: str) -> set[str]:
+    """The workflows REPO's default-branch ORCHESTRATION.md declares restarted after they cancel."""
+    try:
+        content = gh.rest(f"repos/{repo}/contents/{SETTINGS_FILE}")
+    except (RateLimited, TransientError):
+        raise
+    except WaitError as error:
+        if "404" in str(error) or "not found" in str(error).lower():
+            return set()
+        raise
+    text = base64.b64decode(str((content or {}).get("content") or "")).decode("utf-8", "replace")
+    return parse_restarted(text)
+
+
+class RestartedWorkflows:
+    """The names `restarted_after_cancel` reads, read once and only when a census holds a cancelled run."""
+
+    def __init__(self, gh: Gh, repo: str) -> None:
+        self.gh, self.repo = gh, repo
+        self.names: set[str] | None = None
+
+    def __call__(self) -> set[str]:
+        if self.names is None:
+            self.names = restarted_after_cancel(self.gh, self.repo)
+        return self.names
+
+
+def mark_restarting_runs(runs: list[dict[str, Any]], names: Any) -> None:
+    """Flag a cancelled run of a workflow the repository declares is started again after it cancels.
+
+    Such a run is pending, not failed, until a later attempt decides. One
+    with a job that failed another way still fails.
+    """
+    if not any(run.get("conclusion") == "cancelled" for run in runs):
+        return
+    names = names() if callable(names) else names
+    for run in runs:
+        if (
+            run.get("name") in names and not run.get("superseded")
+            and run.get("status") == "completed" and run.get("conclusion") == "cancelled"
+            and all(job.get("conclusion") in PASSING_WORKFLOW_CONCLUSIONS | {"cancelled", None} for job in run.get("jobs", []))
+        ):
+            run["restartsAfterCancel"] = True
+
+
 def pr_head(gh: Gh, repo: str, number: int) -> Any:
     owner, name = repo_parts(repo)
     try:
@@ -672,7 +762,7 @@ def rest_census(pages: list[Any], field: str, label: str) -> list[dict[str, Any]
 def workflow_census(
     gh: Gh, repo: str, number: int | None, head: str, checks: bool, rest_page_size: int = 100,
     expected: ExpectedHead | None = None, names: frozenset[str] | set[str] = frozenset(),
-    silent: SilentHead | None = None,
+    silent: SilentHead | None = None, restarting: Any = frozenset(),
 ) -> dict[str, Any]:
     """Every GitHub Actions run for the exact head, with its jobs.
 
@@ -756,6 +846,7 @@ def workflow_census(
     drop_unbound_checks(observation)
     mark_superseded_runs(observation["runs"])
     mark_cancelled_duplicates(observation["runs"], repo, number)
+    mark_restarting_runs(observation["runs"], restarting)
     return observation
 
 
@@ -1028,8 +1119,9 @@ def workflow_failures(observation: dict[str, Any]) -> list[str]:
     failures = []
     finishing = possible_duplicates(observation)
     for run in deciding_runs(observation):
-        if run.get("cancelledDuplicate"):
-            # Decided by the older run of its source; see mark_cancelled_duplicates.
+        if run.get("cancelledDuplicate") or run.get("restartsAfterCancel"):
+            # Decided by the older run of its source, or by the attempt that
+            # restarts it; see mark_cancelled_duplicates and mark_restarting_runs.
             continue
         conclusion = run.get("conclusion")
         if run.get("status") == "completed" and conclusion and conclusion not in PASSING_WORKFLOW_CONCLUSIONS:
@@ -1096,7 +1188,7 @@ class WorkflowCensusGate:
         # decide, and a stable census needs a second observation.
         duplicate_suites = {
             run.get("checkSuiteId") for run in deciding_runs(observation)
-            if run.get("cancelledDuplicate") and run.get("checkSuiteId") is not None
+            if (run.get("cancelledDuplicate") or run.get("restartsAfterCancel")) and run.get("checkSuiteId") is not None
         }
         # A rerun still going may not have created its check runs yet; a
         # passed one replaced only the checks its jobs name.
@@ -1188,6 +1280,7 @@ class WorkflowCensusGate:
             if not job.get("conclusion") or (job.get("status") != "completed" and job.get("completedAt") is None)
         ]
         undecided = cancelled_duplicates(observation, "pending")
+        restarting = [run for run in runs if run.get("restartsAfterCancel")]
         reason = None
         stalled = observation.get("noRuns") or {}
         if not runs and stalled.get("dispatch") is not None:
@@ -1205,6 +1298,12 @@ class WorkflowCensusGate:
                 f"the newest run of {run.get('name')} ({run['id']}) was cancelled; waiting for the older run "
                 f"of the same workflow and event ({run['cancelledDuplicate']['olderRunId']}) to finish"
                 for run in undecided
+            )
+        elif restarting:
+            reason = "; ".join(
+                f"{run.get('name')} ({run['id']}) cancelled itself, which the repository's {SETTINGS_FILE} declares "
+                f"under {RESTARTED_KEY}; waiting for it to start again"
+                for run in restarting
             )
         elif pending_runs or pending_jobs:
             reason = (
@@ -1416,9 +1515,10 @@ def main() -> int:
                     raise WaitError(
                         "checks-terminal requires --all-workflows or at least one --check context"
                     )
+            restarting = RestartedWorkflows(gh, args.repo)
             if args.kind == "checks-terminal" and not pull_request:
                 if args.all_workflows:
-                    observe = lambda: workflow_census(gh, args.repo, None, args.head, bool(args.check), args.rest_page_size, names=set(args.check))
+                    observe = lambda: workflow_census(gh, args.repo, None, args.head, bool(args.check), args.rest_page_size, names=set(args.check), restarting=restarting)
                     gate = WorkflowCensusGate(args.head, set(args.check), args.command == "wait", args.repo)
                     classify = gate
                 else:
@@ -1429,7 +1529,7 @@ def main() -> int:
                 silent_head = SilentHead(tracking=args.command == "wait")
                 if args.all_workflows:
                     observe = lambda: expected_head.annotate(
-                        workflow_census(gh, args.repo, args.pr, args.head, bool(args.check), args.rest_page_size, expected_head, set(args.check), silent_head)
+                        workflow_census(gh, args.repo, args.pr, args.head, bool(args.check), args.rest_page_size, expected_head, set(args.check), silent_head, restarting)
                     )
                     gate = WorkflowCensusGate(args.head, set(args.check), args.command == "wait", args.repo, silent_head)
                     classify = gate
