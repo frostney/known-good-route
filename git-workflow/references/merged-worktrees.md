@@ -20,11 +20,16 @@ and keep everything else. List the repository's worktrees with
 
 A merged worktree is safe to remove only when all of these hold:
 
-- `git status --porcelain` is empty: no tracked changes and no untracked files.
-- Every ignored path (`git status --porcelain --ignored`) is dependency or
-  build output the project regenerates. `git worktree remove` deletes ignored
-  files without asking, so an ignored `.env` file, local database, credential
-  or `.agent/` note keeps the worktree.
+- `git status --porcelain --untracked-files=all` is empty: no tracked
+  changes and no untracked files. Name `--untracked-files=all`: a
+  `status.showUntrackedFiles=no` setting otherwise hides untracked files.
+- Every ignored file, listed one by one with
+  `git status --porcelain --ignored --untracked-files=all`, is dependency or
+  build output the project regenerates. Without `--untracked-files=all` an
+  ignored directory shows as one line, so a new `.env` inside `build/` does
+  not show. `git worktree remove` deletes ignored files without asking, so an
+  ignored `.env` file, local database, credential or `.agent/` note keeps the
+  worktree.
 - It is not locked, and it is neither the main worktree nor the one this
   session is in.
 - No running process uses it as its working directory, runs an executable from
@@ -34,26 +39,39 @@ A merged worktree is safe to remove only when all of these hold:
 
 ## Remove, prune and report
 
-- Note each safe worktree's HEAD and ignored paths when you check it. Just
-  before removing it, check it again: when its HEAD, its status or its ignored
-  paths changed, or anything else above no longer holds, keep it. Then remove
-  it with `git worktree remove` without `--force`. That refuses tracked
-  changes and untracked files only: it still deletes ignored files and removes
-  a clean worktree whose HEAD moved, which is why the second check comes first.
-- Delete its local branch, if it has one, only while the branch still points
-  at the commit the pull request check proved merged:
-  `git update-ref -d refs/heads/<branch> <that commit>`, which fails when the
-  branch has moved. `git branch -D` deletes whatever the branch holds, and git
-  treats a squash-merged branch as unmerged, so `git branch -d` refuses it. A
-  branch that moved keeps its commits; report it.
-- An entry whose directory is gone keeps its recorded HEAD in the repository's
-  `worktrees/<name>/HEAD`, and `git worktree prune` drops every such entry
-  together with its index. A missing directory does not show the checkout was
-  deleted: on an unmounted, removable or network drive it comes back with its
-  files, and its index may hold staged work. Before pruning, lock each missing
-  entry that is not merged by the rules above, and each one whose parent
-  directory is also missing or lies on a mount point that is not mounted.
-  Prune only after that, so only merged entries whose directory was deleted go.
+- Keep the two status listings and the HEAD of each safe worktree from your
+  check. Just before removing it, take them again; when anything differs or a
+  condition above no longer holds, keep it. Then remove it with
+  `git -c status.showUntrackedFiles=all worktree remove <path>`, without
+  `--force`. The removal refuses tracked changes and untracked files only,
+  and only those its status shows: it deletes ignored files and removes a
+  clean worktree whose HEAD moved, which is why the second check comes first.
+  The check cannot stop a writer between it and the removal, so keep a
+  worktree another session may still be writing to.
+- Delete its local branch, if it has one, only after the removal succeeded,
+  only while no other worktree has that branch checked out
+  (`git worktree list --porcelain`), and only while the branch still points at
+  the commit the pull request check proved merged:
+  `git update-ref --no-deref -d refs/heads/<branch> <that commit>` fails when
+  the branch moved. Then, while `refs/heads/<branch>` still does not exist,
+  remove its settings with `git config --remove-section branch.<branch>`, as
+  `git branch -D` would, so a branch later created with that name does not
+  inherit its upstream. `git branch -D` itself deletes whatever the branch
+  holds, and `git branch -d` refuses a squash-merged branch. A branch that
+  moved or is checked out elsewhere keeps its commits; report it.
+- An entry whose checkout is gone keeps its recorded HEAD and its index in the
+  repository's `worktrees/<name>/`, and `git worktree prune` drops every entry
+  whose checkout lacks its `.git` file, together with that index. A missing
+  checkout does not show it was deleted: a checkout on an unmounted,
+  removable or network drive comes back with its files, and its index may
+  hold staged work. A drive mounted at the checkout's own path leaves an empty
+  directory when unmounted. List the candidates with
+  `git worktree prune --dry-run --verbose`. Lock each candidate that is not
+  merged by the rules above, and each one whose path is not absent with its
+  parent directory present on a mounted filesystem: an empty directory, a
+  missing parent or an unmounted mount point all mean it may come back. Run
+  the list again; prune only when every candidate left is merged and was shown
+  deleted, and otherwise skip the prune and report why.
 - Keep every other worktree and report each with its reason: an open or
   unmerged pull request, commits no merged pull request contains, changes,
   ignored files that are not build output, a lock, a running process, recent

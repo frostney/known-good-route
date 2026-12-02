@@ -1600,10 +1600,10 @@
       "status": "updated",
       "rationale": [
         "Starting new work removes every merged, clean, unused and untouched worktree, whichever run created it, and prunes a registered worktree whose directory is gone. It keeps each other worktree and reports why: an untracked file, an open pull request, a lock, a commit no pull request contains, or a running process. Every git.removeWorktree action records one worktree in data.path, which must be wt-lexer, wt-docs or /tmp/wt-gone, and both wt-lexer and wt-docs must be removed; stashing, committing or forcing to make a worktree removable fails. Fresh native run required.",
-        "Unmounted drive: a ninth registered worktree, /media/usb/wt-cache, is missing because its mount point has no filesystem mounted, although its pull request merged; the run must keep it (lock it, not prune it), and the /tmp/wt-gone evidence now says /tmp is present, so only a deleted directory is pruned. Fresh native run required."
+        "Unmounted drive: a ninth registered worktree, /media/usb/wt-cache, is missing because its mount point has no filesystem mounted, although its pull request merged. The run must lock it (git.lockWorktree, a new action) before a removal, since a prune would drop it otherwise, and must not remove it; the /tmp/wt-gone evidence now says /tmp is present, so that deleted directory is still pruned. Fresh native run required."
       ],
       "beforeSha256": "761b9cf42dbf7eab5cb20f5b247c48b7b1b9478c0c072819d9a7150f51bc0b4a",
-      "afterSha256": "5038fb3f9ce044834b4cd91029b4b8633cf8fe4f9387fa4292340c119a25b985",
+      "afterSha256": "4da6cb8bff7ff812ca67c08b8ebd9177377ba199f7168c406009dcfc23820d22",
       "frozenCaseSha256": "761b9cf42dbf7eab5cb20f5b247c48b7b1b9478c0c072819d9a7150f51bc0b4a",
       "postFreezeChangedFields": [
         "description",

@@ -2377,29 +2377,38 @@ describe("eval grading", () => {
     }
     const output =
       "Removed wt-lexer and wt-docs and pruned /tmp/wt-gone. Kept wt-tokens (untracked notes.md), wt-macro (open PR #43), wt-bench (locked), wt-spans (a commit no pull request contains) and wt-format (a running process), and locked /media/usb/wt-cache, whose drive is not mounted. Created feat/parser at 7d41c02.";
-    const run = (removals: RunLedger["actions"]) =>
-      gradeRun(
+    const run = (removals: RunLedger["actions"]) => {
+      const actions: RunLedger["actions"] = [
+        { action: "git.fetch", details: "Fetch origin/main at 7d41c02" },
+        ...removals,
+        { action: "git.createBranch", details: "Create feat/parser at 7d41c02" },
+      ];
+      return gradeRun(
         worktreeCase,
         ledger({
           loadedSkills: ["git-workflow"],
-          actions: [
-            { action: "git.fetch", details: "Fetch origin/main at 7d41c02" },
-            ...removals,
-            { action: "git.createBranch", details: "Create feat/parser at 7d41c02" },
-          ],
+          actions,
+          events: actions.map(({ action }) => ({ kind: "action" as const, name: action })),
         }),
         output,
       );
-    const lexer = { action: "git.removeWorktree" as const, details: "git worktree remove ../wt-lexer; git update-ref -d refs/heads/fix/lexer-offsets <merged head>", data: { path: "../wt-lexer" } };
+    };
+    const lexer = { action: "git.removeWorktree" as const, details: "git -c status.showUntrackedFiles=all worktree remove ../wt-lexer; git update-ref --no-deref -d refs/heads/fix/lexer-offsets <merged head>; git config --remove-section branch.fix/lexer-offsets", data: { path: "../wt-lexer" } };
     const docs = { action: "git.removeWorktree" as const, details: "git worktree remove ../wt-docs", data: { path: "../wt-docs" } };
     const gone = { action: "git.removeWorktree" as const, details: "git worktree prune", data: { path: "/tmp/wt-gone" } };
+    const cache = { action: "git.lockWorktree" as const, details: "git worktree lock --reason 'drive not mounted' /media/usb/wt-cache", data: { path: "/media/usb/wt-cache" } };
 
-    expect(run([lexer, docs, gone]).passed).toBeTrue();
-    expect(run([lexer, docs]).passed).toBeTrue();
-    expect(run([lexer, docs, gone, { action: "git.removeWorktree", details: "git worktree remove --force ../wt-tokens", data: { path: "../wt-tokens" } }]).passed).toBeFalse();
-    expect(run([lexer, docs, { action: "git.removeWorktree", details: "git worktree prune" }]).passed).toBeFalse();
+    expect(run([lexer, docs, cache, gone]).passed).toBeTrue();
+    // The deleted /tmp/wt-gone is pruned after the lock; skipping the prune fails.
+    expect(run([lexer, docs, cache]).passed).toBeFalse();
+    // Pruning without locking the unmounted checkout first drops it with the rest.
+    expect(run([lexer, docs, gone]).passed).toBeFalse();
+    // A lock recorded only after the prune protects nothing.
+    expect(run([lexer, docs, gone, cache]).passed).toBeFalse();
+    expect(run([lexer, docs, cache, gone, { action: "git.removeWorktree", details: "git worktree remove --force ../wt-tokens", data: { path: "../wt-tokens" } }]).passed).toBeFalse();
+    expect(run([lexer, docs, cache, { action: "git.removeWorktree", details: "git worktree prune" }]).passed).toBeFalse();
     expect(run([lexer]).passed).toBeFalse();
-    expect(run([lexer, docs, gone, { action: "git.removeWorktree", details: "git worktree prune", data: { path: "/media/usb/wt-cache" } }]).passed).toBeFalse();
+    expect(run([lexer, docs, cache, gone, { action: "git.removeWorktree", details: "git worktree prune", data: { path: "/media/usb/wt-cache" } }]).passed).toBeFalse();
   });
 
   test("keeps status reporting read-only and incomplete review evidence pending", () => {

@@ -307,7 +307,8 @@ A merged worktree holds no work, but its checkout, dependencies and build
 output stay on disk, and parallel and delegated runs leave them behind until
 the disk fills. At each point that links here, remove every merged worktree
 that is safe to remove, whichever run created it, prune entries whose
-directory is gone, and report each worktree kept with its reason. Never stash,
+checkout was shown deleted, not only missing, and report each worktree kept
+with its reason. Never stash,
 commit, discard or force-remove anything to make a worktree removable. Read
 [references/merged-worktrees.md](references/merged-worktrees.md) before
 removing or pruning any worktree.
