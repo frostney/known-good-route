@@ -11,6 +11,8 @@ import re
 import shlex
 import subprocess
 import sys
+import threading
+import time
 from datetime import datetime, timezone
 import urllib.parse
 import uuid
@@ -642,6 +644,41 @@ def original_hook_environment(config):
     return environment
 
 
+# git runs the pre-push hook under whatever started the push, and gh-stack
+# starts git without its output (runSilent at v0.3.0), so the repository's own
+# gate would run unseen. The hook keeps that output, and its own refusal, in
+# this file of the guard directory, and also writes it to its stderr; `run`
+# streams the file to its own stderr while the command runs.
+HOOK_LOG = "pre-push.log"
+
+
+def run_logged(command, data, environment, log):
+    """Run the original hook with its stdout and stderr copied to the log and to stderr, as they arrive."""
+    process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                               env=environment)
+
+    def feed():
+        try:
+            process.stdin.write(data)
+        except BrokenPipeError:
+            pass
+        finally:
+            process.stdin.close()
+
+    writer = threading.Thread(target=feed, daemon=True)
+    writer.start()
+    for chunk in iter(lambda: process.stdout.read1(65536), b""):
+        log.write(chunk)
+        log.flush()
+        try:
+            sys.stderr.buffer.write(chunk)
+            sys.stderr.buffer.flush()
+        except OSError:
+            pass
+    writer.join()
+    return process.wait()
+
+
 def hook(config_path, remote, url):
     config = read_record(config_path)
     root = Path(config["directory"])
@@ -651,6 +688,9 @@ def hook(config_path, remote, url):
         raise GuardError("frozen guard configuration or runtime changed")
     receipt = {"accepted": False, "admissionDigest": digest(config["admission"]), "pid": os.getpid(),
                "at": datetime.now(timezone.utc).isoformat()}
+    log = (root / HOOK_LOG).open("ab")
+    log.write(f"Push guard: pre-push to {remote} at {receipt['at']}\n".encode("utf-8"))
+    log.flush()
     try:
         if str(Path.cwd().resolve()) != config["admission"]["directory"]:
             raise GuardError("checkout identity changed")
@@ -663,14 +703,18 @@ def hook(config_path, remote, url):
         receipt["pullRequests"] = pull_requests
         environment = original_hook_environment(config)
         if config["originalPrePush"]:
-            result = subprocess.run([config["originalPrePush"], remote, url], input=data, env=environment)
-            if result.returncode:
+            log.write(f"Push guard: running the repository's pre-push hook {config['originalPrePush']}\n".encode("utf-8"))
+            log.flush()
+            if run_logged([config["originalPrePush"], remote, url], data, environment, log):
                 raise GuardError("original pre-push hook rejected publication")
         receipt.update(accepted=True, updates=updates)
+        log.write(b"Push guard: push admitted\n")
     except Exception as error:
         receipt["error"] = "Error: Push guard: " + str(error)
+        log.write((receipt["error"] + "\n").encode("utf-8"))
         raise
     finally:
+        log.close()
         write_once(root / ("check-" + str(uuid.uuid4()) + ".json"), receipt)
 
 
@@ -729,6 +773,26 @@ def validate_native_command(command, admission):
     raise GuardError("unsupported native publication command; do not bypass hooks")
 
 
+def stream_log(path, done):
+    """Copy what the hook appends to `path` to stderr until `done` is set, then copy the rest."""
+    position = 0
+    while True:
+        finished = done.is_set()
+        try:
+            with path.open("rb") as stream:
+                stream.seek(position)
+                chunk = stream.read()
+        except FileNotFoundError:
+            chunk = b""
+        if chunk:
+            position += len(chunk)
+            sys.stderr.buffer.write(chunk)
+            sys.stderr.buffer.flush()
+        if finished:
+            return
+        time.sleep(0.2)
+
+
 def main(argv=None):
     if sys.version_info < (3, 11):
         raise GuardError("Python 3.11 or newer is required")
@@ -761,7 +825,17 @@ def main(argv=None):
     if args.operation == "prepare":
         print(json.dumps(prepared))
         return 0
-    result = subprocess.run(command, cwd=admission["directory"], env={**os.environ, **prepared["configuration"]})
+    log = Path(prepared["directory"]) / HOOK_LOG
+    print(f"Push guard: the pre-push hook's output, the repository's own gate included, is shown below and kept in {log}",
+          file=sys.stderr, flush=True)
+    done = threading.Event()
+    streamer = threading.Thread(target=stream_log, args=(log, done), daemon=True)
+    streamer.start()
+    try:
+        result = subprocess.run(command, cwd=admission["directory"], env={**os.environ, **prepared["configuration"]})
+    finally:
+        done.set()
+        streamer.join()
     write_once(Path(prepared["directory"]) / "run.json", {"command": command, "exitCode": result.returncode})
     print(json.dumps({"guardDirectory": prepared["directory"], "exitCode": result.returncode}), file=sys.stderr)
     return result.returncode if result.returncode >= 0 else 128 - result.returncode

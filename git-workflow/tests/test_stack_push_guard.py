@@ -962,6 +962,42 @@ class StandaloneTests(unittest.TestCase):
         receipt = json.loads(next((self.repo / ".git/kgr-push-guards").glob("*/run.json")).read_text())
         self.assertEqual(receipt["command"][2:], ["link", "1639", "1644", branch, "--remote", "origin"])
 
+    def run_silently_with_a_gate(self, gate_exit):
+        # gh-stack starts git without its output (runSilent at v0.3.0), so the
+        # stand-in discards git's output the same way.
+        hooks = Path(self.git("rev-parse", "--path-format=absolute", "--git-path", "hooks"))
+        hooks.mkdir(parents=True, exist_ok=True)
+        gate = hooks / "pre-push"
+        gate.write_text(f"#!/bin/sh\necho 'gate: lint passed'\necho 'gate: 3 tests failed' >&2\nexit {gate_exit}\n")
+        gate.chmod(0o755)
+        gh = self.root / "gh"
+        gh.write_text('#!/bin/sh\nif [ "$2" = "--version" ]; then echo "gh stack version 0.3.0"; exit 0; fi\n'
+                      f'exec git push origin {shlex.quote(self.ref + ":" + self.ref)} >/dev/null 2>&1\n')
+        gh.chmod(0o755)
+        result = subprocess.run([sys.executable, str(self.helper), "run", "--admission", "-", "--", str(gh),
+                                 "stack", "submit", "--auto", "--remote", "origin"],
+                                input=json.dumps(self.admission), capture_output=True, text=True)
+        log = next((self.repo / ".git/kgr-push-guards").glob("*/pre-push.log"))
+        return result, log
+
+    def test_run_shows_and_keeps_the_gate_output_that_gh_stack_discards(self):
+        result, log = self.run_silently_with_a_gate(0)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f"kept in {log}", result.stderr.splitlines()[0])
+        for line in ["gate: lint passed", "gate: 3 tests failed", "Push guard: push admitted"]:
+            self.assertIn(line, result.stderr)
+            self.assertIn(line, log.read_text())
+        self.assertEqual(self.git("ls-remote", "--heads", "origin", self.ref), f"{self.head}\t{self.ref}")
+
+    def test_run_shows_why_the_gate_rejected_the_push(self):
+        result, log = self.run_silently_with_a_gate(1)
+        self.assertNotEqual(result.returncode, 0)
+        for line in ["gate: lint passed", "gate: 3 tests failed",
+                     "Error: Push guard: original pre-push hook rejected publication"]:
+            self.assertIn(line, result.stderr)
+            self.assertIn(line, log.read_text())
+        self.assertEqual(self.git("ls-remote", "--heads", "origin", self.ref), "")
+
     def test_command_that_is_not_gh_stack_runs_nothing(self):
         for output, code in [("gh version 2.83.0 (2026-10-01)\n", 0), ("gh stack version \n", 0),
                              ("gh stack version 0.2.1\nanother line\n", 0), ("gh-stack 0.2.1\n", 0),

@@ -347,7 +347,15 @@ base and the stack again afterwards.
 
 Each invocation freezes the helper, records its Python runtime, admission and
 the PRs it looked up, and keeps hook receipts under the checkout's Git
-directory in `kgr-push-guards`. The final command reports that directory. Retain it for reconciliation. A
+directory in `kgr-push-guards`. The final command reports that directory. Retain it for reconciliation.
+
+gh-stack runs `git push` without showing its output, so the repository's own
+pre-push hook, such as a lint or test gate, would otherwise run unseen. The
+guard's hook writes that hook's output, and its own refusals, to `pre-push.log`
+in the guard directory. `run` names that file before the command starts and
+streams it to its stderr as the push runs, so a long gate shows its progress
+and a rejected push shows why. A `prepare` caller finds the same file there,
+and the hook also writes the output to its own stderr. A
 successful exit establishes command execution only; re-read GitHub and apply
 the full PR/stack readiness contract. A rejected push leaves the prepared work
 available and requires fresh scope/evidence assessment.
