@@ -11,6 +11,7 @@ import {
 } from "./github-live.ts";
 import { runLocal, preflight, defaultModels, modelLabel } from "./local-runtime.ts";
 import { loadSkills, formatSkillCatalog } from "./skill-loader.ts";
+import { node24 } from "./node-runtime.ts";
 
 // Separate explicit entrypoint: ordinary eval/check/CI never starts GitHub mutations.
 if (
@@ -29,6 +30,7 @@ const output = resolve(Bun.argv[outIndex + 1]!);
 if (await Bun.file(join(output, "results.json")).exists())
   throw new Error("Results already exist");
 const inventory = await Bun.file(resolve(Bun.argv[index + 1]!)).json();
+const node = await node24();
 await mkdir(output, { recursive: true });
 const skillsRoot = join(output, "snapshot");
 await freezeSnapshot(skillsRoot);
@@ -55,7 +57,7 @@ await Promise.all(
       evidence,
       skillsRoot,
       branch: `codex/eval-${runId}-${label}`,
-      nodeBinary: process.env.KGR_NODE_BIN ?? Bun.which("node") ?? "",
+      nodeBinary: node,
     };
     validateTarget(c);
     try {

@@ -7,6 +7,7 @@ import { loadSkills, formatSkillCatalog } from "./skill-loader.ts";
 import { preflight, runLocal, defaultModels } from "./local-runtime.ts";
 import { issueCase } from "./issue-live.ts";
 import { gradeReviewFindings, type ReviewConfig } from "./review-holdout.ts";
+import { node24 } from "./node-runtime.ts";
 if (
   process.env.CI ||
   process.env.GITHUB_ACTIONS ||
@@ -27,8 +28,7 @@ const manifest = await Bun.file(join(holdout, "manifest.json")).json();
 const models = arg("--model") ? [arg("--model")!] : defaultModels;
 if (models.some((m) => !defaultModels.includes(m)))
   throw new Error("Use an exact native model");
-const node = process.env.KGR_NODE_BIN ?? Bun.which("node");
-if (!node) throw new Error("Node24 required");
+const node = await node24();
 await mkdir(output);
 const skillsRoot = join(output, "snapshot");
 const { hashes } = await freezeSnapshot(skillsRoot);

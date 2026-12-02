@@ -9,6 +9,7 @@ import {
   runPipeline,
   expectedPipeline,
 } from "./stack-program.ts";
+import { node24 } from "./node-runtime.ts";
 
 test("pipeline oracle distinguishes rollback from validation errors and preserves falsy values", () => {
   expect(
@@ -38,9 +39,7 @@ test.skipIf(process.platform !== "darwin")(
   "multifile fixture passes visible tests but host CLI probes detect both defects and validate their repairs",
   async () => {
     const dir = await mkdtemp("/private/tmp/kgr-stack-program-test-");
-    const node = process.env.KGR_NODE_BIN ?? Bun.which("node");
-    if (!node)
-      throw new Error("Node 24 is required for actual pipeline probes");
+    const node = await node24();
     try {
       for (const [name, text] of Object.entries({
         ...baseFiles,
