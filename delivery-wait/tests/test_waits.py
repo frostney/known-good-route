@@ -1125,7 +1125,7 @@ class WaitCommandsTest(unittest.TestCase):
         self.assertEqual(json.loads(state.read_text())["digest"], checkpoint["digest"])
         self.assertEqual(self.named_check_wait("CI", state=state)["state"], "timed-out")
 
-    def merge_wait(self, command: str = "wait", seconds: float = 3) -> dict:
+    def merge_wait(self, command: str = "wait", seconds: float = WAIT_GUARD) -> dict:
         deadline = (datetime.now(timezone.utc) + timedelta(seconds=seconds)).isoformat()
         timing = ("--deadline", deadline, "--interval", "0.05") if command == "wait" else ()
         return self.run_json(
@@ -2204,7 +2204,7 @@ class WaitCommandsTest(unittest.TestCase):
         _, output = self.run_json(DELIVERY, "inspect", "workflow-terminal", "--repo", "owner/repo", "--run-id", "44", "--head", "e444444444444444444444444444444444444444")
         self.assertEqual(output["state"], "invalidated")
 
-    def rest_budget_wait(self, remaining: int, reset_in: float, seconds: float = 1.0, **scenario: object) -> dict:
+    def rest_budget_wait(self, remaining: int, reset_in: float, seconds: float = STARTUP_ROOM, **scenario: object) -> dict:
         reset = int(datetime.now(timezone.utc).timestamp() + reset_in)
         running = {"id": 44, "head_sha": "b111111111111111111111111111111111111111", "status": "in_progress", "conclusion": None, "html_url": "https://example.invalid/run"}
         self.write_scenario(**{"workflow": running, "coreRemaining": remaining, "coreReset": reset, **scenario})
