@@ -10,7 +10,7 @@ import {
   runPipeline,
   pipelineProbes,
 } from "./stack-program.ts";
-import { isRequiredNode, node24 } from "./node-runtime.ts";
+import { node24 } from "./node-runtime.ts";
 if (
   process.env.CI ||
   process.env.GITHUB_ACTIONS ||
@@ -28,14 +28,10 @@ if (
   !arg("--output")
 )
   throw Error("Provide disposable --repository and fresh --output");
+if (process.platform !== "darwin")
+  throw Error("Stack fixture execution requires macOS sandbox-exec before creating remote artifacts");
+// Throws, naming what it found, unless a Node of the required major exists.
 const node = await node24();
-if (
-  process.platform !== "darwin" ||
-  !isRequiredNode(await command([node, "--version"]))
-)
-  throw Error(
-    "Stack fixture execution requires macOS sandbox-exec and selected Node 24 before creating remote artifacts",
-  );
 const ghStackVersion = await command(["gh", "stack", "--version"]);
 const output = resolve(arg("--output")!);
 await mkdir(output);

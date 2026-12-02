@@ -39,8 +39,8 @@ bun run eval -- --model claude:claude-fable-5-1 --case history-update-pr-conflic
 The probes and fixtures that run a real Node (the execution cases, the review
 probes, the stack-program fixture and the live runs) need Node 24, the version
 CI installs. They find one themselves: `KGR_NODE_BIN` when set, else the `node`
-on PATH when it is Node 24, else the newest Node 24 under the first of nvm,
-fnm, mise, asdf, Volta or Homebrew that has one. A machine whose default Node
+on PATH when it is Node 24, else the first runnable Node 24 under nvm, fnm,
+mise, asdf, Volta, then Homebrew, newest first within each. A machine whose default Node
 is newer needs no PATH change. With no Node 24 at all, those checks stop with
 one message that says what they found and how to install or select one.
 

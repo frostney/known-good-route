@@ -8,7 +8,7 @@ import { loadSkills } from "./skill-loader.ts";
 import { createEvalTools } from "./tools.ts";
 import { emptyIssueLedger, issueCase } from "./issue-live.ts";
 import { command, digest } from "./github-live.ts";
-import { isRequiredNode } from "./node-runtime.ts";
+import { isRequiredNode, requiredNodeMajor } from "./node-runtime.ts";
 export interface ReviewConfig {
   source: string;
   sourceSha256: string;
@@ -50,7 +50,7 @@ export async function probeReviewProgram(
     process.platform !== "darwin" ||
     !isRequiredNode(await command([c.node, "--version"]))
   )
-    throw new Error("Review probes require Node24 and macOS sandbox-exec");
+    throw new Error(`Review probes require Node ${requiredNodeMajor} and macOS sandbox-exec`);
   const payload = Buffer.from(JSON.stringify({ line: value }));
   if (
     payload.length > 16000 ||

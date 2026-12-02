@@ -64,6 +64,18 @@ test("each version manager's and Homebrew's Node 24 is found", async () => {
     });
 });
 
+test("the first version manager with a runnable Node 24 wins over a newer one under a later manager", async () => {
+  await withHome(async (home, pathDir) => {
+    await fakeNode(join(pathDir, "node"), "v26.8.1");
+    const nvm = await fakeNode(join(home, ".nvm/versions/node/v24.1.0/bin/node"), "v24.1.0");
+    await fakeNode(join(home, ".volta/tools/image/node/24.19.0/bin/node"), "v24.19.0");
+    expect(await findNode(where(home, pathDir))).toBe(nvm);
+    // An nvm Node 24 that cannot run is passed over for the next runnable one.
+    await writeFile(nvm, "not a program\n");
+    expect(await findNode(where(home, pathDir))).toBe(join(home, ".volta/tools/image/node/24.19.0/bin/node"));
+  });
+});
+
 test("a Node 24 on PATH is used as it is, and KGR_NODE_BIN wins when it is a Node 24", async () => {
   await withHome(async (home, pathDir) => {
     const onPath = await fakeNode(join(pathDir, "node"), "v24.18.0");

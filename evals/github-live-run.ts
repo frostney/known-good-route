@@ -30,6 +30,7 @@ const output = resolve(Bun.argv[outIndex + 1]!);
 if (await Bun.file(join(output, "results.json")).exists())
   throw new Error("Results already exist");
 const inventory = await Bun.file(resolve(Bun.argv[index + 1]!)).json();
+const node = await node24();
 await mkdir(output, { recursive: true });
 const skillsRoot = join(output, "snapshot");
 await freezeSnapshot(skillsRoot);
@@ -39,7 +40,6 @@ const modelIndex = Bun.argv.indexOf("--model");
 const models = modelIndex >= 0 ? [Bun.argv[modelIndex + 1]!] : defaultModels;
 if (models.some((m) => !defaultModels.includes(m)))
   throw new Error("Choose an exact supported native model");
-const node = await node24();
 await Bun.write(
   join(output, "plan.json"),
   JSON.stringify({ runId, models, inventory, snapshot: skillsRoot }, null, 2),

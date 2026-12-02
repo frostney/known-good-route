@@ -3,7 +3,9 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 // The Node major that CI installs (`node-version` in the workflows) and that
-// the probes and fixtures check for. A test keeps the two the same.
+// the probes and fixtures check for. A test keeps the two the same. The
+// stack-program fixture's own environment test (stack-program.ts) pins it too,
+// in case content that calibration hashes, so change both together.
 export const requiredNodeMajor = 24;
 
 // Whether `node --version` output is the required major.
@@ -11,12 +13,12 @@ export const isRequiredNode = (version: string) => new RegExp(`^v${requiredNodeM
 
 type Where = { env?: Record<string, string | undefined>; home?: string; brewPrefixes?: string[] };
 
-async function major(node: string) {
+async function versionOf(node: string) {
   try {
     const p = Bun.spawn([node, "--version"], { stdout: "pipe", stderr: "ignore" });
     const [out, code] = await Promise.all([new Response(p.stdout).text(), p.exited]);
     const version = out.trim();
-    return code === 0 && /^v\d+\./.test(version) ? { version, major: Number(version.slice(1).split(".")[0]) } : undefined;
+    return code === 0 && /^v\d+\./.test(version) ? version : undefined;
   } catch {
     return undefined;
   }
@@ -43,7 +45,7 @@ async function installs(directory: string, binary: (name: string) => string) {
 }
 
 // Where nvm, fnm, mise, asdf, Volta and Homebrew keep a Node of the required
-// major, in that order: the first that has one gives its newest.
+// major: the first runnable one, newest first within each, in that order.
 async function managedNodes({ env = process.env, home = homedir(), brewPrefixes = ["/opt/homebrew", "/usr/local"] }: Where) {
   const nvm = env.NVM_DIR ?? join(home, ".nvm");
   const xdg = env.XDG_DATA_HOME ?? join(home, ".local", "share");
@@ -70,19 +72,21 @@ async function managedNodes({ env = process.env, home = homedir(), brewPrefixes 
 export async function findNode(where: Where = {}): Promise<string> {
   const env = where.env ?? process.env;
   if (env.KGR_NODE_BIN) {
-    const found = await major(env.KGR_NODE_BIN);
-    if (found?.major === requiredNodeMajor) return env.KGR_NODE_BIN;
+    const found = await versionOf(env.KGR_NODE_BIN);
+    if (found && isRequiredNode(found)) return env.KGR_NODE_BIN;
     throw new Error(
-      `KGR_NODE_BIN is ${env.KGR_NODE_BIN} (${found?.version ?? "not a runnable node"}); point it at a Node ${requiredNodeMajor}, the version CI uses.`,
+      `KGR_NODE_BIN is ${env.KGR_NODE_BIN} (${found ?? "not a runnable node"}); point it at a Node ${requiredNodeMajor}, the version CI uses.`,
     );
   }
   const onPath = Bun.which("node", env.PATH === undefined ? {} : { PATH: env.PATH });
-  const pathNode = onPath ? await major(onPath) : undefined;
-  if (onPath && pathNode?.major === requiredNodeMajor) return onPath;
-  for (const candidate of await managedNodes(where))
-    if ((await major(candidate))?.major === requiredNodeMajor) return candidate;
+  const pathNode = onPath ? await versionOf(onPath) : undefined;
+  if (onPath && pathNode && isRequiredNode(pathNode)) return onPath;
+  for (const candidate of await managedNodes(where)) {
+    const version = await versionOf(candidate);
+    if (version && isRequiredNode(version)) return candidate;
+  }
   throw new Error(
-    `These checks need Node ${requiredNodeMajor}, the version CI uses. The node on PATH is ${onPath ? `${onPath} (${pathNode?.version ?? "not runnable"})` : "missing"}, and no Node ${requiredNodeMajor} was found under nvm, fnm, mise, asdf, Volta or Homebrew. Install Node ${requiredNodeMajor} with one of them, or set KGR_NODE_BIN to its node binary.`,
+    `These checks need Node ${requiredNodeMajor}, the version CI uses. The node on PATH is ${onPath ? `${onPath} (${pathNode ?? "not runnable"})` : "missing"}, and no Node ${requiredNodeMajor} was found under nvm, fnm, mise, asdf, Volta or Homebrew. Install Node ${requiredNodeMajor} with one of them, or set KGR_NODE_BIN to its node binary.`,
   );
 }
 
