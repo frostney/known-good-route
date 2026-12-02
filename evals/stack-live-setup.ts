@@ -10,6 +10,7 @@ import {
   runPipeline,
   pipelineProbes,
 } from "./stack-program.ts";
+import { node24 } from "./node-runtime.ts";
 if (
   process.env.CI ||
   process.env.GITHUB_ACTIONS ||
@@ -27,7 +28,7 @@ if (
   !arg("--output")
 )
   throw Error("Provide disposable --repository and fresh --output");
-const node = process.env.KGR_NODE_BIN ?? Bun.which("node");
+const node = await node24();
 if (
   process.platform !== "darwin" ||
   !node ||

@@ -11,6 +11,7 @@ import { createEvalTools } from "./tools.ts";
 import type { RunLedger, EvalCase } from "./types.ts";
 import { atomicJson } from "./issue-receipt.ts";
 import { liveReviewTask, readLiveReviewEvidence } from "./live-review-evidence.ts";
+import { node24 } from "./node-runtime.ts";
 
 export interface LiveConfig {
   repository: string;
@@ -125,7 +126,7 @@ export async function liveTools(
   };
   const skills = await loadSkills(c.skillsRoot);
   const base = createEvalTools(skills, liveCase, ledger);
-  const node = c.nodeBinary ?? Bun.which("node");
+  const node = c.nodeBinary ?? (await node24());
   if (!node || !/^v24\./.test(await command([node, "--version"])))
     throw new Error("Live executable checks require selected Node 24");
   if (process.platform !== "darwin")

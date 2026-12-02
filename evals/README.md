@@ -36,6 +36,13 @@ bun run eval -- --model codex:gpt-6-astra --case create-pr-already-committed
 bun run eval -- --model claude:claude-fable-5-1 --case history-update-pr-conflicts
 ```
 
+The probes and fixtures that run a real Node need Node 24, the version CI
+installs. `bun run check` finds one itself: `KGR_NODE_BIN` when set, else the
+`node` on PATH when it is Node 24, else the newest Node 24 that nvm, fnm, mise,
+asdf, Volta or Homebrew installed. A machine whose default Node is newer needs
+no PATH change. With no Node 24 at all, those checks stop with one message
+that says what they found and how to install or select one.
+
 The default matrix is `codex:gpt-6-astra`, `codex:gpt-6.1-sol`,
 `claude:claude-fable-5-1`, and `claude:claude-opus-5-5`. Select exact models
 with repeated `--model` flags.
@@ -722,7 +729,7 @@ repository or reconcile existing run state before repeating a branch.
 
 Only the application is editable. The local Node 24 gate and real CLI probes run
 against exact copies of the app and tests inside a restricted temporary directory;
-GitHub runs the committed tests independently. `KGR_NODE_BIN` can select Node 24.
+GitHub runs the committed tests independently. Node 24 is found as described under Commands.
 The selected Codex and Claude executables are forwarded explicitly to worker MCP
 processes, so a worker cannot accidentally fall back to an older global CLI.
 The live adapter approves only its enumerated tools under the user's test-repository

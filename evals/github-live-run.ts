@@ -11,6 +11,7 @@ import {
 } from "./github-live.ts";
 import { runLocal, preflight, defaultModels, modelLabel } from "./local-runtime.ts";
 import { loadSkills, formatSkillCatalog } from "./skill-loader.ts";
+import { node24 } from "./node-runtime.ts";
 
 // Separate explicit entrypoint: ordinary eval/check/CI never starts GitHub mutations.
 if (
@@ -55,7 +56,7 @@ await Promise.all(
       evidence,
       skillsRoot,
       branch: `codex/eval-${runId}-${label}`,
-      nodeBinary: process.env.KGR_NODE_BIN ?? Bun.which("node") ?? "",
+      nodeBinary: await node24(),
     };
     validateTarget(c);
     try {

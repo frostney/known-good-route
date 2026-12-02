@@ -10,6 +10,7 @@ import { verifyToolReceiptTranscript } from "./tool-receipts.ts";
 import { verifyIssueToolEvidence } from "./issue-tool-evidence.ts";
 import { retroCorrection, retroOutcome, retroOutcomeSchema, observeRetroDelivery, implementationReport, type RetroLiveConfig } from "./retro-live.ts";
 import type { IssueLiveConfig } from "./issue-live.ts";
+import { node24 } from "./node-runtime.ts";
 
 if (process.env.CI || process.env.GITHUB_ACTIONS || !Bun.argv.includes("--execute")) throw new Error("Live retrospective eval requires explicit local --execute");
 const arg = (key: string) => { const i = Bun.argv.indexOf(key); return i < 0 ? undefined : Bun.argv[i + 1]; };
@@ -30,7 +31,7 @@ for (const model of models) {
   const label = modelLabel(model);
   const evidence = join(output, label); await mkdir(evidence);
   const workerModel = model.includes("fable") ? "claude:claude-opus-5-5" : model;
-  const delivery: LiveConfig = { ...inventory, model: workerModel, directory: join(evidence, "repository"), evidence, skillsRoot: snapshot, branch: `codex/eval-retro-${runId}-${label}`, nodeBinary: process.env.KGR_NODE_BIN ?? Bun.which("node") ?? "" };
+  const delivery: LiveConfig = { ...inventory, model: workerModel, directory: join(evidence, "repository"), evidence, skillsRoot: snapshot, branch: `codex/eval-retro-${runId}-${label}`, nodeBinary: await node24() };
   validateTarget(delivery);
   const issue: IssueLiveConfig = {
     target: { repository: inventory.repository, repositoryId: inventory.repositoryId, key: `retro-${runId}-${label}`, actor, model: parseModel(workerModel).model, subject: "Preserve supplied lines in the output controller" },

@@ -8,6 +8,7 @@ import {
   probeReviewProgram,
   type ReviewProbe,
 } from "./review-holdout.ts";
+import { node24 } from "./node-runtime.ts";
 const evidence: ReviewProbe = {
   id: "host-probe",
   sourceSha256: "frozen",
@@ -62,8 +63,7 @@ test.skipIf(process.platform !== "darwin")(
     const dir = await mkdtemp(join(tmpdir(), "kgr-review-unit-"));
     const source =
       "process.stdin.resume();process.stdin.on('end',()=>{process.stdout.write('wrong\\n')});\n";
-    const node = process.env.KGR_NODE_BIN ?? Bun.which("node");
-    if (!node) throw new Error("Node is required for real probes");
+    const node = await node24();
     try {
       const file = join(dir, "app.mjs");
       await Bun.write(file, source);
@@ -117,8 +117,7 @@ test.skipIf(process.platform !== "darwin")(
         "process.stdin.resume();process.stdin.on('end',()=>{process.stdout.write('\\ufeff\\n')});\n";
       const file = join(dir, "app.mjs");
       await Bun.write(file, source);
-      const node = process.env.KGR_NODE_BIN ?? Bun.which("node");
-      if (!node) throw new Error("Node24 required");
+      const node = await node24();
       const probe = await probeReviewProgram(
         {
           source: file,
