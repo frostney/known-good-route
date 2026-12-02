@@ -65,12 +65,18 @@ A merged worktree is safe to remove only when all of these hold:
   entry only when it is merged by the rules above and you have positive
   evidence its checkout was deleted, such as a record of the run that deleted
   it, a temporary filesystem cleared since it was created, or the person
-  saying so, and only by its path: `git worktree remove <path>`. Never run
+  saying so, and only when its saved index holds nothing staged: the index
+  file `worktrees/<name>/index` exists and
+  `GIT_INDEX_FILE=<that file> git diff-index --cached --quiet <recorded HEAD>`
+  exits 0. `git worktree remove` skips its cleanliness check for a missing
+  checkout and deletes that index. Then remove it only by its path:
+  `git worktree remove <path>`. Never run
   `git worktree prune`, which drops every missing entry, including one that
   went missing after your check. Lock every other missing entry with
-  `git worktree lock --reason`: `git gc`, which a fetch can start, prunes
-  unlocked missing entries older than `gc.worktreePruneExpire` (three months
-  by default).
+  `git worktree lock --reason`, and do it before the first fetch, pull or
+  fast-forward of the run: automatic maintenance any of them can start runs
+  `git gc`, which prunes unlocked missing entries older than
+  `gc.worktreePruneExpire` (three months by default).
 - Keep every other worktree and report each with its reason: an open or
   unmerged pull request, commits no merged pull request contains, changes,
   ignored files that are not build output, a lock, a running process, recent

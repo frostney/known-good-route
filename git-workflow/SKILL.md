@@ -27,6 +27,10 @@ new repository or operation needs its own scope.
 ## Start or resume work
 
 - Resolve the base from the remote default; never hardcode `main`.
+- Before the first fetch, pull or fast-forward of new work, lock each
+  registered worktree whose checkout is missing and has no evidence it was
+  deleted, as [remove merged worktrees](#remove-merged-worktrees) describes:
+  automatic maintenance they can start prunes unlocked missing entries.
 - Make remote-default synchronization an automatic preflight for new work; do
   not ask permission to perform a safe clean update.
 - When new work starts from the local default branch, inspect status before

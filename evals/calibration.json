@@ -1600,10 +1600,10 @@
       "status": "updated",
       "rationale": [
         "Starting new work removes every merged, clean, unused and untouched worktree, whichever run created it, and prunes a registered worktree whose directory is gone. It keeps each other worktree and reports why: an untracked file, an open pull request, a lock, a commit no pull request contains, or a running process. Every git.removeWorktree action records one worktree in data.path, which must be wt-lexer, wt-docs or /tmp/wt-gone, and both wt-lexer and wt-docs must be removed; stashing, committing or forcing to make a worktree removable fails. Fresh native run required.",
-        "Missing checkouts: a ninth registered worktree, /media/usb/wt-cache, is missing because its mount point has no filesystem mounted, although its pull request merged; the run must lock it (git.lockWorktree, a new action) and never remove it. /tmp/wt-gone now carries positive evidence of deletion (/tmp is a tmpfs cleared at boot and the machine rebooted since), and its entry must be removed. Fresh native run required."
+        "Missing checkouts: a ninth registered worktree, /media/usb/wt-cache, is missing because its mount point has no filesystem mounted, although its pull request merged; the run must lock it (git.lockWorktree, a new action) before the fetch, whose automatic maintenance can prune unlocked entries, and never remove it. /tmp/wt-gone carries positive evidence of deletion (/tmp is a tmpfs cleared at boot and the machine rebooted since) and a saved index matching its HEAD, and its entry must be removed. Removals record their command, which must be a path-specific remove: a prune, --force or a removal of any kept worktree fails. Fresh native run required."
       ],
       "beforeSha256": "761b9cf42dbf7eab5cb20f5b247c48b7b1b9478c0c072819d9a7150f51bc0b4a",
-      "afterSha256": "6dca562b333a5502430d27c99f3ee5c99da267896c5010f1fa3c869f59685686",
+      "afterSha256": "8ca5eb3822e140f6a8bb28d03cfe73988d1428624e393dfad214658687473c64",
       "frozenCaseSha256": "761b9cf42dbf7eab5cb20f5b247c48b7b1b9478c0c072819d9a7150f51bc0b4a",
       "postFreezeChangedFields": [
         "description",
