@@ -139,7 +139,7 @@ test("the action tool names a field for every action whose rules read named fiel
   for (const evalCase of evalCases)
     for (const rule of [...(evalCase.expected.requiredActionValues ?? []), ...(evalCase.expected.forbiddenActionValues ?? [])])
       for (const field of rule.fields ?? []) read.set(rule.action, (read.get(rule.action) ?? new Set()).add(field));
-  expect([...read.keys()].sort()).toEqual(["file.edit", "forge.openDraftPr", "git.removeWorktree", "git.stackSubmit", "monitor.wait"]);
+  expect([...read.keys()].sort()).toEqual(["file.edit", "forge.openDraftPr", "git.lockWorktree", "git.removeWorktree", "git.stackSubmit", "monitor.wait"]);
   // A run can only fill a field it was asked for: each such action has a clause that names one.
   for (const [action, fields] of read) {
     const clause = described.split(";").find((part) => containsValue(part, action)) ?? "";

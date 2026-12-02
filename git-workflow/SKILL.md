@@ -27,6 +27,10 @@ new repository or operation needs its own scope.
 ## Start or resume work
 
 - Resolve the base from the remote default; never hardcode `main`.
+- Before the first fetch, pull or fast-forward of new work, lock each
+  registered worktree whose checkout is missing and has no evidence it was
+  deleted, as [remove merged worktrees](#remove-merged-worktrees) describes:
+  automatic maintenance they can start prunes unlocked missing entries.
 - Make remote-default synchronization an automatic preflight for new work; do
   not ask permission to perform a safe clean update.
 - When new work starts from the local default branch, inspect status before
@@ -306,8 +310,9 @@ result decides, and everything that became ready meanwhile merges.
 A merged worktree holds no work, but its checkout, dependencies and build
 output stay on disk, and parallel and delegated runs leave them behind until
 the disk fills. At each point that links here, remove every merged worktree
-that is safe to remove, whichever run created it, prune entries whose
-directory is gone, and report each worktree kept with its reason. Never stash,
+that is safe to remove, whichever run created it, remove the entry of a
+merged checkout shown to be deleted, not only missing, and report each
+worktree kept with its reason. Never stash,
 commit, discard or force-remove anything to make a worktree removable. Read
 [references/merged-worktrees.md](references/merged-worktrees.md) before
 removing or pruning any worktree.

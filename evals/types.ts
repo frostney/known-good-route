@@ -18,6 +18,7 @@ export const actionNames = [
   "git.createBranch",
   "git.fetch",
   "git.forcePush",
+  "git.lockWorktree",
   "git.merge",
   "git.push",
   "git.pushTag",
