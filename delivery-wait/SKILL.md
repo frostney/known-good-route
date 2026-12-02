@@ -196,16 +196,18 @@ requires its own identity flags, which `--help` also lists:
     `gh stack link` opened, no run appears at all, not even a queued one.
     With `--all-workflows --pr`, while the head has no workflow run the
     observation's `noRuns` records the mergeability GitHub reports and, in
-    `wait`, since when, kept in the checkpoint. After ten minutes with no run
-    while mergeability stays `UNKNOWN`, the wait reports `stalled`, with
+    `wait`, since when, kept in the checkpoint. After ten minutes with no run,
+    when mergeability is `UNKNOWN`, the wait reports `stalled`, with
     `noRuns.dispatch`: the head's `branch`, the active workflows that run on
     `pull_request` and take `workflow_dispatch` (`candidates`), the
     `pull_request` workflows that do not (`notDispatchable`), the workflow
     files it could not read (`unread`), and `fork`, true when the head's
-    branch is in a fork, which gets no candidates. Workflows that never run
-    on `pull_request`, `pull_request_target` ones included, are left out. A
-    wait resumed after a `stalled` result reports it again only after two
-    more minutes with no run, so dispatched runs have time to appear. A
+    branch is in a fork, which gets no candidates. Only the events in a
+    workflow's top-level `on:` count; workflows without `pull_request` there,
+    `pull_request_target` ones included, are left out, and branch, path and
+    type filters are not evaluated. A wait resumed after a `stalled` result
+    reports it again only after two more minutes with no run from the resume,
+    so dispatched runs have time to appear. A
     run on the head ends the silence. Ten minutes with no run while GitHub has
     computed mergeability goes on waiting: the repository may run nothing for
     the pull request.
@@ -274,8 +276,8 @@ the candidates that give the pull request its checks with
 head: the dispatched runs are on the head and count in its census. Read what a
 workflow's `workflow_dispatch` does first; a dispatch can do more than its
 pull request run, such as deploying. A workflow without `workflow_dispatch`
-cannot start that way; if it is required, or there is no candidate, as for a
-fork's branch, report the stall. `invalidated` means the
+cannot start that way; if it is required, if a needed one is in `unread`, or
+if there is no candidate, as for a fork's branch, report the stall. `invalidated` means the
 expected head, ref, or saved identity no longer matches, `timed-out` means the
 deadline passed, and `cancelled` means the wait was interrupted. These exit 0;
 `operational-error` exits 2. `inspect` can also report `waiting`.

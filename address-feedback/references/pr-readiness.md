@@ -54,7 +54,8 @@ workflow for the head and never computed the PR's mergeability: dispatch on
 the head's branch the candidate workflows it names that give the PR its
 checks, after reading what each one's dispatch does, and await
 `checks-terminal` again on the same head. Report the stall when there is no
-candidate or a required workflow cannot be dispatched. The PR
+candidate, a required workflow cannot be dispatched, or a needed one's file
+could not be read (`unread`). The PR
 stays pending until that wait reports `satisfied`. A `recoverable` rerun needs
 no decision from the person, and the cancelled run never justifies bypassing a
 required check.

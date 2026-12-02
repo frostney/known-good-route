@@ -91,6 +91,9 @@ def with_connection_counts(value):
 if args[:2] == ["api", "graphql"]:
     request = json.loads(stdin)
     query = request.get("query", "")
+    if "mergeable headRefName" in query:
+        with open(os.environ["FAKE_GH_COUNTER"] + ".mergeability", "a") as asked:
+            asked.write("1\n")
     if scenario.get("mergeabilityRateLimited") and "mergeable headRefName" in query:
         print("GraphQL API rate limit exceeded", file=sys.stderr)
         sys.exit(1)
@@ -216,6 +219,11 @@ if "/contents/" in endpoint:
     import base64
     from urllib.parse import unquote
     path = unquote(endpoint.split("/contents/", 1)[1].split("?", 1)[0])
+    flaky = pathlib.Path(os.environ["FAKE_GH_COUNTER"] + ".contents-flaky")
+    if scenario.get("contentsTransientOnce") and not flaky.exists():
+        flaky.write_text("1")
+        print("connection reset by peer", file=sys.stderr)
+        sys.exit(1)
     if path in scenario.get("forbiddenFiles", []):
         print("HTTP/2.0 403 Forbidden\r\n\r\n" + json.dumps({"message": "Resource not accessible"}))
         print("gh: Resource not accessible (HTTP 403)", file=sys.stderr)
@@ -2398,7 +2406,7 @@ class WaitCommandsTest(unittest.TestCase):
             workflows=[workflow(1, "ci.yml"), workflow(2, "runtime.yml"), workflow(3, "bench.yml"),
                        workflow(4, "old.yml", "disabled_manually"), workflow(5, "deploy.yml"), workflow(6, "target.yml"),
                        # Deleted, but GitHub still lists it as active: no file at the head.
-                       workflow(7, "gone.yml")],
+                       workflow(7, "gone.yml"), workflow(8, "release.yml")],
             workflowFiles={
                 ".github/workflows/ci.yml": "on:\n  pull_request:\n  workflow_dispatch:\n",
                 # Quoted event names are as valid as bare ones.
@@ -2409,6 +2417,10 @@ class WaitCommandsTest(unittest.TestCase):
                 # Not run for pull requests, so never dispatched on one's branch.
                 ".github/workflows/deploy.yml": "on:\n  push:\n    branches: [main]\n  workflow_dispatch:\n",
                 ".github/workflows/target.yml": "on: [pull_request_target, workflow_dispatch]\n",
+                # Names pull_request only outside its `on:` block, so it never runs for one.
+                ".github/workflows/release.yml": ("on:\n  push:\n    tags: ['v*']\n  workflow_dispatch:\njobs:\n  pull_request_notes:\n"
+                                                  "    name: pull_request release\n    if: github.event_name != 'pull_request'\n"
+                                                  "    env:\n      KIND: ${{ github.event_name == 'pull_request' }}\n"),
             },
             restPull={"head": {"sha": "b111111111111111111111111111111111111111", "ref": "layer-4", "repo": {"id": 2 if fork else 1}},
                       "base": {"repo": {"id": 1}}, "mergeable": None, "merged": False, "merged_at": None, "merge_commit_sha": None},
@@ -2460,15 +2472,29 @@ class WaitCommandsTest(unittest.TestCase):
         self.silent_since(state, 11)
         _, output = self.census_wait("--state", str(state))
         self.assertEqual(output["state"], "stalled", output["reason"])
-        # Waiting again at once, before GitHub has created the dispatched runs, is no new stall.
+        # Waiting again, at once or after reading the candidates for a while, is
+        # no new stall before GitHub has had time to create the dispatched runs.
         _, again = self.census_wait("--state", str(state), deadline=self.short_deadline())
         self.assertEqual(again["state"], "timed-out", again["reason"])
-        # Two more minutes with no run, and it is.
         checkpoint = json.loads(state.read_text())
-        checkpoint["silentHead"]["stalledAt"] = (datetime.now(timezone.utc) - timedelta(minutes=3)).isoformat().replace("+00:00", "Z")
+        checkpoint["silentHead"]["stalledAt"] = (datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat().replace("+00:00", "Z")
         state.write_text(json.dumps(checkpoint))
-        _, later = self.census_wait("--state", str(state))
-        self.assertEqual(later["state"], "stalled", later["reason"])
+        _, later = self.census_wait("--state", str(state), deadline=self.short_deadline())
+        self.assertEqual(later["state"], "timed-out", later["reason"])
+
+    def test_a_resumed_stall_needs_two_minutes_of_silence_from_the_resume(self) -> None:
+        sys.path.insert(0, str(DELIVERY.parent))
+        from delivery_wait import RESUMED_GRACE, SilentHead
+        now = [time.time()]
+        stamp = lambda minutes: (datetime.now(timezone.utc) - timedelta(minutes=minutes)).isoformat().replace("+00:00", "Z")
+        silent = SilentHead(clock=lambda: now[0])
+        # Silent for half an hour, a stall reported twenty minutes ago, and resumed now.
+        silent.restore({"since": stamp(30), "stalledAt": stamp(20)})
+        self.assertFalse(silent.ended())
+        now[0] += RESUMED_GRACE - 1
+        self.assertFalse(silent.ended())
+        now[0] += 1
+        self.assertTrue(silent.ended())
 
     def test_a_workflow_file_that_cannot_be_read_is_named_not_dropped(self) -> None:
         self.silent_pull(forbiddenFiles=[".github/workflows/runtime.yml"], largeFiles=[".github/workflows/bench.yml"])
@@ -2479,6 +2505,26 @@ class WaitCommandsTest(unittest.TestCase):
         self.assertEqual(output["state"], "stalled", output["reason"])
         self.assertEqual(output["observation"]["noRuns"]["dispatch"]["unread"], ["runtime.yml", "bench.yml"])
         self.assertIn("could not be read, so whether they run for pull requests is unknown: runtime.yml, bench.yml", output["reason"])
+
+    def test_a_failed_read_of_a_workflow_file_retries_instead_of_shortening_the_list(self) -> None:
+        self.silent_pull(contentsTransientOnce=True)
+        state = self.directory / "silent.json"
+        self.census_wait("--state", str(state), deadline=self.short_deadline())
+        self.silent_since(state, 11)
+        _, output = self.census_wait("--state", str(state))
+        self.assertEqual(output["state"], "stalled", output["reason"])
+        self.assertGreaterEqual(output["metrics"]["retries"], 1)
+        self.assertEqual(output["observation"]["noRuns"]["dispatch"]["candidates"], ["ci.yml", "runtime.yml"])
+        self.assertEqual(output["observation"]["noRuns"]["dispatch"]["unread"], [])
+
+    def test_a_fork_is_told_apart_by_repository_while_graphql_is_rate_limited(self) -> None:
+        self.silent_pull(fork=True, mergeabilityRateLimited=True)
+        state = self.directory / "silent.json"
+        self.census_wait("--state", str(state), deadline=self.short_deadline())
+        self.silent_since(state, 11)
+        _, output = self.census_wait("--state", str(state))
+        self.assertEqual(output["state"], "stalled", output["reason"])
+        self.assertTrue(output["observation"]["noRuns"]["dispatch"]["fork"])
 
     def test_a_stall_is_found_while_graphql_is_rate_limited(self) -> None:
         self.silent_pull(mergeabilityRateLimited=True)
@@ -2531,6 +2577,11 @@ class WaitCommandsTest(unittest.TestCase):
         self.assertEqual(output["state"], "satisfied", output["reason"])
         self.assertNotIn("noRuns", output["observation"])
         self.assertEqual(json.loads(state.read_text())["silentHead"], {"since": None, "stalledAt": None})
+        # Mergeability is asked only while the head has no run.
+        asked = self.counter.with_name("counter.mergeability")
+        before = len(asked.read_text().splitlines())
+        self.census_wait("--state", str(state))
+        self.assertEqual(len(asked.read_text().splitlines()), before)
 
     def test_all_workflows_requires_a_stable_census_before_success(self) -> None:
         # A run triggered after the first run completes must not be missed.

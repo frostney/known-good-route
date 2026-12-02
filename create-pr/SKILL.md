@@ -180,8 +180,8 @@ readiness. Recording a walkthrough does not replace behavior testing.
     and never computed the PR's mergeability: dispatch on the head's branch
     the candidate workflows it names that give the PR its checks, after
     reading what each one's dispatch does, and wait again on the same head;
-    report the stall when there is none or a required one cannot be
-    dispatched. If expected
+    report the stall when there is none, a required one cannot be
+    dispatched, or a needed one's file could not be read (`unread`). If expected
     PR checks have no run, inspect mergeability and resolve an established
     conflict through `/update-pr` before considering a retrigger. An
     unavailable external dependency remains pending or blocked, never a

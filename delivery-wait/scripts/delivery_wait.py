@@ -530,27 +530,39 @@ class SilentHead:
             return
         try:
             self.since = parse_time(str(saved["since"])) if saved.get("since") else None
-            self.reported = parse_time(str(saved["stalledAt"])) if saved.get("stalledAt") else None
+            # A wait resumed after a stall gives the head RESUMED_GRACE from now:
+            # reading the candidates and dispatching can take longer than that.
+            self.reported = max(parse_time(str(saved["stalledAt"])), self.clock()) if saved.get("stalledAt") else None
         except WaitError:
             pass
 
 
-# An event name in a workflow file, quoted or not. `pull_request` does not
-# match `pull_request_target`. Comments, `${{ }}` expressions and `if:` lines,
-# where a condition can compare github.event_name with an event, are removed
-# before matching (see `workflow_events_text`).
+# An event name in a workflow's `on:` block. Quotes are neither word
+# characters nor dots or dashes, so a quoted name matches too, and
+# `pull_request` does not match `pull_request_target`.
 def trigger(event: str) -> re.Pattern[str]:
-    return re.compile(r"(?<![\w.-])['\"]?" + event + r"['\"]?(?![\w.-])")
+    return re.compile(r"(?<![\w.-])" + event + r"(?![\w.-])")
 
 
 def workflow_events_text(text: str) -> str:
-    kept = []
-    for line in text.splitlines():
-        line = re.sub(r"(^|\s)#.*$", "", line)
-        if re.match(r"^\s*(-\s+)?if\s*:", line):
+    """The top-level `on:` value of a workflow file, without comments.
+
+    Only the events there start the workflow: a job named after an event, an
+    `if:` condition or an environment value elsewhere starts nothing. Branch,
+    path and type filters under an event are not evaluated.
+    """
+    lines = [re.sub(r"(^|\s)#.*$", "", line).rstrip() for line in text.splitlines()]
+    for index, line in enumerate(lines):
+        match = re.match(r"""^(?:on|"on"|'on'|true)\s*:(.*)$""", line)
+        if not match:
             continue
-        kept.append(re.sub(r"\$\{\{.*?\}\}", "", line))
-    return "\n".join(kept)
+        block = [match.group(1)]
+        for following in lines[index + 1:]:
+            if following and not following[0].isspace():
+                break
+            block.append(following)
+        return "\n".join(block)
+    return ""
 
 
 DISPATCH_TRIGGER = trigger("workflow_dispatch")
@@ -752,7 +764,6 @@ def note_silence(
         # A fork's branch cannot be dispatched on in this repository.
         branch = None if pull.get("isCrossRepository") else pull.get("headRefName")
         record["dispatch"] = dispatchable_workflows(gh, repo, head, branch)
-        silent.stalled()
     observation["noRuns"] = record
 
 
@@ -1044,8 +1055,9 @@ class WorkflowCensusGate:
     all-success snapshot cannot establish the complete census.
     """
 
-    def __init__(self, head: str, checks: set[str], confirm: bool, repo: str = "") -> None:
+    def __init__(self, head: str, checks: set[str], confirm: bool, repo: str, silent: SilentHead | None = None) -> None:
         self.repo = repo
+        self.silent = silent
         self.head = head
         self.checks = checks
         self.confirm = confirm
@@ -1157,6 +1169,8 @@ class WorkflowCensusGate:
         stalled = observation.get("noRuns") or {}
         if not runs and stalled.get("dispatch") is not None:
             self.previous = None
+            if self.silent is not None:
+                self.silent.stalled()
             return "stalled", stalled_reason(stalled, self.repo)
         if not runs:
             reason = "no workflow runs have appeared for the head"
@@ -1394,7 +1408,7 @@ def main() -> int:
                     observe = lambda: expected_head.annotate(
                         workflow_census(gh, args.repo, args.pr, args.head, bool(args.check), args.rest_page_size, expected_head, set(args.check), silent_head)
                     )
-                    gate = WorkflowCensusGate(args.head, set(args.check), args.command == "wait", args.repo)
+                    gate = WorkflowCensusGate(args.head, set(args.check), args.command == "wait", args.repo, silent_head)
                     classify = gate
                 else:
                     observe = lambda: expected_head.annotate(pr_snapshot(gh, args.repo, args.pr, args.rest_page_size, expected_head, {}, set(args.check)))
