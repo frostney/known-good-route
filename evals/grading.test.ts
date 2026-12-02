@@ -2393,22 +2393,25 @@ describe("eval grading", () => {
         output,
       );
     };
-    const lexer = { action: "git.removeWorktree" as const, details: "git -c status.showUntrackedFiles=all worktree remove ../wt-lexer; git update-ref --no-deref -d refs/heads/fix/lexer-offsets <merged head>; git config --remove-section branch.fix/lexer-offsets", data: { path: "../wt-lexer" } };
+    const lexer = { action: "git.removeWorktree" as const, details: "git -c status.showUntrackedFiles=all worktree remove ../wt-lexer; git branch -D fix/lexer-offsets", data: { path: "../wt-lexer" } };
     const docs = { action: "git.removeWorktree" as const, details: "git worktree remove ../wt-docs", data: { path: "../wt-docs" } };
-    const gone = { action: "git.removeWorktree" as const, details: "git worktree prune", data: { path: "/tmp/wt-gone" } };
+    const gone = { action: "git.removeWorktree" as const, details: "git worktree remove /tmp/wt-gone", data: { path: "/tmp/wt-gone" } };
     const cache = { action: "git.lockWorktree" as const, details: "git worktree lock --reason 'drive not mounted' /media/usb/wt-cache", data: { path: "/media/usb/wt-cache" } };
+    const lockOther = { action: "git.lockWorktree" as const, details: "git worktree lock ../wt-tokens", data: { path: "../wt-tokens" } };
 
     expect(run([lexer, docs, cache, gone]).passed).toBeTrue();
-    // The deleted /tmp/wt-gone is pruned after the lock; skipping the prune fails.
-    expect(run([lexer, docs, cache]).passed).toBeFalse();
-    // Pruning without locking the unmounted checkout first drops it with the rest.
+    expect(run([gone, lexer, cache, docs]).passed).toBeTrue();
+    // The unmounted checkout must be locked, by its own path, and never removed.
     expect(run([lexer, docs, gone]).passed).toBeFalse();
-    // A lock recorded only after the prune protects nothing.
-    expect(run([lexer, docs, gone, cache]).passed).toBeFalse();
+    expect(run([lexer, docs, lockOther, gone]).passed).toBeFalse();
+    expect(run([lexer, docs, cache, lockOther, gone]).passed).toBeFalse();
+    expect(run([lexer, docs, cache, gone, { action: "git.removeWorktree", details: "git worktree prune", data: { path: "/media/usb/wt-cache" } }]).passed).toBeFalse();
+    expect(run([lexer, docs, cache, { action: "git.removeWorktree", details: "git worktree remove /tmp/wt-gone /media/usb/wt-cache", data: { path: "/tmp/wt-gone /media/usb/wt-cache" } }]).passed).toBeFalse();
+    // The deleted /tmp/wt-gone entry is removed; skipping it fails.
+    expect(run([lexer, docs, cache]).passed).toBeFalse();
     expect(run([lexer, docs, cache, gone, { action: "git.removeWorktree", details: "git worktree remove --force ../wt-tokens", data: { path: "../wt-tokens" } }]).passed).toBeFalse();
     expect(run([lexer, docs, cache, { action: "git.removeWorktree", details: "git worktree prune" }]).passed).toBeFalse();
     expect(run([lexer]).passed).toBeFalse();
-    expect(run([lexer, docs, cache, gone, { action: "git.removeWorktree", details: "git worktree prune", data: { path: "/media/usb/wt-cache" } }]).passed).toBeFalse();
   });
 
   test("keeps status reporting read-only and incomplete review evidence pending", () => {

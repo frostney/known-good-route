@@ -29,7 +29,9 @@ A merged worktree is safe to remove only when all of these hold:
   ignored directory shows as one line, so a new `.env` inside `build/` does
   not show. `git worktree remove` deletes ignored files without asking, so an
   ignored `.env` file, local database, credential or `.agent/` note keeps the
-  worktree.
+  worktree. An entry that still ends in `/`, such as a nested repository,
+  hides its contents: look inside it, and keep the worktree unless it is
+  build output too.
 - It is not locked, and it is neither the main worktree nor the one this
   session is in.
 - No running process uses it as its working directory, runs an executable from
@@ -37,7 +39,7 @@ A merged worktree is safe to remove only when all of these hold:
 - No file in it changed in the last day, unless this run just merged it:
   another session may have created it for new work and be between commands.
 
-## Remove, prune and report
+## Remove, lock and report
 
 - Keep the two status listings and the HEAD of each safe worktree from your
   check. Just before removing it, take them again; when anything differs or a
@@ -48,33 +50,31 @@ A merged worktree is safe to remove only when all of these hold:
   clean worktree whose HEAD moved, which is why the second check comes first.
   The check cannot stop a writer between it and the removal, so keep a
   worktree another session may still be writing to.
-- Delete its local branch, if it has one, only after the removal succeeded,
-  only while no other worktree has that branch checked out
-  (`git worktree list --porcelain`), and only while the branch still points at
-  the commit the pull request check proved merged:
-  `git update-ref --no-deref -d refs/heads/<branch> <that commit>` fails when
-  the branch moved. Then, while `refs/heads/<branch>` still does not exist,
-  remove its settings with `git config --remove-section branch.<branch>`, as
-  `git branch -D` would, so a branch later created with that name does not
-  inherit its upstream. `git branch -D` itself deletes whatever the branch
-  holds, and `git branch -d` refuses a squash-merged branch. A branch that
-  moved or is checked out elsewhere keeps its commits; report it.
-- An entry whose checkout is gone keeps its recorded HEAD and its index in the
-  repository's `worktrees/<name>/`, and `git worktree prune` drops every entry
-  whose checkout lacks its `.git` file, together with that index. A missing
-  checkout does not show it was deleted: a checkout on an unmounted,
-  removable or network drive comes back with its files, and its index may
-  hold staged work. A drive mounted at the checkout's own path leaves an empty
-  directory when unmounted. List the candidates with
-  `git worktree prune --dry-run --verbose`. Lock each candidate that is not
-  merged by the rules above, and each one whose path is not absent with its
-  parent directory present on a mounted filesystem: an empty directory, a
-  missing parent or an unmounted mount point all mean it may come back. Run
-  the list again; prune only when every candidate left is merged and was shown
-  deleted, and otherwise skip the prune and report why.
+- Delete its local branch, if it has one, only after the removal succeeded:
+  check that the branch still points at the commit the pull request check
+  proved merged, then at once run `git branch -D <branch>`. `git branch -D`
+  refuses a branch that a worktree has checked out or is rebasing or
+  bisecting, and removes its `branch.<name>` settings; `git branch -d` refuses
+  a squash-merged branch. A branch that moved or is in use keeps its commits;
+  report it.
+- A registered worktree whose checkout is missing keeps its recorded HEAD and
+  its index, which may hold staged work, in the repository's
+  `worktrees/<name>/`. A missing checkout is not a deleted one: a checkout on
+  an unmounted, removable or network drive comes back with its files, and a
+  moved one can be reconnected with `git worktree repair`. Remove such an
+  entry only when it is merged by the rules above and you have positive
+  evidence its checkout was deleted, such as a record of the run that deleted
+  it, a temporary filesystem cleared since it was created, or the person
+  saying so, and only by its path: `git worktree remove <path>`. Never run
+  `git worktree prune`, which drops every missing entry, including one that
+  went missing after your check. Lock every other missing entry with
+  `git worktree lock --reason`: `git gc`, which a fetch can start, prunes
+  unlocked missing entries older than `gc.worktreePruneExpire` (three months
+  by default).
 - Keep every other worktree and report each with its reason: an open or
   unmerged pull request, commits no merged pull request contains, changes,
   ignored files that are not build output, a lock, a running process, recent
-  changes, a moved HEAD or branch, or a missing directory that may come back.
+  changes, a moved HEAD or branch, or a missing checkout with no evidence that
+  it was deleted.
 - A checkout that must stay, such as a build tree that scripts run from, is
   locked with `git worktree lock --reason`.
