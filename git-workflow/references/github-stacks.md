@@ -370,10 +370,12 @@ not shown at all. The guard's hook writes that hook's output, and its
 refusals where it can write the file, to `pre-push.log` in the guard
 directory. `run` names that file before the command starts and streams it to
 its stderr as the push runs, so a long gate shows its progress; under `run`
-the hook writes only to the file, so a failed push does not repeat the gate
-inside gh's error. Without `run`, as for a plain `git push` with the
-configuration from `prepare` above, the hook also writes the output and its
-refusals to its own stderr. The repository hook writes into a pipe, not a
+the hook keeps the gate's output only in the file, so a failed push does not
+repeat the gate inside gh's error, which still ends with the guard's one-line
+refusal. Without `run`, as for a plain `git push` with the configuration from
+`prepare` above, the hook also writes the gate's output and its refusals to
+its own stderr, and a reader of that stderr that stops holds neither the log
+nor the push. The repository hook writes into a pipe, not a
 terminal: its stdout comes out with its stderr, colour and progress bars that
 need a terminal are off, and output it buffers arrives in bursts. A process it
 leaves running in the background holds the push at most two seconds after the

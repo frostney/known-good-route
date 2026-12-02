@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -1088,6 +1089,56 @@ class StandaloneTests(unittest.TestCase):
                 self.assertIn("command is not the gh-stack extension", result.stderr)
                 self.assertEqual(self.git("ls-remote", "--heads", "origin", self.ref), "")
                 self.assertFalse((self.repo / ".git/kgr-push-guards").exists())
+
+
+class HookOutputTests(unittest.TestCase):
+    def test_a_stalled_reader_of_stderr_neither_truncates_the_log_nor_refuses_the_push(self):
+        # A plain push whose stderr reader stops, such as `git push 2>&1 | less`
+        # on a gate that prints more than a pipe holds.
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / "pre-push.log"
+            script = Path(directory) / "child.py"
+            script.write_text(
+                "import importlib.util, os, sys, time\n"
+                f"spec = importlib.util.spec_from_file_location('guard', {str(SKILL / 'scripts/stack_push_guard.py')!r})\n"
+                "guard = importlib.util.module_from_spec(spec); spec.loader.exec_module(guard)\n"
+                "os.environ.pop(guard.STREAMED, None)\n"
+                "started = time.monotonic()\n"
+                f"with open({str(log)!r}, 'ab') as log:\n"
+                "    code = guard.run_logged(['python3', '-c', \"import sys; sys.stdout.write('x' * 200000)\"], b'', dict(os.environ), log)\n"
+                "print(f'returned {code} {time.monotonic() - started:.1f}', flush=True)\n"
+            )
+            child = subprocess.Popen([sys.executable, str(script)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            try:
+                # Read nothing from stderr until the child has finished its hook.
+                lines = []
+                reader = threading.Thread(target=lambda: lines.append(child.stdout.readline()), daemon=True)
+                reader.start()
+                reader.join(60)
+                self.assertTrue(lines and lines[0], "the hook held on to a stalled stderr")
+                returned = lines[0].split()
+                time.sleep(1)
+                _, errors = child.communicate(timeout=60)
+                self.assertEqual(child.returncode, 0, errors[-500:])
+            finally:
+                if child.poll() is None:
+                    child.kill()
+                    child.communicate()
+            self.assertEqual(returned[:2], ["returned", "0"])
+            self.assertLess(float(returned[2]), 10)
+            self.assertEqual(log.read_bytes(), b"x" * 200000)
+
+    def test_a_log_whose_writes_fail_never_decides_the_hook(self):
+        class FailingLog:
+            def write(self, _):
+                raise OSError(28, "No space left on device")
+
+            def flush(self):
+                raise OSError(28, "No space left on device")
+
+        guard.note(FailingLog(), "Push guard: line\n")
+        self.assertEqual(guard.run_logged([sys.executable, "-c", "print('gate: ok')"], b"", dict(os.environ), FailingLog()), 0)
+        self.assertEqual(guard.run_logged([sys.executable, "-c", "raise SystemExit(3)"], b"", dict(os.environ), FailingLog()), 3)
 
 
 if __name__ == "__main__":

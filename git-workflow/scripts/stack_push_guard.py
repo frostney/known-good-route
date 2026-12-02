@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import shlex
 import subprocess
+import queue
 import sys
 import threading
 import time
@@ -650,16 +651,32 @@ def original_hook_environment(config):
 # so the repository's own gate runs unseen while it runs, and after a
 # successful push not at all. The hook keeps that output, and its refusals, in
 # this file of the guard directory, and `run` streams the file to its own
-# stderr while the command runs. Under `run` (STREAMED set) the hook writes
-# only to the file, so a failed push does not repeat the gate inside gh's
-# error; otherwise, as for a plain `git push` after `prepare`, it also writes
-# to its own stderr.
+# stderr while the command runs. Under `run` (STREAMED set) the hook keeps the
+# gate's output only in the file, so a failed push does not repeat the gate
+# inside gh's error, where the guard's one-line refusal still appears;
+# otherwise, as for a plain `git push` after `prepare`, it also writes the
+# gate's output to its own stderr.
 HOOK_LOG = "pre-push.log"
 STREAMED = "KGR_PUSH_GUARD_STREAMED"
 
 
 def refusal(error):
     return "Error: Push guard: " + str(error)
+
+
+def raw_stderr(chunk):
+    """Write CHUNK to file descriptor 2 with no interpreter lock held.
+
+    A thread blocked here, because whatever reads stderr has stopped, holds
+    no lock that interpreter shutdown needs, so it cannot turn an admitted
+    push into a crash.
+    """
+    view = memoryview(chunk)
+    try:
+        while view:
+            view = view[os.write(2, view):]
+    except OSError:
+        pass
 
 
 def to_stderr(chunk):
@@ -707,10 +724,12 @@ def close_log(log):
 
 
 def run_logged(command, data, environment, log):
-    """Run the original hook with its stdout and stderr copied to the log and to stderr, as they arrive.
+    """Run the original hook with its stdout and stderr copied to the log as they arrive, and,
+    unless `run` streams the log (STREAMED), to stderr too.
 
     The hook's stdout reaches stderr too: both share one pipe, so the gate sees
-    no terminal.
+    no terminal. The copy to stderr runs on its own thread, so a reader of
+    stderr that stops neither holds the log back nor the push.
     """
     lock = threading.Lock()
     finished = threading.Event()
@@ -718,16 +737,25 @@ def run_logged(command, data, environment, log):
     process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                env=environment)
 
+    echoes = queue.Queue()
+
     def copy():
         for chunk in iter(lambda: process.stdout.read1(65536), b""):
-            # The lock only keeps a write off a closed log; a stderr that
-            # blocks must not keep the hook from finishing.
+            # The lock only keeps a write off a closed log.
             with lock:
                 if finished.is_set():
                     return
                 note(log, chunk)
             if echo:
-                to_stderr(chunk)
+                echoes.put(chunk)
+
+    def echo_chunks():
+        while True:
+            raw_stderr(echoes.get())
+            echoes.task_done()
+
+    if echo:
+        threading.Thread(target=echo_chunks, daemon=True).start()
 
     def feed():
         try:
@@ -749,9 +777,14 @@ def run_logged(command, data, environment, log):
         if process.poll() is None:
             process.kill()
             process.wait()
+    started = time.monotonic()
     copier.join(COPY_GRACE)
     with lock:
         finished.set()
+    # What was copied reaches stderr before the hook exits, unless stderr has
+    # stopped taking it.
+    while echoes.unfinished_tasks and time.monotonic() - started < COPY_GRACE:
+        time.sleep(0.01)
     return code
 
 
