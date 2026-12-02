@@ -652,34 +652,98 @@ def original_hook_environment(config):
 HOOK_LOG = "pre-push.log"
 
 
+# How long the copy of a finished hook's output may still run. A process the
+# gate left running in the background keeps the pipe open; it must not hold
+# the push, as it did not before the output was copied.
+COPY_GRACE = 2
+
+
+def note(log, text):
+    """Append TEXT to the hook log, if one is open; logging never decides a push."""
+    if log is None:
+        return
+    try:
+        log.write(text.encode("utf-8") if isinstance(text, str) else text)
+        log.flush()
+    except (OSError, ValueError):
+        pass
+
+
+def open_log(directory):
+    try:
+        return (Path(directory) / HOOK_LOG).open("ab")
+    except OSError:
+        return None
+
+
 def run_logged(command, data, environment, log):
-    """Run the original hook with its stdout and stderr copied to the log and to stderr, as they arrive."""
+    """Run the original hook with its stdout and stderr copied to the log and to stderr, as they arrive.
+
+    The hook's stdout reaches stderr too: both share one pipe, so the gate sees
+    no terminal.
+    """
+    lock = threading.Lock()
+    finished = threading.Event()
     process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                env=environment)
+
+    def copy():
+        for chunk in iter(lambda: process.stdout.read1(65536), b""):
+            with lock:
+                if finished.is_set():
+                    return
+                note(log, chunk)
+                try:
+                    sys.stderr.buffer.write(chunk)
+                    sys.stderr.buffer.flush()
+                except (OSError, ValueError):
+                    pass
 
     def feed():
         try:
             process.stdin.write(data)
-        except BrokenPipeError:
+        except (BrokenPipeError, OSError):
             pass
         finally:
-            process.stdin.close()
+            try:
+                process.stdin.close()
+            except OSError:
+                pass
 
-    writer = threading.Thread(target=feed, daemon=True)
-    writer.start()
-    for chunk in iter(lambda: process.stdout.read1(65536), b""):
-        log.write(chunk)
-        log.flush()
-        try:
-            sys.stderr.buffer.write(chunk)
-            sys.stderr.buffer.flush()
-        except OSError:
-            pass
-    writer.join()
-    return process.wait()
+    copier = threading.Thread(target=copy, daemon=True)
+    copier.start()
+    threading.Thread(target=feed, daemon=True).start()
+    try:
+        code = process.wait()
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait()
+    copier.join(COPY_GRACE)
+    with lock:
+        finished.set()
+    return code
 
 
 def hook(config_path, remote, url):
+    # The guard directory holds the hook's config, so a refusal of the config
+    # itself is logged there too.
+    log = open_log(Path(config_path).parent)
+    try:
+        checked_hook(config_path, remote, url, log)
+    except Exception as error:
+        if not getattr(error, "logged", False):
+            note(log, "Error: Push guard: " + str(error) + "\n")
+        raise
+    finally:
+        if log is not None:
+            try:
+                log.close()
+            except OSError:
+                pass
+
+
+def checked_hook(config_path, remote, url, log):
     config = read_record(config_path)
     root = Path(config["directory"])
     if (Path(config_path).resolve().parent != root or Path(__file__).resolve() != root / "guard.py"
@@ -688,9 +752,7 @@ def hook(config_path, remote, url):
         raise GuardError("frozen guard configuration or runtime changed")
     receipt = {"accepted": False, "admissionDigest": digest(config["admission"]), "pid": os.getpid(),
                "at": datetime.now(timezone.utc).isoformat()}
-    log = (root / HOOK_LOG).open("ab")
-    log.write(f"Push guard: pre-push to {remote} at {receipt['at']}\n".encode("utf-8"))
-    log.flush()
+    note(log, f"Push guard: pre-push to {remote} at {receipt['at']}\n")
     try:
         if str(Path.cwd().resolve()) != config["admission"]["directory"]:
             raise GuardError("checkout identity changed")
@@ -703,18 +765,17 @@ def hook(config_path, remote, url):
         receipt["pullRequests"] = pull_requests
         environment = original_hook_environment(config)
         if config["originalPrePush"]:
-            log.write(f"Push guard: running the repository's pre-push hook {config['originalPrePush']}\n".encode("utf-8"))
-            log.flush()
+            note(log, f"Push guard: running the repository's pre-push hook {config['originalPrePush']}\n")
             if run_logged([config["originalPrePush"], remote, url], data, environment, log):
                 raise GuardError("original pre-push hook rejected publication")
         receipt.update(accepted=True, updates=updates)
-        log.write(b"Push guard: push admitted\n")
+        note(log, "Push guard: push admitted\n")
     except Exception as error:
         receipt["error"] = "Error: Push guard: " + str(error)
-        log.write((receipt["error"] + "\n").encode("utf-8"))
+        note(log, receipt["error"] + "\n")
+        error.logged = True
         raise
     finally:
-        log.close()
         write_once(root / ("check-" + str(uuid.uuid4()) + ".json"), receipt)
 
 
@@ -786,22 +847,36 @@ def stream_log(path, done):
             chunk = b""
         if chunk:
             position += len(chunk)
-            sys.stderr.buffer.write(chunk)
-            sys.stderr.buffer.flush()
+            try:
+                sys.stderr.buffer.write(chunk)
+                sys.stderr.buffer.flush()
+            except (OSError, ValueError):
+                return
         if finished:
             return
         time.sleep(0.2)
 
 
 def main(argv=None):
-    if sys.version_info < (3, 11):
-        raise GuardError("Python 3.11 or newer is required")
     argv = sys.argv[1:] if argv is None else argv
     if argv and argv[0] == "_hook":
-        if len(argv) != 4:
-            raise GuardError("invalid hook invocation")
+        try:
+            if sys.version_info < (3, 11):
+                raise GuardError("Python 3.11 or newer is required")
+            if len(argv) != 4:
+                raise GuardError("invalid hook invocation")
+        except GuardError as error:
+            # Best effort: the config's directory is the guard's, when it is one.
+            if len(argv) > 1 and (Path(argv[1]).parent / "admission.json").is_file():
+                log = open_log(Path(argv[1]).parent)
+                note(log, "Error: Push guard: " + str(error) + "\n")
+                if log is not None:
+                    log.close()
+            raise
         hook(*argv[1:])
         return 0
+    if sys.version_info < (3, 11):
+        raise GuardError("Python 3.11 or newer is required")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("operation", choices=("prepare", "run"))
     parser.add_argument("--admission", required=True, help="JSON file, or - for stdin; keep outside tracked/untracked work")

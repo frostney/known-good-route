@@ -347,18 +347,23 @@ base and the stack again afterwards.
 
 Each invocation freezes the helper, records its Python runtime, admission and
 the PRs it looked up, and keeps hook receipts under the checkout's Git
-directory in `kgr-push-guards`. The final command reports that directory. Retain it for reconciliation.
-
-gh-stack runs `git push` without showing its output, so the repository's own
-pre-push hook, such as a lint or test gate, would otherwise run unseen. The
-guard's hook writes that hook's output, and its own refusals, to `pre-push.log`
-in the guard directory. `run` names that file before the command starts and
-streams it to its stderr as the push runs, so a long gate shows its progress
-and a rejected push shows why. A `prepare` caller finds the same file there,
-and the hook also writes the output to its own stderr. A
+directory in `kgr-push-guards`. The final command reports that directory. Retain it for reconciliation. A
 successful exit establishes command execution only; re-read GitHub and apply
 the full PR/stack readiness contract. A rejected push leaves the prepared work
 available and requires fresh scope/evidence assessment.
+
+gh-stack runs `git push` without showing its output, so the repository's own
+pre-push hook, such as a lint or test gate, would otherwise run unseen. The
+guard's hook writes that hook's output, and every refusal of its own, to
+`pre-push.log` in the guard directory. `run` names that file before the
+command starts and streams it to its stderr as the push runs, so a long gate
+shows its progress and a rejected push shows why. The guard's hook also writes
+the repository hook's output and its refusals to its own stderr, so a plain
+`git push` with the configuration from `prepare`, described below, shows them
+too. The repository hook writes into a pipe, not a terminal: its stdout comes
+out on stderr, colour and progress bars that need a terminal are off, and
+output it buffers arrives in bursts. A process it leaves running in the
+background does not hold the push.
 
 The helper also accepts `gh stack submit --auto --remote REMOTE` for its combined
 workflow and legacy diagnostics. Neither command's successful exit establishes
