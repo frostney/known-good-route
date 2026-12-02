@@ -2685,6 +2685,28 @@ class WaitCommandsTest(unittest.TestCase):
                 self.assertEqual(output["state"], state, output["reason"])
                 if state == "changed":
                     self.assertIn("Data Plane Shadow Build restart (303): failure", output["reason"])
+        # A named check of the declared workflow passes with its unbound restart.
+        with self.subTest(check=True):
+            self.reset_census()
+            cancelled_suite = self.merge_run(202, "push", "cancelled", "Data Plane Shadow Build", updated_at="2026-08-12T08:05:00Z", check_suite_id=702)
+            passed_restart = self.merge_run(303, "workflow_run", "success", "Data Plane Shadow Build", created_at="2026-08-12T08:10:00Z", check_suite_id=703)
+            checks = [check("shadow build", "COMPLETED", "CANCELLED", event="push", suite_id=702, workflow=202),
+                      check("shadow build", "COMPLETED", "SUCCESS", started_at="2026-08-12T08:10:00Z", event="workflow_run", suite_id=703, workflow=303)]
+            self.write_scenario(commit=self.merge_commit(checks), workflowFiles=declared,
+                                census=[census(self.merge_run(101, "push"), cancelled_suite, passed_restart)])
+            _, output = self.commit_wait("--all-workflows", "--check", "shadow build")
+            self.assertEqual(output["state"], "satisfied", output["reason"])
+        # A run of it whose jobs all skipped did not run, so it is no restart.
+        with self.subTest(skipped=True):
+            self.reset_census()
+            self.write_scenario(commit=self.merge_commit(), workflowFiles=declared,
+                                census=[census(self.merge_run(101, "push"), cancelled, restart("workflow_run", "completed", "skipped"))])
+            _, output = self.run_json(
+                DELIVERY, "wait", "checks-terminal", "--repo", "owner/repo", "--head", self.MERGE, "--all-workflows",
+                "--deadline", self.short_deadline(), "--interval", "0.01",
+            )
+            self.assertEqual(output["state"], "timed-out", output["reason"])
+            self.assertTrue(output["observation"]["runs"][1]["restartsAfterCancel"])
         # A scheduled run of that workflow is no restart.
         self.reset_census()
         self.write_scenario(commit=self.merge_commit(), workflowFiles=declared,

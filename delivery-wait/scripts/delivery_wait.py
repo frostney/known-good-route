@@ -797,9 +797,11 @@ def mark_restarting_runs(observation: dict[str, Any], names: Callable[[], set[st
             job.get("conclusion") not in PASSING_WORKFLOW_CONCLUSIONS | {"cancelled", None} for job in run.get("jobs", [])
         ):
             continue
+        # A restart whose jobs all skipped did not run, so it decides nothing.
+        ran = lambda other: not (other.get("status") == "completed" and other.get("conclusion") == "skipped")
         newer = [
             other for other in runs
-            if other["id"] > run["id"] and started_after(other, run) and (
+            if other["id"] > run["id"] and started_after(other, run) and ran(other) and (
                 other.get("name") == run.get("name")
                 or (other.get("workflowId") is not None and other.get("workflowId") == run.get("workflowId"))
             )
@@ -807,7 +809,7 @@ def mark_restarting_runs(observation: dict[str, Any], names: Callable[[], set[st
         unbound = [
             other for other in observation.get("unboundRuns", [])
             if other["id"] > run["id"] and other.get("event") in RESTART_EVENTS
-            and other.get("name") == run.get("name") and started_after(other, run)
+            and other.get("name") == run.get("name") and started_after(other, run) and ran(other)
         ]
         if newer:
             run["restartedAs"] = max(other["id"] for other in newer)
@@ -1233,7 +1235,7 @@ def workflow_failures(observation: dict[str, Any]) -> list[str]:
             # Decided by the older run of its source, or by the run that
             # restarts it; see mark_cancelled_duplicates and mark_restarting_runs.
             restart = run.get("restartUnbound") or {}
-            if restart and not unbound_restart_pending(run) and restart.get("conclusion") not in PASSING_WORKFLOW_CONCLUSIONS:
+            if restart and not unbound_restart_pending(run) and restart.get("conclusion") not in {"success", "neutral"}:
                 failures.append(f"{run.get('name')} restart ({run['restartedAs']}): {restart.get('conclusion')}")
             continue
         conclusion = run.get("conclusion")
@@ -1345,7 +1347,21 @@ class WorkflowCensusGate:
 
         if "checks" not in observation:
             return observation
-        return {**observation, "checks": [check for check in observation["checks"] if not stale(check.get("name"), check)]}
+        # An unbound restart's own checks never reach the census (see
+        # drop_unbound_checks), so a named check of the run it restarts takes
+        # that restart's result once it has passed.
+        restarted = {
+            run.get("checkSuiteId"): run for run in deciding_runs(observation)
+            if run.get("restartUnbound") and not unbound_restart_pending(run)
+            and run["restartUnbound"].get("conclusion") in {"success", "neutral"} and run.get("checkSuiteId") is not None
+        }
+        kept = []
+        for check in observation["checks"]:
+            if check.get("suite") in restarted and str(check.get("conclusion", "")).upper() == "CANCELLED":
+                kept.append({**check, "conclusion": "SUCCESS", "restartedAs": restarted[check["suite"]]["restartedAs"]})
+            elif not stale(check.get("name"), check):
+                kept.append(check)
+        return {**observation, "checks": kept}
 
     def __call__(self, observation: dict[str, Any]) -> tuple[str, str]:
         head = classify_head(self.head, observation)
