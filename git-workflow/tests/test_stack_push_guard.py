@@ -932,13 +932,24 @@ class StandaloneTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertFalse((self.repo / ".git/kgr-push-guards").exists())
 
-    def run_with_native_cli(self, version_output, arguments=("submit", "--auto", "--remote", "origin"), version_exit=0):
+    def native_cli(self, version_output="gh stack version 0.3.0\n", version_exit=0, silent=False):
         # Native argv routing is tested here with a tiny gh stand-in; live tests
         # separately exercise the installed official extension against GitHub.
+        # SILENT models gh-stack v0.3.0: git's output is captured and shown only
+        # inside gh's error after a failed push.
+        push = f"git push origin {shlex.quote(self.ref + ':' + self.ref)}"
+        if silent:
+            errors = shlex.quote(str(self.root / "git-stderr"))
+            push = (f"{push} >/dev/null 2>{errors} && exit 0\n"
+                    f"printf 'failed to push: failed to run git: ' >&2; cat {errors} >&2; exit 1")
         gh = self.root / "gh"
         gh.write_text(f'#!/bin/sh\nif [ "$2" = "--version" ]; then printf %s {shlex.quote(version_output)}; exit {version_exit}; fi\n'
-                      f'exec git push origin {shlex.quote(self.ref + ":" + self.ref)}\n')
+                      f'{"" if silent else "exec "}{push}\n')
         gh.chmod(0o755)
+        return gh
+
+    def run_with_native_cli(self, version_output, arguments=("submit", "--auto", "--remote", "origin"), version_exit=0):
+        gh = self.native_cli(version_output, version_exit)
         return subprocess.run([sys.executable, str(self.helper), "run", "--admission", "-", "--", str(gh),
                                "stack", *arguments],
                               input=json.dumps(self.admission), capture_output=True, text=True)
@@ -971,13 +982,7 @@ class StandaloneTests(unittest.TestCase):
         gate.chmod(0o755)
 
     def silent_gh(self):
-        # gh-stack starts git without its output (runSilent at v0.3.0), so the
-        # stand-in discards git's output the same way.
-        gh = self.root / "gh"
-        gh.write_text('#!/bin/sh\nif [ "$2" = "--version" ]; then echo "gh stack version 0.3.0"; exit 0; fi\n'
-                      f'exec git push origin {shlex.quote(self.ref + ":" + self.ref)} >/dev/null 2>&1\n')
-        gh.chmod(0o755)
-        return [sys.executable, str(self.helper), "run", "--admission", "-", "--", str(gh),
+        return [sys.executable, str(self.helper), "run", "--admission", "-", "--", str(self.native_cli(silent=True)),
                 "stack", "submit", "--auto", "--remote", "origin"]
 
     def run_silently_with_a_gate(self, gate_exit):
@@ -1002,6 +1007,9 @@ class StandaloneTests(unittest.TestCase):
                      "Error: Push guard: original pre-push hook rejected publication"]:
             self.assertIn(line, result.stderr)
             self.assertIn(line, log.read_text())
+        # gh's error repeats git's stderr; under run the gate is shown once, streamed.
+        self.assertIn("failed to push: failed to run git:", result.stderr)
+        self.assertEqual(result.stderr.count("gate: 3 tests failed"), 1)
         self.assertEqual(self.git("ls-remote", "--heads", "origin", self.ref), "")
 
     def test_a_plain_push_after_prepare_shows_the_gate_on_its_stderr(self):
@@ -1021,7 +1029,7 @@ class StandaloneTests(unittest.TestCase):
         self.assertLess(time.monotonic() - started, 20)
         self.assertIn("gate: started a watcher", result.stderr)
 
-    def test_run_shows_a_refusal_raised_before_the_guard_reads_its_admission(self):
+    def test_the_hook_logs_a_refusal_raised_before_its_receipt(self):
         # A frozen guard that no longer matches its digest is refused first.
         self.install_gate("exit 0\n")
         prepared = self.prepare()
@@ -1031,6 +1039,24 @@ class StandaloneTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         log = (Path(prepared["directory"]) / "pre-push.log").read_text()
         self.assertIn("Error: Push guard: frozen guard configuration or runtime changed", log)
+
+    def test_a_log_that_cannot_be_written_never_refuses_a_push(self):
+        self.install_gate("echo 'gate: lint passed'\n")
+        prepared = self.prepare()
+        (Path(prepared["directory"]) / "pre-push.log").mkdir()
+        result = self.push(prepared)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("gate: lint passed", result.stderr)
+        self.assertEqual(self.git("ls-remote", "--heads", "origin", self.ref), f"{self.head}\t{self.ref}")
+
+    def test_an_invalid_hook_invocation_is_logged_in_its_guard_directory(self):
+        prepared = self.prepare()
+        config = Path(prepared["directory"]) / "admission.json"
+        result = subprocess.run([sys.executable, str(Path(prepared["directory"]) / "guard.py"), "_hook", str(config)],
+                                capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Error: Push guard: invalid hook invocation",
+                      (Path(prepared["directory"]) / "pre-push.log").read_text())
 
     def test_run_streams_the_gate_while_it_is_still_running(self):
         marker = self.root / "seen"
