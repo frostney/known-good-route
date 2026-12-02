@@ -53,6 +53,10 @@ entry-points: deliver # or stop
 ---
 ```
 
+Other skills read their own keys from the same frontmatter: `delivery-wait`
+reads `restarted-after-cancel`, the workflows that cancel their own run by
+design and are started again (see its `SKILL.md`).
+
 The file only sets the default: the person's request for a work item decides
 that item in either direction, and the next item starts from the settings
 again. Another agent's brief lowers the endpoint only where it quotes the
