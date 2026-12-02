@@ -5,9 +5,10 @@ import { join, resolve } from "node:path";
 import { initializeRepairGroups, registerRepairServer, requireRepairGroupsStopped, stopRepairServerGroups } from "./repair-processes.ts";
 import { ownedProcessGroup } from "./process-group.ts";
 import { atomicJson } from "./issue-receipt.ts";
+import { hangGuardMs } from "./hang-guard.ts";
 const modulePath = resolve(import.meta.dir, "repair-processes.ts");
 async function waitFile(path: string) {
-  const deadline = Date.now() + 5000;
+  const deadline = Date.now() + hangGuardMs;
   while (!await Bun.file(path).exists()) { if (Date.now() > deadline) throw Error("Fixture server startup timed out"); await Bun.sleep(10); }
   return Bun.file(path).json();
 }

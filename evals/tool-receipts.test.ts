@@ -158,7 +158,7 @@ test.skipIf(process.platform !== "darwin")("real CLI outputs survive capture wit
     await execution.cleanup();
     await rm(work, { recursive: true, force: true });
   }
-}, 20000);
+});
 
 test("Codex failed MCP status preserves a returned tool error when result omits isError", async () => {
   const ledger = empty();

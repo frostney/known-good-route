@@ -4,6 +4,7 @@ import { hostname, tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { claimTranscripts, ownerFile } from "./output-claim.ts";
 import { processIdentity } from "./process-identity.ts";
+import { hangGuardMs } from "./hang-guard.ts";
 
 const withDirectory = async (body: (dir: string) => Promise<void>) => {
   const dir = await mkdtemp(join(tmpdir(), "kgr-output-claim-"));
@@ -199,7 +200,7 @@ test("a rerun with the same --output works after a run was killed before its fir
       );
     const first = run(hang, true);
     try {
-      const deadline = Date.now() + 30000;
+      const deadline = Date.now() + hangGuardMs;
       // The fake CLI marks its start, so the first run is in preflight.
       while (!(await Bun.file(started).exists())) {
         if (first.exitCode !== null) throw new Error(`the first run exited before preflight: ${await new Response(first.stderr).text()}`);
@@ -231,4 +232,4 @@ test("a rerun with the same --output works after a run was killed before its fir
     expect((await owner(join(dirname(output), aside[0]!))).pid).toBe(first.pid);
     expect((await owner(transcripts)).pid).toBe(rerun.pid);
   });
-}, 120000);
+});

@@ -75,4 +75,4 @@ test("dependency installation uses the lock without running package lifecycle sc
   }
 // Installs and hashes the real locked dependency tree twice. Successful local
 // runs exceed the default five seconds; keep a bounded integration allowance.
-}, 30_000);
+});

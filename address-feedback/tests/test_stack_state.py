@@ -114,7 +114,8 @@ class StackStateTest(unittest.TestCase):
             capture_output=True,
             cwd=self.directory,
             env=self.environment,
-            timeout=6,
+            # Only catches a hang: a loaded machine can take seconds to start the helper.
+            timeout=120,
         )
         self.assertTrue(result.stdout, result.stderr)
         return result, json.loads(result.stdout)

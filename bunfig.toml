@@ -1,0 +1,5 @@
+[test]
+# A test's time limit only catches a hang. Under load a test that takes under a
+# second can take several, so the limit sits far above that: two of the
+# hang guard in evals/hang-guard.ts, which a test that waits for an event uses.
+timeout = 120000
