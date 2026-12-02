@@ -263,13 +263,14 @@ A repository may declare a default-branch staleness bound in the monitoring
 policy of its repository-root `ORCHESTRATION.md`: a limit on uncovered commits
 (`git rev-list --count --first-parent DECIDING-SHA..origin/DEFAULT`), on the
 deciding commit's age, or both. Read the file at the tip of the fetched remote
-default branch, not from the checkout, which can be behind it: the `source` the
-[delivery settings](../deliver/SKILL.md#delivery-settings) report, such as a
-fork's parent, or `git show origin/DEFAULT:ORCHESTRATION.md` after a fetch. Without one there is no bound, only the
-sampler. A declared bound applies whenever the deciding run lags the tip,
-whatever the cause. A setting that is malformed or contradicts
-higher-authority instructions counts as already exceeded; report it. A
-required workflow with no counted run that succeeded or failed is past the bound.
+default branch, not from the checkout, which can be behind it: the `source`
+the [delivery settings](../deliver/SKILL.md#delivery-settings) report, such as
+a fork's parent, or `git show origin/DEFAULT:ORCHESTRATION.md` after a fetch.
+Without a declared bound there is no bound, only the sampler. A declared bound
+applies whenever the deciding run lags the tip, whatever the cause. A setting
+that is malformed or contradicts higher-authority instructions counts as
+already exceeded; report it. A required workflow with no counted run that
+succeeded or failed is past the bound.
 
 Past the bound, merging pauses until a completed run brings the gap back
 within it. Await the run that does, with `delivery-wait`'s
