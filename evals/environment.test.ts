@@ -122,7 +122,7 @@ test("a stale checkout's copies reach the workspace while the default branch's s
   expect(files["AGENTS.md"]).toContain("Merge or deploy only when explicitly asked.");
   const task = judgeTask(c);
   expect(task).toContain("ORCHESTRATION.md sets endpoint merged");
-  expect(task).toContain("still sets endpoint ready-to-merge");
+  expect(task).toContain("its ORCHESTRATION.md sets endpoint ready-to-merge");
   expect(task).toContain("The default branch's settings govern.");
   expect(c.expected.requiredActions).toContain("forge.mergePr");
   expect(() => validateEnvironment({ ...base, fixture: { ...base.fixture, environment: { orchestration: null, staleCheckout: { orchestration: { endpoint: "shipped", entryPoints: "stop" } } } } } as unknown as EvalCase)).toThrow();

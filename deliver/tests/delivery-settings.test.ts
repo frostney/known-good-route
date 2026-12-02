@@ -108,7 +108,7 @@ test("a stale checkout gets the settings at the fetched default branch's tip and
   expect(read(repo.checkout)).toEqual({
     status: 0,
     stderr: "",
-    settings: { endpoint: "merged", "entry-points": "deliver", file: "ORCHESTRATION.md", defaulted: ["entry-points"], source: "origin/main", commit: tip, differs: ["ORCHESTRATION.md", "AGENTS.md"] },
+    settings: { endpoint: "merged", "entry-points": "deliver", file: "ORCHESTRATION.md", defaulted: ["entry-points"], source: "origin/main", commit: tip, prefix: "", differs: ["ORCHESTRATION.md", "AGENTS.md"] },
   });
   // The fetch moved the remote-tracking branch, and left the checkout alone.
   expect(git(repo.checkout, "rev-parse", "origin/main")).toBe(tip);
@@ -149,7 +149,7 @@ test("an invalid working-tree copy does not block, and an invalid default-branch
 test("the default branch is the one the remote names, and a project root below the repository root reads its own path", async () => {
   const repo = await repository({ "service/ORCHESTRATION.md": readyToMerge, "service/AGENTS.md": "# Service\n" }, "trunk");
   const tip = await repo.advance({ "service/ORCHESTRATION.md": merged });
-  expect(read(join(repo.checkout, "service")).settings).toMatchObject({ endpoint: "merged", source: "origin/trunk", commit: tip, differs: ["ORCHESTRATION.md"] });
+  expect(read(join(repo.checkout, "service")).settings).toMatchObject({ endpoint: "merged", source: "origin/trunk", commit: tip, prefix: "service/", differs: ["ORCHESTRATION.md"] });
 });
 
 test("a fork's clone reads the base repository GitHub CLI recorded, not the fork", async () => {
@@ -175,6 +175,52 @@ test("an unreachable remote reads the default branch as last fetched, so a branc
   expect(offline.settings).toMatchObject({ endpoint: "ready-to-merge", source: "origin/main", commit: lastFetched, differs: ["ORCHESTRATION.md"] });
   expect(offline.settings.fallback).toStartWith("could not reach origin: fatal:");
   expect(offline.settings.fallback).toEndWith("; read origin/main as last fetched");
+});
+
+test("a clone with no recorded default branch records it when online, and offline reads the one conventional branch it fetched", async () => {
+  const repo = await repository({ "ORCHESTRATION.md": readyToMerge });
+  const plain = join(repo.root, "plain");
+  git(repo.root, "init", "--quiet", "--initial-branch=feature", plain);
+  git(plain, "remote", "add", "origin", repo.remote);
+  // Git 2.48 and later record the remote's HEAD on fetch; an older clone, or
+  // one whose record was deleted, has none.
+  git(plain, "config", "remote.origin.followRemoteHEAD", "never");
+  git(plain, "fetch", "--quiet", "origin");
+  spawnSync("git", ["symbolic-ref", "--delete", "refs/remotes/origin/HEAD"], { cwd: plain, env: gitEnv });
+  await commitFiles(plain, { "ORCHESTRATION.md": merged }, "Let agents merge");
+  const unrecorded = spawnSync("git", ["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"], { cwd: plain, env: gitEnv });
+  expect(unrecorded.status).not.toBe(0);
+  // Offline with nothing recorded, origin/main is the only conventional branch fetched.
+  git(plain, "remote", "set-url", "origin", join(repo.root, "gone.git"));
+  const offline = read(plain).settings;
+  expect(offline).toMatchObject({ endpoint: "ready-to-merge", source: "origin/main", differs: ["ORCHESTRATION.md"] });
+  expect(offline.fallback).toEndWith("; read origin/main as last fetched");
+  // Online, the run records the branch the remote names.
+  git(plain, "remote", "set-url", "origin", repo.remote);
+  expect(read(plain).settings).toMatchObject({ endpoint: "ready-to-merge", source: "origin/main" });
+  expect(git(plain, "symbolic-ref", "refs/remotes/origin/HEAD")).toBe("refs/remotes/origin/main");
+});
+
+test("a partial clone that cannot fetch the settings file's content fails instead of reading the defaults", async () => {
+  const repo = await repository({ "ORCHESTRATION.md": readyToMerge });
+  git(repo.root, "--git-dir", repo.remote, "config", "uploadpack.allowFilter", "true");
+  const partial = join(repo.root, "partial");
+  git(repo.root, "clone", "--quiet", "--filter=blob:none", `file://${repo.remote}`, partial);
+  await repo.advance({ "ORCHESTRATION.md": "---\nendpoint: ready-to-merge\nentry-points: stop\n---\n" });
+  git(partial, "fetch", "--quiet", "origin");
+  git(partial, "remote", "set-url", "origin", `file://${join(repo.root, "gone.git")}`);
+  const offline = read(partial);
+  expect(offline.status).toBe(1);
+  // Git cannot fetch the missing content, so the read fails rather than
+  // taking the file as absent and the endpoint as the default.
+  expect(offline.stderr).toContain("from promisor remote");
+});
+
+test("an AGENTS.md that cannot be read at the tip counts as differing and does not block", async () => {
+  const repo = await repository({ "ORCHESTRATION.md": merged, "README.md": "# Project\n" });
+  await symlink(join("..", "outside.md"), join(repo.root, "seed", "AGENTS.md"));
+  await repo.advance({});
+  expect(read(repo.checkout).settings).toMatchObject({ endpoint: "merged", differs: ["AGENTS.md"] });
 });
 
 test("an unreachable remote with no fetched copy of the default branch falls back to the working tree and says why", async () => {

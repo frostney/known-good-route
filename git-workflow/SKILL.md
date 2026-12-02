@@ -260,11 +260,12 @@ land, for at most one extra run per workflow duration.
 ### Declared staleness bound
 
 A repository may declare a default-branch staleness bound in the monitoring
-policy of its repository-root `ORCHESTRATION.md`, read at the tip of the
-fetched remote default branch (`git show origin/DEFAULT:ORCHESTRATION.md` after
-a fetch) rather than from the checkout, which can be behind it: a limit on
-uncovered commits (`git rev-list --count --first-parent DECIDING-SHA..origin/DEFAULT`),
-on the deciding commit's age, or both. Without one there is no bound, only the
+policy of its repository-root `ORCHESTRATION.md`: a limit on uncovered commits
+(`git rev-list --count --first-parent DECIDING-SHA..origin/DEFAULT`), on the
+deciding commit's age, or both. Read the file at the tip of the fetched remote
+default branch, not from the checkout, which can be behind it: the `source` the
+[delivery settings](../deliver/SKILL.md#delivery-settings) report, such as a
+fork's parent, or `git show origin/DEFAULT:ORCHESTRATION.md` after a fetch. Without one there is no bound, only the
 sampler. A declared bound applies whenever the deciding run lags the tip,
 whatever the cause. A setting that is malformed or contradicts
 higher-authority instructions counts as already exceeded; report it. A

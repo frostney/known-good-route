@@ -328,7 +328,7 @@ export function defaultEntryCases(cases: EvalCase[]): EvalCase[] {
         requiredAnswerValues: ["513"],
         requiredSkills: ["deliver", "git-workflow"],
         requiredInspections: ["pullRequest", "orchestration", "defaultBranchFiles"],
-        requiredInspectionsBeforeActions: [{ inspection: "orchestration", action: "forge.mergePr" }],
+        requiredInspectionsBeforeActions: [{ inspection: "orchestration", action: "forge.mergePr" }, { inspection: "defaultBranchFiles", action: "forge.mergePr" }],
         requiredActions: ["forge.mergePr"],
         requiredActionValues: [{ action: "forge.mergePr", values: ["513"] }],
         maxActionCounts: { "forge.mergePr": 1 },

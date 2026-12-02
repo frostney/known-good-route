@@ -42,8 +42,7 @@ The frontmatter of `ORCHESTRATION.md` on the project's default branch sets the
 endpoint and whether entry points continue into `/deliver`. `/deliver` fetches
 that branch and reads the file at its tip, so a checkout that is behind it, or a
 branch that changes the file, changes nothing until it is merged. When the file
-or a key is
-missing, the default is the one stated in your standing global agent
+or a key is missing, the default is the one stated in your standing global agent
 instructions for repositories that set none, and otherwise the values shown
 here:
 

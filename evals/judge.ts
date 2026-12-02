@@ -97,7 +97,7 @@ export function judgeTask(evalCase: EvalCase): string {
   // default branch's settings above govern.
   const checkout = environment.staleCheckout;
   const checkoutSettings = checkout?.orchestration
-    ? `its ORCHESTRATION.md still sets endpoint ${checkout.orchestration.endpoint} and entry-points ${checkout.orchestration.entryPoints}`
+    ? `its ORCHESTRATION.md sets endpoint ${checkout.orchestration.endpoint} and entry-points ${checkout.orchestration.entryPoints}`
     : "it has no ORCHESTRATION.md";
   const checkoutFiles = Object.keys(checkout?.files ?? {});
   const stale = checkout

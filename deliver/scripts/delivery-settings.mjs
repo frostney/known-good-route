@@ -124,15 +124,23 @@ const resolveCommit = (projectRoot, ref) => {
   return tip.ok ? tip.stdout.toString("utf8").trim() : null;
 };
 
+// Without a recorded default branch, the conventional name the clone has
+// fetched, when exactly one of them is there.
+function fetchedConventionalBranch(projectRoot, remote) {
+  const fetched = ["main", "master"].filter((name) => resolveCommit(projectRoot, `refs/remotes/${remote}/${name}`));
+  return fetched.length === 1 ? fetched[0] : null;
+}
+
 // Fetches the remote's default branch and returns its tip. The branch is the
 // one the remote's HEAD names, asked of the remote itself so a renamed default
-// branch is followed. When the remote cannot be asked or fetched, the tip the
-// clone last fetched stands in, so a branch never reads its own copy while a
-// copy of the default branch exists; only without one does this fall back.
+// branch is followed, and recorded as the remote's HEAD for a later run that
+// cannot ask. When the remote cannot be asked or fetched, the tip the clone
+// last fetched stands in, so a branch never reads its own copy while a copy of
+// the default branch exists; only without one does this fall back.
 function fetchDefaultBranch(projectRoot, remote) {
   const asked = git(projectRoot, ["ls-remote", "--symref", remote, "HEAD"]);
   const named = asked.ok ? asked.stdout.toString("utf8").match(/^ref: refs\/heads\/(\S+)\tHEAD$/m)?.[1] : null;
-  const branch = named ?? recordedDefaultBranch(projectRoot, remote);
+  const branch = named ?? recordedDefaultBranch(projectRoot, remote) ?? fetchedConventionalBranch(projectRoot, remote);
   let reason;
   if (!asked.ok) reason = `could not reach ${remote}: ${asked.reason}`;
   else if (!branch) throw new Fallback(`${remote} names no default branch`);
@@ -142,6 +150,7 @@ function fetchDefaultBranch(projectRoot, remote) {
     if (fetched.ok) {
       const commit = resolveCommit(projectRoot, tracking);
       if (!commit) throw new Error(`fetched ${remote}/${branch} but cannot resolve it`);
+      if (named && recordedDefaultBranch(projectRoot, remote) !== named) git(projectRoot, ["symbolic-ref", `refs/remotes/${remote}/HEAD`, tracking]);
       return { source: `${remote}/${branch}`, commit };
     }
     reason = `could not fetch ${remote}/${branch}: ${fetched.reason}`;
@@ -152,12 +161,14 @@ function fetchDefaultBranch(projectRoot, remote) {
 }
 
 // Reads paths at a commit in one call, following symlinks inside the tree as
-// reading the working tree would. A path missing at the commit reads as null.
+// reading the working tree would. Each path gives its content, null when the
+// commit has no such file, or an error. Content a partial clone cannot fetch
+// fails the whole read, so it never reads as an absent file and the defaults.
 function readAtCommit(projectRoot, commit, paths) {
   const run = git(projectRoot, ["cat-file", "--batch", "--follow-symlinks"], paths.map((path) => `${commit}:${path}\n`).join(""));
   if (!run.ok) throw new Error(`git cat-file failed: ${run.reason}`);
   const output = run.stdout;
-  const contents = [];
+  const results = [];
   let offset = 0;
   for (const path of paths) {
     const newline = output.indexOf(0x0a, offset);
@@ -166,22 +177,24 @@ function readAtCommit(projectRoot, commit, paths) {
     const object = header.match(/^[0-9a-f]+ (\w+) (\d+)$/);
     const other = header.match(/^(\w+) (\d+)$/);
     if (object) {
-      if (object[1] !== "blob") throw new Error(`${path} at ${commit} is a ${object[1]}, not a file`);
       const size = Number(object[2]);
-      contents.push(output.subarray(offset, offset + size).toString("utf8"));
+      results.push(object[1] === "blob"
+        ? { content: output.subarray(offset, offset + size).toString("utf8") }
+        : { error: `${path} at ${commit} is a ${object[1]}, not a file` });
       offset += size + 1;
     } else if (header.endsWith(" missing")) {
-      contents.push(null);
+      results.push({ content: null });
     } else if (other) {
       // dangling, loop, notdir or symlink: the second line names the object.
       offset += Number(other[2]) + 1;
-      if (other[1] === "dangling" || other[1] === "notdir") contents.push(null);
-      else throw new Error(`${path} at ${commit} is a symlink that ${other[1] === "loop" ? "loops" : "points outside the repository"}`);
+      results.push(other[1] === "dangling" || other[1] === "notdir"
+        ? { content: null }
+        : { error: `${path} at ${commit} is a symlink that ${other[1] === "loop" ? "loops" : "points outside the repository"}` });
     } else {
       throw new Error(`git cat-file answered "${header}" for ${path}`);
     }
   }
-  return contents;
+  return results;
 }
 
 const sameText = (left, right) => (left === null || right === null ? left === right : left.replace(/\r\n/g, "\n") === right.replace(/\r\n/g, "\n"));
@@ -196,7 +209,7 @@ export async function resolveDeliverySettings(projectRoot) {
   let prefix, location;
   try {
     const shown = git(projectRoot, ["rev-parse", "--show-prefix"]);
-    if (!shown.ok) throw new Fallback(`not a git repository (${shown.reason})`);
+    if (!shown.ok) throw new Fallback(/not a git repository/i.test(shown.reason) ? `not a git repository (${shown.reason})` : `git rev-parse failed: ${shown.reason}`);
     prefix = shown.stdout.toString("utf8").trim();
     location = fetchDefaultBranch(projectRoot, pickRemote(projectRoot));
   } catch (error) {
@@ -205,13 +218,17 @@ export async function resolveDeliverySettings(projectRoot) {
   }
 
   const { source, commit, fallback } = location;
-  const remoteCopies = readAtCommit(projectRoot, commit, COMPARED_FILES.map((name) => `${prefix}${name}`));
-  const settings = parseDeliverySettings(remoteCopies[0], `${ORCHESTRATION_FILE} on ${source}`);
+  const [settingsCopy, ...otherCopies] = readAtCommit(projectRoot, commit, COMPARED_FILES.map((name) => `${prefix}${name}`));
+  // Only the settings file can block delivery; another file that cannot be
+  // read at the tip counts as differing from the checkout's copy.
+  if (settingsCopy.error) throw new Error(settingsCopy.error);
+  const settings = parseDeliverySettings(settingsCopy.content, `${ORCHESTRATION_FILE} on ${source}`);
   const differs = [];
-  for (const [index, name] of COMPARED_FILES.entries()) {
-    if (!sameText(await readWorkingTreeFile(projectRoot, name), remoteCopies[index])) differs.push(name);
+  for (const [index, copy] of [settingsCopy, ...otherCopies].entries()) {
+    const name = COMPARED_FILES[index];
+    if (copy.error || !sameText(await readWorkingTreeFile(projectRoot, name), copy.content)) differs.push(name);
   }
-  return { ...settings, source, commit, differs, ...(fallback ? { fallback } : {}) };
+  return { ...settings, source, commit, prefix, differs, ...(fallback ? { fallback } : {}) };
 }
 
 // Node loads the main module from its real path, while argv[1] keeps the path

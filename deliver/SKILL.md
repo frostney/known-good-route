@@ -70,23 +70,23 @@ remote default branch, reads the frontmatter of `ORCHESTRATION.md` beside
 - `entry-points`: `deliver` or `stop`, built-in default `deliver`;
 - `defaulted`: the keys the project did not set;
 - `source` and `commit`: the remote default branch and the tip it read;
+- `prefix`: the project root's path inside the repository, empty at its root;
 - `differs`: which of `ORCHESTRATION.md` and `AGENTS.md`, the files a harness
   loads, the checkout has in another form than that tip;
 - `fallback`: why the tip could not be fetched, when it could not.
 
-Read every other repository rule delivery applies from that commit too, with
-`git show <commit>:<path>` and the path from the repository root: the rest of
-`ORCHESTRATION.md`, such as a staleness bound, and what `AGENTS.md`, delivery
-documentation and workflows say about merging, deploying or delivery. Set aside
-the checkout's copies; `differs` only says which of the two loaded files were
-already out of date. A branch that changes these files, the work item's own
-included, governs nothing until it is merged: a change does not set the terms of
-its own delivery. When the remote cannot be reached or fetched, the script reads
-the tip the clone last fetched and says so in `fallback`. With no git
+Read every other repository rule delivery applies at that commit too, with
+`git show <commit>:<prefix><file>`: the rest of `ORCHESTRATION.md` and what
+`AGENTS.md`, delivery documentation and workflows say about merging, deploying
+or delivery. Set aside the checkout's copies; `differs` only says which of the
+two loaded files were already out of date. A branch that changes these files,
+the work item's own included, governs nothing until it is merged: a change does
+not set the terms of its own delivery. When the remote cannot be reached or
+fetched, the script reads the tip the clone last fetched. With no git
 repository, no remote it can choose or no fetched copy of the default branch, it
-reads the working tree: `source` is `working tree`, `fallback` gives the reason,
-and there is no `commit` or `differs`. Either way, say in the report where the
-settings came from and why.
+reads the working tree: `source` is `working tree` and there is no `commit`, so
+read the other rules from the checkout too. In both cases `fallback` gives the
+reason: say in the report where the settings came from and why.
 
 Settings apply in this order, highest first:
 
@@ -104,7 +104,9 @@ Settings apply in this order, highest first:
 
 So a missing file or key takes the person's standing default when they state
 one, and the built-in default otherwise. A project that wants a person to
-merge sets `ready-to-merge`. A failed read is a blocker: report its error.
+merge sets `ready-to-merge`. A failed read is a blocker: report its error. When
+the default branch's own `ORCHESTRATION.md` is invalid, no setting governs its
+repair, so that repair is a separate work item whose endpoint the person names.
 
 With `entry-points: deliver`, a skill started directly that develops, reviews,
 tests or publishes a change continues through `/deliver` from its own stage to
