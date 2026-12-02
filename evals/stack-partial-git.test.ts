@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { command } from "./github-live.ts";
 import { ownedProcessGroup, requireGroupStopped } from "./process-group.ts";
-import { hangGuardMs } from "./hang-guard.ts";
+import { untilOrHang } from "./hang-guard.ts";
 
 test("inherited Git interception pauses a real push after acceptance and before its caller returns", async () => {
   const root = await mkdtemp(join(tmpdir(), "kgr-partial-git-")), repo = join(root, "repository"), remote = join(root, "remote.git");
@@ -36,8 +36,8 @@ test("inherited Git interception pauses a real push after acceptance and before 
     child = Bun.spawn([process.execPath, "-e", script], { detached: true,
       env: { ...process.env, PATH: `${bin}:${process.env.PATH}` }, stdout: "ignore", stderr: "ignore" });
     owner = await ownedProcessGroup(child.pid);
-    const deadline = Date.now() + hangGuardMs;
-    while (!await Bun.file(boundaryPath).exists() && child.exitCode === null && Date.now() < deadline) await Bun.sleep(25);
+    const pusher = child;
+    await untilOrHang(async () => (await Bun.file(boundaryPath).exists()) || pusher.exitCode !== null, "the push reaching its boundary", 25);
     expect(await Bun.file(join(root, "interception-probe.json")).exists()).toBe(true);
     expect(await Bun.file(boundaryPath).exists()).toBe(true);
     expect((await Bun.file(boundaryPath).json()).head).toBe(head);
