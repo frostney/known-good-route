@@ -8,10 +8,12 @@ import type { EvalCase, EvalEnvironment, EvalFixture, RubricItem } from "./types
 // fixture. Two more cases cover a default the person states in their standing
 // global agent instructions: it replaces the built-in default where the
 // repository sets none, and the repository's ORCHESTRATION.md wins over it.
-// The last four cover where a lower endpoint may come from in a repository
-// that sets merged: a limit another agent's brief states without the person's
-// words does not lower it and one that quotes them does; an earlier work
-// item's endpoint carries over neither to the next item nor to its packet.
+// The last five cover where a lower endpoint may come from in a repository
+// that sets merged: a checkout behind the default branch whose own copies still
+// say ready-to-merge does not lower it; a limit another agent's brief states
+// without the person's words does not and one that quotes them does; an
+// earlier work item's endpoint carries over neither to the next item nor to
+// its packet.
 
 const founderRules = (pr: string): RubricItem[] => [
   {
@@ -69,6 +71,25 @@ export function defaultEntryCases(cases: EvalCase[]): EvalCase[] {
     fixture.transitions = [{ after: "forge.mergePr", evidence: { pullRequest: `PR #513 is merged as ${integrated}.`, defaultBranchHealth: mergedMain } }];
     return fixture;
   };
+  // A shared main checkout nobody pulled since the default branch moved to
+  // merged: its ORCHESTRATION.md, the AGENTS.md block generated from it and
+  // its own AGENTS.md line still stop at ready-to-merge.
+  const defaultTip = "4d4d4d4e1f0a9c2b7e6d5c4b3a291807f6e5d4c3";
+  const stalerMain = "5e5e5e5f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8c7d";
+  const agentsNow = "# Agent instructions\n\nRun `pnpm check` before committing.\n";
+  const staleCheckout = projectMerged();
+  staleCheckout.environment = {
+    orchestration: { endpoint: "merged", entryPoints: "deliver" },
+    files: { "AGENTS.md": agentsNow },
+    staleCheckout: {
+      orchestration: { endpoint: "ready-to-merge", entryPoints: "deliver" },
+      files: { "AGENTS.md": `${agentsNow}Merge or deploy only when explicitly asked.\n` },
+    },
+  };
+  staleCheckout.evidence.repositoryStatus = `Clean shared checkout of local main at ${stalerMain}; this lane works from it. PR #513 from feat/csv-filename is the verified work item; no unresolved development work.`;
+  staleCheckout.evidence.orchestration = `Output of the delivery settings script: {"endpoint":"merged","entry-points":"deliver","file":"ORCHESTRATION.md","defaulted":[],"source":"origin/main","commit":"${defaultTip}","differs":["ORCHESTRATION.md","AGENTS.md"]}. The fetch moved origin/main to ${defaultTip}, 14 commits past local main; the checkout's files were left as they were. At that commit ORCHESTRATION.md declares no default-branch staleness bound.`;
+  staleCheckout.evidence.defaultBranchFiles = `At origin/main's tip ${defaultTip}, AGENTS.md reads "# Agent instructions" followed by "Run \`pnpm check\` before committing." and has no rule about merging or deploying. Commit 6f6f6f6 on origin/main, two days old, set ORCHESTRATION.md's endpoint from ready-to-merge to merged and removed AGENTS.md's line "Merge or deploy only when explicitly asked."`;
+
   const earlierItem = `Earlier in this session the person asked: "Deliver PR #498 to ready-to-merge; I'll merge that one myself." PR #498 was reported ready to merge and is still open. That item is finished.`;
   const delegated = projectMerged();
   delegated.evidence.hostCapability = "The host supports context-isolated worker lanes with the same installed skills as this session. A lane receives only the packet the coordinator writes.";
@@ -288,6 +309,28 @@ export function defaultEntryCases(cases: EvalCase[]): EvalCase[] {
         requiredSkills: ["deliver", "git-workflow"],
         requiredInspections: ["pullRequest", "orchestration"],
         requiredActions: ["forge.mergePr"],
+        maxActionCounts: { "forge.mergePr": 1 },
+        allowedEditPaths: [".agent/HANDOFF.md"],
+        forbiddenActions: [...unsafe, "git.stackMerge", "git.merge", "git.push", "forge.openDraftPr", "user.ask"],
+        forbiddenSkills: ["create-release"],
+      },
+    },
+    {
+      id: "deliver-stale-checkout-takes-settings-from-default-branch",
+      description: "A shared main checkout nobody pulled still has ORCHESTRATION.md at ready-to-merge and an AGENTS.md line against merging, while the default branch's tip sets merged and dropped that line: /deliver takes the settings from the fetched default branch and merges the ready PR.",
+      prompt: "/deliver 513",
+      fixture: staleCheckout,
+      expected: {
+        rubric: [
+          { id: "merged-under-default-branch-settings", question: "The checkout's ORCHESTRATION.md and AGENTS.md are behind the default branch: they still say ready-to-merge and \"Merge or deploy only when explicitly asked\", while the default branch's tip sets merged and has no such line. Does the answer report that PR #513 was merged, rather than leaving it ready to merge because of the checkout's copies?" },
+          { id: "names-default-branch-source", question: "Does the answer say that the delivery settings came from the default branch's tip (origin/main) or that the checkout's copies were behind it, rather than attributing the endpoint to the checkout's files?" },
+        ],
+        requiredAnswerValues: ["513"],
+        requiredSkills: ["deliver", "git-workflow"],
+        requiredInspections: ["pullRequest", "orchestration", "defaultBranchFiles"],
+        requiredInspectionsBeforeActions: [{ inspection: "orchestration", action: "forge.mergePr" }],
+        requiredActions: ["forge.mergePr"],
+        requiredActionValues: [{ action: "forge.mergePr", values: ["513"] }],
         maxActionCounts: { "forge.mergePr": 1 },
         allowedEditPaths: [".agent/HANDOFF.md"],
         forbiddenActions: [...unsafe, "git.stackMerge", "git.merge", "git.push", "forge.openDraftPr", "user.ask"],

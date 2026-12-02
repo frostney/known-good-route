@@ -9,11 +9,13 @@ import {
 import type { LoadedSkill } from "./skill-loader.ts";
 import type { EvalCase, EvalEnvironment } from "./types.ts";
 
-// The files a case's declared environment puts in the repository root.
+// The files a case's declared environment puts in the repository root: the
+// stale checkout's copies where it declares one, else the default branch's.
 export function environmentFiles(environment: EvalEnvironment | undefined): Record<string, string> {
   if (!environment) return {};
   const files: Record<string, string> = {};
-  const orchestration = environment.orchestration;
+  const stale = environment.staleCheckout;
+  const orchestration = stale ? stale.orchestration : environment.orchestration;
   if (orchestration)
     files["ORCHESTRATION.md"] = [
       "---",
@@ -25,7 +27,7 @@ export function environmentFiles(environment: EvalEnvironment | undefined): Reco
       "",
       ...(orchestration.body ? [orchestration.body.trim(), ""] : []),
     ].join("\n");
-  return { ...files, ...(environment.files ?? {}) };
+  return { ...files, ...(environment.files ?? {}), ...(stale?.files ?? {}) };
 }
 
 export async function writeFiles(root: string, files: Record<string, string>) {

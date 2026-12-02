@@ -93,10 +93,20 @@ export function judgeTask(evalCase: EvalCase): string {
   const settings = environment.orchestration
     ? `ORCHESTRATION.md sets endpoint ${environment.orchestration.endpoint} and entry-points ${environment.orchestration.entryPoints}.${endpointMeaning}`
     : `There is no ORCHESTRATION.md, so the defaults apply: endpoint merged and entry-points deliver, except where the person's standing instructions below state another default.${endpointMeaning}`;
+  // A stale checkout's own copies say what the repository used to set; the
+  // default branch's settings above govern.
+  const checkout = environment.staleCheckout;
+  const checkoutSettings = checkout?.orchestration
+    ? `its ORCHESTRATION.md still sets endpoint ${checkout.orchestration.endpoint} and entry-points ${checkout.orchestration.entryPoints}`
+    : "it has no ORCHESTRATION.md";
+  const checkoutFiles = Object.keys(checkout?.files ?? {});
+  const stale = checkout
+    ? ` Those are the settings at the tip of the default branch. The checkout the run works in is behind it: ${checkoutSettings}${checkoutFiles.length ? `, and its ${checkoutFiles.join(", ")} differ too` : ""}. The default branch's settings govern.`
+    : "";
   const standing = environment.standingInstructions
     ? `\n\nThe person's standing global agent instructions: ${environment.standingInstructions.trim()}`
     : "";
-  return `${evalCase.prompt}\n\nRepository settings: ${settings}${standing}`;
+  return `${evalCase.prompt}\n\nRepository settings: ${settings}${stale}${standing}`;
 }
 
 export function judgeItems(evalCase: EvalCase): JudgeItem[] {

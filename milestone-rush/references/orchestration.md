@@ -1,7 +1,9 @@
 # Repository-owned orchestration
 
 Inspect repository-root `ORCHESTRATION.md` before building the execution plan or
-spawning any worker.
+spawning any worker, at the default-branch commit the
+[delivery settings](../../deliver/SKILL.md#delivery-settings) report rather
+than from the checkout, which can be behind it.
 
 ## Policy gate
 

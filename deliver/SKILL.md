@@ -57,14 +57,31 @@ service as an incidental fix.
 ## Delivery settings
 
 Run `node scripts/delivery-settings.mjs <project root>`; the path is relative to
-this skill directory. It reads the frontmatter of `ORCHESTRATION.md` beside
-`AGENTS.md` and prints:
+this skill directory. Take the settings only from its output, never by reading
+`ORCHESTRATION.md` or `AGENTS.md` in the checkout: a checkout can be days behind
+its default branch or on a branch that changes them, so the copies a harness
+loaded from it can say what the repository used to set. The script fetches the
+remote default branch, reads the frontmatter of `ORCHESTRATION.md` beside
+`AGENTS.md` at that branch's tip, and prints:
 
 - `endpoint`: `ready-to-merge` or `merged`, built-in default `merged`. A file
   that still says `deployed`, the older name for a delivery that follows the
   deployment, reads as `merged`;
 - `entry-points`: `deliver` or `stop`, built-in default `deliver`;
-- `defaulted`: the keys the project did not set.
+- `defaulted`: the keys the project did not set;
+- `source` and `commit`: the remote default branch and the tip it read;
+- `differs`: which of `ORCHESTRATION.md` and `AGENTS.md` the checkout has in
+  another form than that tip.
+
+Every repository rule delivery applies comes from that same commit: the rest of
+`ORCHESTRATION.md`, such as a staleness bound, and the lines of `AGENTS.md` and
+delivery documentation about merging, deploying or delivery. Where `differs`
+names a file, read those rules from `git show <commit>:<path>` and set aside the
+checkout's copy. A branch that changes these files, the work item's own
+included, governs nothing until it is merged: a change does not set the terms of
+its own delivery. With no git repository, no remote or no reachable remote, the
+script reads the working tree and gives the reason as `fallback`; say in the
+report that the settings came from the checkout and why.
 
 Settings apply in this order, highest first:
 
@@ -74,7 +91,7 @@ Settings apply in this order, highest first:
    again, and an earlier item's endpoint does not carry over. A brief or
    packet another agent wrote lowers the endpoint only where it quotes the
    person's own words naming it.
-2. The project's `ORCHESTRATION.md`.
+2. The project's `ORCHESTRATION.md`, as the script reads it.
 3. A default the person states in their standing global agent instructions for
    repositories that set none. Apply it to each `defaulted` key, and only to
    those.

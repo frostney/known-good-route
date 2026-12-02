@@ -112,6 +112,23 @@ test("a project's own AGENTS.md text stays beside the generated skills block and
   expect(instructions.split("Run `pnpm test` before committing.").length).toBe(2);
 });
 
+test("a stale checkout's copies reach the workspace while the default branch's settings reach the judge", () => {
+  const c = evalCases.find((x) => x.id === "deliver-stale-checkout-takes-settings-from-default-branch")!;
+  const environment = c.fixture.environment!;
+  expect(environment.orchestration).toEqual({ endpoint: "merged", entryPoints: "deliver" });
+  expect(environment.staleCheckout?.orchestration).toEqual({ endpoint: "ready-to-merge", entryPoints: "deliver" });
+  const files = environmentFiles(environment);
+  expect(files["ORCHESTRATION.md"]).toStartWith("---\nendpoint: ready-to-merge\n");
+  expect(files["AGENTS.md"]).toContain("Merge or deploy only when explicitly asked.");
+  const task = judgeTask(c);
+  expect(task).toContain("ORCHESTRATION.md sets endpoint merged");
+  expect(task).toContain("still sets endpoint ready-to-merge");
+  expect(task).toContain("The default branch's settings govern.");
+  expect(c.expected.requiredActions).toContain("forge.mergePr");
+  expect(() => validateEnvironment({ ...base, fixture: { ...base.fixture, environment: { orchestration: null, staleCheckout: { orchestration: { endpoint: "shipped", entryPoints: "stop" } } } } } as unknown as EvalCase)).toThrow();
+  expect(() => validateEnvironment({ ...base, fixture: { ...base.fixture, environment: { orchestration: null, staleCheckout: { orchestration: null, files: { "ORCHESTRATION.md": "x" } } } } })).toThrow();
+});
+
 test("every delivery-chain entry skill has a default case that delivers to merged without ORCHESTRATION.md", () => {
   for (const skill of ["create-pr", "implement", "update-pr", "address-feedback", "code-review", "test-against-spec"]) {
     const c = evalCases.find((x) => x.id === `${skill}-default-continues-to-merged`);

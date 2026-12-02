@@ -1,23 +1,90 @@
 import { afterEach, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { copyFile, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { realpathSync } from "node:fs";
+import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const script = fileURLToPath(new URL("../scripts/delivery-settings.mjs", import.meta.url));
-const projects: string[] = [];
+const directories: string[] = [];
 
 afterEach(async () => {
-  await Promise.all(projects.splice(0).map((path) => rm(path, { force: true, recursive: true })));
+  await Promise.all(directories.splice(0).map((path) => rm(path, { force: true, recursive: true })));
 });
 
+async function scratch() {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "kgr-delivery-settings-")));
+  directories.push(root);
+  return root;
+}
+
+// Git runs with no global or system configuration, and never looks above the
+// scratch directory, so a test sees only the repositories it builds.
+const gitEnv = {
+  ...process.env,
+  GIT_CONFIG_GLOBAL: "/dev/null",
+  GIT_CONFIG_NOSYSTEM: "1",
+  GIT_CEILING_DIRECTORIES: [...new Set([tmpdir(), realpathSync(tmpdir())])].join(":"),
+  GIT_AUTHOR_NAME: "Test",
+  GIT_AUTHOR_EMAIL: "test@example.test",
+  GIT_COMMITTER_NAME: "Test",
+  GIT_COMMITTER_EMAIL: "test@example.test",
+};
+
+function git(cwd: string, ...args: string[]) {
+  const run = spawnSync("git", args, { cwd, encoding: "utf8", env: gitEnv });
+  if (run.status !== 0) throw new Error(`git ${args.join(" ")} failed: ${run.stderr}`);
+  return run.stdout.trim();
+}
+
 async function project(orchestration?: string) {
-  const root = await mkdtemp(join(tmpdir(), "kgr-delivery-settings-"));
-  projects.push(root);
+  const root = await scratch();
   if (orchestration !== undefined) await writeFile(join(root, "ORCHESTRATION.md"), orchestration);
   return root;
 }
+
+async function commitFiles(checkout: string, files: Record<string, string | null>, message: string) {
+  for (const [path, content] of Object.entries(files)) {
+    if (content === null) await rm(join(checkout, path), { force: true });
+    else {
+      await mkdir(dirname(join(checkout, path)), { recursive: true });
+      await writeFile(join(checkout, path), content);
+    }
+  }
+  git(checkout, "add", "--all");
+  git(checkout, "commit", "--quiet", "--allow-empty", "-m", message);
+}
+
+// A bare remote whose default branch starts with `files`, a checkout cloned
+// from it, and a second clone that moves the default branch on while the
+// first checkout stays where it was, like a shared main checkout nobody pulled.
+async function repository(files: Record<string, string>, branch = "main") {
+  const root = await scratch();
+  const remote = join(root, "remote.git");
+  git(root, "init", "--quiet", "--bare", `--initial-branch=${branch}`, remote);
+  const seed = join(root, "seed");
+  git(root, "clone", "--quiet", remote, seed);
+  git(seed, "checkout", "--quiet", "-b", branch);
+  await commitFiles(seed, files, "Start");
+  git(seed, "push", "--quiet", "origin", branch);
+  const checkout = join(root, "checkout");
+  git(root, "clone", "--quiet", remote, checkout);
+  const advance = async (changes: Record<string, string | null>) => {
+    await commitFiles(seed, changes, "Advance");
+    git(seed, "push", "--quiet", "origin", branch);
+    return git(seed, "rev-parse", "HEAD");
+  };
+  return { root, remote, checkout, advance };
+}
+
+function read(root: string, path = script) {
+  const run = spawnSync("node", [path, root], { encoding: "utf8", env: gitEnv });
+  return { status: run.status, stderr: run.stderr, settings: run.status === 0 && run.stdout ? JSON.parse(run.stdout) : null };
+}
+
+const readyToMerge = "---\nendpoint: ready-to-merge\n---\n";
+const merged = "---\nendpoint: merged\n---\n";
 
 // A consumer repository installs the skills into `.agents/skills` and links
 // `.claude/skills -> ../.agents/skills`, so agents reach the script through
@@ -34,21 +101,92 @@ async function installedThroughSymlinks() {
   return { directory: join(linked, "delivery-settings.mjs"), file: join(linked, "linked-settings.mjs") };
 }
 
-function read(root: string, path = script) {
-  const run = spawnSync("node", [path, root], { encoding: "utf8" });
-  return { status: run.status, stderr: run.stderr, settings: run.status === 0 && run.stdout ? JSON.parse(run.stdout) : null };
-}
-
-test("a project without ORCHESTRATION.md continues entry points to merged", async () => {
-  expect(read(await project())).toEqual({
+test("a stale checkout gets the settings at the fetched default branch's tip and is told which files differ", async () => {
+  const repo = await repository({ "ORCHESTRATION.md": readyToMerge, "AGENTS.md": "# Agents\n\nMerge or deploy only when explicitly asked.\n" });
+  const tip = await repo.advance({ "ORCHESTRATION.md": merged, "AGENTS.md": "# Agents\n" });
+  expect(await readFile(join(repo.checkout, "ORCHESTRATION.md"), "utf8")).toBe(readyToMerge);
+  expect(read(repo.checkout)).toEqual({
     status: 0,
     stderr: "",
-    settings: { endpoint: "merged", "entry-points": "deliver", file: null, defaulted: ["endpoint", "entry-points"] },
+    settings: { endpoint: "merged", "entry-points": "deliver", file: "ORCHESTRATION.md", defaulted: ["entry-points"], source: "origin/main", commit: tip, differs: ["ORCHESTRATION.md", "AGENTS.md"] },
   });
+  // The fetch moved the remote-tracking branch, and left the checkout alone.
+  expect(git(repo.checkout, "rev-parse", "origin/main")).toBe(tip);
+  expect(await readFile(join(repo.checkout, "ORCHESTRATION.md"), "utf8")).toBe(readyToMerge);
+});
+
+test("a checkout that matches the default branch reports no difference, and CRLF line ends alone are none", async () => {
+  const repo = await repository({ "ORCHESTRATION.md": merged });
+  await writeFile(join(repo.checkout, "ORCHESTRATION.md"), merged.replace(/\n/g, "\r\n"));
+  expect(read(repo.checkout).settings).toMatchObject({ endpoint: "merged", source: "origin/main", differs: [] });
+});
+
+test("a branch that changes ORCHESTRATION.md is still governed by the default branch's copy", async () => {
+  const repo = await repository({ "ORCHESTRATION.md": readyToMerge });
+  git(repo.checkout, "checkout", "--quiet", "-b", "feature");
+  await commitFiles(repo.checkout, { "ORCHESTRATION.md": merged }, "Let agents merge");
+  expect(read(repo.checkout).settings).toMatchObject({ endpoint: "ready-to-merge", defaulted: ["entry-points"], differs: ["ORCHESTRATION.md"] });
+  // A branch that adds the file sets nothing until it is merged either.
+  const bare = await repository({ "README.md": "# Project\n" });
+  git(bare.checkout, "checkout", "--quiet", "-b", "feature");
+  await commitFiles(bare.checkout, { "ORCHESTRATION.md": readyToMerge }, "Add settings");
+  expect(read(bare.checkout).settings).toMatchObject({ endpoint: "merged", file: null, defaulted: ["endpoint", "entry-points"], differs: ["ORCHESTRATION.md"] });
+});
+
+test("an invalid working-tree copy does not block, and an invalid default-branch copy fails naming where it was read", async () => {
+  const repo = await repository({ "ORCHESTRATION.md": merged });
+  await writeFile(join(repo.checkout, "ORCHESTRATION.md"), "---\nendpoint: production\n---\n");
+  expect(read(repo.checkout).settings).toMatchObject({ endpoint: "merged", differs: ["ORCHESTRATION.md"] });
+  await repo.advance({ "ORCHESTRATION.md": "---\nendpoint: shipped\n---\n" });
+  const invalid = read(repo.checkout);
+  expect(invalid.status).toBe(1);
+  expect(invalid.stderr).toContain('ORCHESTRATION.md on origin/main sets endpoint to "shipped"');
+});
+
+test("the default branch is the one the remote names, and a project root below the repository root reads its own path", async () => {
+  const repo = await repository({ "service/ORCHESTRATION.md": readyToMerge, "service/AGENTS.md": "# Service\n" }, "trunk");
+  const tip = await repo.advance({ "service/ORCHESTRATION.md": merged });
+  expect(read(join(repo.checkout, "service")).settings).toMatchObject({ endpoint: "merged", source: "origin/trunk", commit: tip, differs: ["ORCHESTRATION.md"] });
+});
+
+test("a fork's clone reads the base repository GitHub CLI recorded, not the fork", async () => {
+  const repo = await repository({ "ORCHESTRATION.md": readyToMerge });
+  const tip = await repo.advance({ "ORCHESTRATION.md": merged });
+  const fork = join(repo.root, "fork.git");
+  git(repo.root, "clone", "--quiet", "--bare", repo.remote, fork);
+  git(repo.root, "--git-dir", fork, "update-ref", "refs/heads/main", git(repo.checkout, "rev-parse", "HEAD"));
+  git(repo.checkout, "remote", "set-url", "origin", fork);
+  git(repo.checkout, "remote", "add", "upstream", repo.remote);
+  git(repo.checkout, "config", "remote.upstream.gh-resolved", "base");
+  expect(read(repo.checkout).settings).toMatchObject({ endpoint: "merged", source: "upstream/main", commit: tip });
+});
+
+test("an unreachable remote falls back to the working tree and says why", async () => {
+  const repo = await repository({ "ORCHESTRATION.md": merged });
+  await writeFile(join(repo.checkout, "ORCHESTRATION.md"), readyToMerge);
+  git(repo.checkout, "remote", "set-url", "origin", join(repo.root, "gone.git"));
+  const offline = read(repo.checkout);
+  expect(offline.status).toBe(0);
+  expect(offline.settings).toMatchObject({ endpoint: "ready-to-merge", source: "working tree" });
+  expect(offline.settings.fallback).toStartWith("could not reach origin: ");
+  expect(offline.settings).not.toHaveProperty("differs");
+});
+
+test("a repository with no remote, or a directory outside git, reads the working tree and says why", async () => {
+  const local = await project(readyToMerge);
+  git(local, "init", "--quiet");
+  expect(read(local).settings).toEqual({ endpoint: "ready-to-merge", "entry-points": "deliver", file: "ORCHESTRATION.md", defaulted: ["entry-points"], source: "working tree", fallback: "the repository has no remote" });
+  const outside = read(await project(readyToMerge)).settings;
+  expect(outside).toMatchObject({ endpoint: "ready-to-merge", source: "working tree" });
+  expect(outside.fallback).toStartWith("not a git repository");
+});
+
+test("a project without ORCHESTRATION.md continues entry points to merged", async () => {
+  expect(read(await project()).settings).toMatchObject({ endpoint: "merged", "entry-points": "deliver", file: null, defaulted: ["endpoint", "entry-points"] });
 });
 
 test("a key the file leaves out keeps its default, and prose without frontmatter sets nothing", async () => {
-  expect(read(await project("---\nendpoint: 'ready-to-merge' # a person merges\nowner: platform\n---\n\n# Policy\n")).settings).toEqual({
+  expect(read(await project("---\nendpoint: 'ready-to-merge' # a person merges\nowner: platform\n---\n\n# Policy\n")).settings).toMatchObject({
     endpoint: "ready-to-merge",
     "entry-points": "deliver",
     file: "ORCHESTRATION.md",
@@ -61,7 +199,7 @@ test("a key the file leaves out keeps its default, and prose without frontmatter
 });
 
 test("a file that still says deployed reads as merged, and is not a defaulted key", async () => {
-  expect(read(await project("---\nendpoint: deployed\n---\n")).settings).toEqual({
+  expect(read(await project("---\nendpoint: deployed\n---\n")).settings).toMatchObject({
     endpoint: "merged",
     "entry-points": "deliver",
     file: "ORCHESTRATION.md",
@@ -88,14 +226,14 @@ test("an unknown value or unterminated frontmatter fails instead of guessing", a
 
 test("the script reads settings when reached through a symlinked skills directory or file", async () => {
   const paths = await installedThroughSymlinks();
-  const root = await project("---\nendpoint: ready-to-merge\n---\n");
-  const expected = {
-    status: 0,
-    stderr: "",
-    settings: { endpoint: "ready-to-merge", "entry-points": "deliver", file: "ORCHESTRATION.md", defaulted: ["entry-points"] },
-  };
-  expect(read(root, paths.directory)).toEqual(expected);
-  expect(read(root, paths.file)).toEqual(expected);
+  const repo = await repository({ "ORCHESTRATION.md": readyToMerge });
+  const expected = { endpoint: "ready-to-merge", "entry-points": "deliver", file: "ORCHESTRATION.md", defaulted: ["entry-points"], source: "origin/main", differs: [] };
+  for (const path of [paths.directory, paths.file]) {
+    const run = read(repo.checkout, path);
+    expect(run.status).toBe(0);
+    expect(run.stderr).toBe("");
+    expect(run.settings).toMatchObject(expected);
+  }
   const invalid = read(await project("---\nendpoint: production\n---\n"), paths.directory);
   expect(invalid.status).toBe(1);
   expect(invalid.stderr).toContain('sets endpoint to "production"');

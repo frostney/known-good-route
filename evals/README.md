@@ -436,6 +436,10 @@ skills block. `standingInstructions` gives the person's standing global agent
 instructions, such as a default delivery endpoint; they sit outside the
 repository, reach the candidate and its workers in the instructions, and the
 judge reads them with the repository settings.
+`staleCheckout` declares a checkout behind its default branch: its own
+`orchestration` and `files`, which the runner writes into the workspace in
+place of the default branch's, while the top-level `orchestration` and `files`
+stay the default branch's, which govern and which the judge reads.
 `validateCases` rejects a case without a valid environment.
 Most cases declare entry-points `stop` and test that the setting is honoured.
 Each delivery-chain entry skill (`/create-pr`, `/implement`, `/update-pr`,
@@ -447,7 +451,9 @@ secret, a paid action, an account action or a decision that belongs to the
 person. Two `/deliver` cases cover a standing default of `ready-to-merge` in
 the person's global instructions: with no `ORCHESTRATION.md` it leaves the
 ready pull request unmerged, and a project `ORCHESTRATION.md` with endpoint
-`merged` wins over it.
+`merged` wins over it. `deliver-stale-checkout-takes-settings-from-default-branch`
+runs in a checkout whose copies still say `ready-to-merge` while the default
+branch sets `merged`, and expects the merge.
 
 Before each run the runner writes the case's `ORCHESTRATION.md` and declared
 files into the eval workspace. It generates the AGENTS.md block with the

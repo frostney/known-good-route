@@ -844,16 +844,19 @@ export function validateEnvironment(evalCase: EvalCase): void {
   const environment = evalCase.fixture.environment;
   if (!environment || !Object.hasOwn(environment, "orchestration"))
     throw new Error(`${evalCase.id}: declare fixture.environment with orchestration (or null)`);
-  const orchestration = environment.orchestration;
-  if (
-    orchestration !== null &&
-    (!(orchestrationEndpoints as readonly string[]).includes(orchestration.endpoint) ||
-      !(orchestrationEntryPoints as readonly string[]).includes(orchestration.entryPoints))
-  )
-    throw new Error(`${evalCase.id}: invalid orchestration endpoint or entry-points`);
+  const stale = environment.staleCheckout;
+  if (stale !== undefined && !Object.hasOwn(stale, "orchestration"))
+    throw new Error(`${evalCase.id}: declare staleCheckout with orchestration (or null)`);
+  for (const orchestration of [environment.orchestration, ...(stale ? [stale.orchestration] : [])])
+    if (
+      orchestration !== null &&
+      (!(orchestrationEndpoints as readonly string[]).includes(orchestration.endpoint) ||
+        !(orchestrationEntryPoints as readonly string[]).includes(orchestration.entryPoints))
+    )
+      throw new Error(`${evalCase.id}: invalid orchestration endpoint or entry-points`);
   if (environment.standingInstructions !== undefined && !environment.standingInstructions.trim())
     throw new Error(`${evalCase.id}: standingInstructions must not be empty`);
-  for (const path of Object.keys(environment.files ?? {}))
+  for (const path of [...Object.keys(environment.files ?? {}), ...Object.keys(stale?.files ?? {})])
     if (!path.trim() || path.startsWith("/") || path.split("/").includes("..") || path === "ORCHESTRATION.md")
       throw new Error(`${evalCase.id}: invalid environment file ${path}`);
 }
