@@ -13,6 +13,7 @@ import {
   runLocal,
 } from "./local-runtime.ts";
 import { parseCli } from "./run.ts";
+import { untilOrHang } from "./hang-guard.ts";
 
 describe("local authenticated evaluations", () => {
   test("tool-free reviews expose no MCP servers or built-in tools on either native CLI", async () => {
@@ -328,8 +329,7 @@ describe("local authenticated evaluations", () => {
         instructions: "fixture",
         transcript: join(work, "trace.jsonl"),
       });
-      for (let i = 0; i < 400 && !(await Bun.file(marker).exists()); i++)
-        await Bun.sleep(10);
+      await untilOrHang(() => Bun.file(marker).exists(), "the CLI's ready marker");
       expect(await Bun.file(marker).exists()).toBe(true);
       cancelLocalRuns();
       expect((await result).error).toContain("incomplete");
@@ -627,27 +627,18 @@ test("per-run interruption preserves its transcript without cancelling an unrela
       });
     const a = start("gpt-6-astra", first.signal),
       b = start("gpt-control", control.signal);
-    for (
-      let i = 0;
-      i < 400 &&
-      !(
+    await untilOrHang(
+      async () =>
         (await Bun.file(join(work, "gpt-control.pid")).exists()) &&
-        (await Bun.file(join(work, "gpt-6-astra.pid")).exists())
-      );
-      i++
-    )
-      await Bun.sleep(10);
+        (await Bun.file(join(work, "gpt-6-astra.pid")).exists()),
+      "both CLIs writing their process IDs",
+    );
     // Both CLIs are still running: output must already be on disk before
     // cancellation or a parent crash can prevent the terminal result save.
-    for (
-      let i = 0;
-      i < 100 &&
-      !(await Bun.file(join(work, "gpt-6-astra.jsonl")).text()).includes(
-        "started",
-      );
-      i++
-    )
-      await Bun.sleep(10);
+    await untilOrHang(
+      async () => (await Bun.file(join(work, "gpt-6-astra.jsonl")).text()).includes("started"),
+      "the CLI's first output on disk",
+    );
     expect(await Bun.file(join(work, "gpt-6-astra.jsonl")).text()).toContain(
       "started",
     );
@@ -726,14 +717,10 @@ test("abrupt interruption stops a CLI that ignores SIGTERM and retains pre-crash
       signal: controller.signal,
       interruptSignal: "SIGKILL",
     });
-    for (let i = 0; i < 400; i++) {
-      if (
-        (await Bun.file(transcript).exists()) &&
-        (await Bun.file(transcript).text()).includes("before-crash")
-      )
-        break;
-      await Bun.sleep(10);
-    }
+    await untilOrHang(
+      async () => (await Bun.file(transcript).exists()) && (await Bun.file(transcript).text()).includes("before-crash"),
+      "the crashing CLI's output in its transcript",
+    );
     expect(await Bun.file(transcript).text()).toContain("before-crash");
     controller.abort();
     const result = await pending;

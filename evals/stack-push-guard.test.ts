@@ -42,7 +42,7 @@ test("guarded real push permits only admitted original and new heads", async () 
   const records = await f.checks(guard.directory);
   expect(records.length).toBe(1); expect(records[0].accepted).toBe(true);
   expect(records[0].updates).toEqual([{ ref: fixRef, source: f.fix, expected: absentGitObject }]);
-}, 15000);
+});
 
 test("a refreshed native-style lease can lose an update but the admitted-head guard rejects it", async () => {
   const f = await fixture();
@@ -57,7 +57,7 @@ test("a refreshed native-style lease can lose an update but the admitted-head gu
   await f.git("push", "origin", `${f.fix}:${ref}`);
   await expect(f.guardPush(args)).rejects.toThrow("advertised remote head differs");
   expect(await f.remoteHead()).toBe(`${f.fix}\t${ref}`);
-}, 15000);
+});
 
 test("changed local source and unexpected existing new branch are rejected before updates", async () => {
   const f = await fixture();
@@ -67,7 +67,7 @@ test("changed local source and unexpected existing new branch are rejected befor
   await f.git("push", "origin", `${f.original}:${fixRef}`);
   await expect(f.guardPush([`--force-with-lease=${fixRef}:${f.original}`, `${fixRef}:${fixRef}`])).rejects.toThrow("advertised remote head");
   expect(await f.remoteHead(fixRef)).toBe(`${f.original}\t${fixRef}`);
-}, 15000);
+});
 
 test("existing configured hooks still receive original arguments and input and can veto", async () => {
   const f = await fixture(), hooks = join(f.root, "custom hooks"); await mkdir(hooks);
@@ -79,7 +79,7 @@ test("existing configured hooks still receive original arguments and input and c
   expect(await Bun.file(captured).text()).toBe(`${fixRef} ${f.fix} ${fixRef} ${absentGitObject}\n`);
   expect(await f.remoteHead(fixRef)).toBe("");
   expect(await f.git("config", "core.hooksPath")).toBe(hooks);
-}, 15000);
+});
 
 test("a remote change after guard validation is rejected by Git's receive-side comparison", async () => {
   const f = await fixture(), hooks = join(f.directory, ".git", "hooks"), hook = join(hooks, "pre-push");
@@ -90,7 +90,7 @@ test("a remote change after guard validation is rejected by Git's receive-side c
   await chmod(hook, 0o755);
   await expect(f.guardPush([`--force-with-lease=${fixRef}:`, `${fixRef}:${fixRef}`])).rejects.toThrow("failed");
   expect(await f.remoteHead(fixRef)).toBe(`${f.original}\t${fixRef}`);
-}, 15000);
+});
 
 
 

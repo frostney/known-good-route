@@ -73,6 +73,6 @@ test("dependency installation uses the lock without running package lifecycle sc
   } finally {
     await rm(root, { recursive: true, force: true });
   }
-// Installs and hashes the real locked dependency tree twice. Successful local
-// runs exceed the default five seconds; keep a bounded integration allowance.
-}, 30_000);
+  // Installs and hashes the real locked dependency tree twice, within the
+  // gate's per-test limit (`--timeout` in package.json).
+});

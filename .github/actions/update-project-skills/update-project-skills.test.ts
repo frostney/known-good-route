@@ -25,10 +25,6 @@ import {
 
 const temporaryDirectories: string[] = [];
 const repositoryRoot = sourceCheckoutRoot(import.meta.url);
-// Publication cases use real local clones, fetches and pushes (over 100 Git
-// processes for an update). Their successful runtime approaches Bun's default
-// five-second limit; keep a bounded allowance for process and filesystem load.
-const publicationTimeout = 30_000;
 
 function runGit(root: string, args: string[]) {
   const result = spawnSync("git", args, { cwd: root, encoding: "utf8" });
@@ -634,7 +630,7 @@ describe("project refresh", () => {
         expect(runGit(tampered.bareRemote, ["branch", "--list", tampered.options.branch])).toBe("");
       });
     }
-  }, publicationTimeout);
+  });
 
   test("keeps main's project-authored edits off an existing branch and rejects the branch editing them", async () => {
     const publication = await makePublication(".", { projectAuthored: true });
@@ -675,7 +671,7 @@ describe("project refresh", () => {
       await expect(cycle("fourth\n")).rejects.toThrow("Existing PR branch contains files outside");
       expect(runGit(bareRemote, ["rev-parse", options.branch])).toBe(original);
     });
-  }, publicationTimeout);
+  });
 
   test("publishes a new draft branch and reuses an unchanged existing branch", async () => {
     const publication = await makePublication();
@@ -691,7 +687,7 @@ describe("project refresh", () => {
       const second = await publishProjectSkills(options);
       expect(second.headSha).toBe(first.headSha);
     });
-  }, publicationTimeout);
+  });
 
   test("publishes nested inventories and rejects a different configured root", async () => {
     const publication = await makePublication("paddy");
@@ -701,7 +697,7 @@ describe("project refresh", () => {
       expect(result.pullRequestUrl).toBe("https://example.test/pull/1");
       expect(await readFile(join(publication.options.repositoryRoot, "paddy/.agents/skills/example-skill/reference.md"), "utf8")).toBe("published\n");
     });
-  }, publicationTimeout);
+  });
 
   test("updates an existing branch by a descendant commit and removes stale generated files", async () => {
     const publication = await makePublication();
@@ -724,7 +720,7 @@ describe("project refresh", () => {
       expect(runGit(bareRemote, ["ls-tree", "-r", "--name-only", second.headSha])).not.toContain("reference.md");
       expect(await readFile(join(options.repositoryRoot, ".agents/skills/example-skill/replacement.md"), "utf8")).toBe("second update\n");
     });
-  }, publicationTimeout);
+  });
 
   test("preserves an existing branch containing foreign changes", async () => {
     const publication = await makePublication();
@@ -741,7 +737,7 @@ describe("project refresh", () => {
       await expect(publishProjectSkills(options)).rejects.toThrow("Existing PR branch contains files outside");
       expect(runGit(bareRemote, ["rev-parse", options.branch])).toBe(original);
     });
-  }, publicationTimeout);
+  });
 
   test("regenerates the AGENTS.md skills block in the refresh and publishes it", async () => {
     const publication = await makePublication("paddy", { declareRole: true, agents: "# House rules\n" });
@@ -754,7 +750,7 @@ describe("project refresh", () => {
       expect(published.startsWith("# House rules\n\n<!-- known-good-route:agents:begin -->")).toBe(true);
       expect(published).toContain("- Start with `/example-skill`: Run the invented example.");
     });
-  }, publicationTimeout);
+  });
 
   test("rejects an artifact that edits AGENTS.md outside the generated block", async () => {
     const publication = await makePublication(".", { declareRole: true, agents: "# House rules\n" });
@@ -766,7 +762,7 @@ describe("project refresh", () => {
       await expect(publishProjectSkills(options)).rejects.toThrow("changed AGENTS.md beyond the generated skills block");
       expect(runGit(bareRemote, ["branch", "--list", options.branch])).toBe("");
     });
-  }, publicationTimeout);
+  });
 
   test("keeps main's hand-written AGENTS.md edits off an existing branch", async () => {
     const publication = await makePublication(".", { declareRole: true, agents: "# House rules\n" });
@@ -799,7 +795,7 @@ describe("project refresh", () => {
       expect(branchAgents).toContain("- Start with `/example-skill`: Run the invented example.");
       expect(runGit(bareRemote, ["show", `${options.branch}:.agents/skills/example-skill/reference.md`])).toBe("second");
     });
-  }, publicationTimeout);
+  });
 
   test("rejects a patch with unrelated files before publishing", async () => {
     const publication = await makePublication();
