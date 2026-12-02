@@ -199,10 +199,15 @@ requires its own identity flags, which `--help` also lists:
     only once a census holds a cancelled run, and a file it cannot read
     declares nothing. A cancelled run of a declared workflow with no job that
     failed another way is decided by its restart: a newer run of the same
-    workflow on the head, of any event (`restartedAs`), including one GitHub
-    records on the default branch's tip, which then decides by its own
-    result; or, with none yet, by its next attempt, while it is marked
-    `restartsAfterCancel` and keeps the wait waiting. Its cancelled named
+    workflow on the head, of any event, that started after the cancel
+    (`restartedAs`); on the default branch's tip, where GitHub records them,
+    a newer `workflow_run` or `repository_dispatch` run of that workflow
+    that started after the cancel, by its own result; or, with neither yet,
+    its next attempt, while it is marked `restartsAfterCancel` and keeps the
+    wait waiting. A run that started with the cancelled one, such as its
+    push run, or a scheduled run is no restart, and a restart that cancels
+    again keeps the wait waiting. A declared run whose jobs show `cancelled`
+    before the run completes waits for its conclusion. Its cancelled named
     checks wait with it. If no restart comes, the wait runs to its deadline;
     the observation's runs mark the one it waited for, and `inspect` names it.
   - GitHub sends a pull request's `pull_request` event, which its workflows

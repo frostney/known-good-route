@@ -2637,11 +2637,11 @@ class WaitCommandsTest(unittest.TestCase):
 
     def test_a_declared_cancel_restarted_as_a_new_run_is_decided_by_that_run(self) -> None:
         ci = workflow_run(101, matrix_jobs(2))
-        cancelled = self.shadow_build(1, "completed", "cancelled")
+        cancelled = self.shadow_build(1, "completed", "cancelled")  # cancelled at 08:05
         declared = {"ORCHESTRATION.md": '---\nrestarted-after-cancel: ["Data Plane Shadow Build"]\n---\n'}
-        restart = lambda status, conclusion, event: workflow_run(
+        restart = lambda status, conclusion, event, started="2026-08-12T08:10:00Z": workflow_run(
             303, [workflow_job(3001, "shadow build", status, conclusion, 303)], status=status, conclusion=conclusion,
-            name="Data Plane Shadow Build", workflow_id=7, check_suite_id=703, event=event,
+            name="Data Plane Shadow Build", workflow_id=7, check_suite_id=703, event=event, created_at=started,
         )
         for event in ("workflow_dispatch", "push"):
             with self.subTest(event=event):
@@ -2657,19 +2657,86 @@ class WaitCommandsTest(unittest.TestCase):
                 self.write_scenario(workflowFiles=declared, census=[census(ci, cancelled, restart("completed", "failure", event))])
                 _, output = self.census_wait()
                 self.assertEqual(output["state"], "changed", output["reason"])
-        # A restart GitHub records on the default branch's tip (an unbound run) decides by its own result.
+        # A run of the same workflow that started with the cancelled one, such as
+        # its push run, is no restart: the cancelled run still waits for one.
+        with self.subTest(race=True):
+            self.reset_census()
+            self.write_scenario(workflowFiles=declared, census=[census(ci, cancelled, restart("completed", "success", "push", "2026-08-12T08:00:00Z"))])
+            _, output = self.census_wait(deadline=self.short_deadline())
+            self.assertEqual(output["state"], "timed-out", output["reason"])
+            self.assertTrue(output["observation"]["runs"][1]["restartsAfterCancel"])
+
+    def test_a_declared_cancel_on_the_default_branch_tip_is_decided_by_an_unbound_restart(self) -> None:
+        # GitHub records a workflow_run or repository_dispatch restart on the tip,
+        # so a commit's census sees it; it decides by its own result.
+        cancelled = self.merge_run(202, "push", "cancelled", "Data Plane Shadow Build", updated_at="2026-08-12T08:05:00Z")
+        restart = lambda event, status, conclusion, started="2026-08-12T08:10:00Z": self.merge_run(
+            303, event, conclusion, "Data Plane Shadow Build", status=status, created_at=started)
+        declared = {"ORCHESTRATION.md": '---\nrestarted-after-cancel: ["Data Plane Shadow Build"]\n---\n'}
         for conclusion, state in (("success", "satisfied"), ("failure", "changed")):
-            with self.subTest(unbound=conclusion):
+            with self.subTest(conclusion=conclusion):
                 self.reset_census()
-                self.write_scenario(workflowFiles=declared, census=[
-                    census(ci, cancelled, restart("in_progress", None, "workflow_run")),
-                    census(ci, cancelled, restart("completed", conclusion, "workflow_run")),
-                    census(ci, cancelled, restart("completed", conclusion, "workflow_run")),
+                self.write_scenario(commit=self.merge_commit(), workflowFiles=declared, census=[
+                    census(self.merge_run(101, "push"), cancelled, restart("workflow_run", "in_progress", None)),
+                    census(self.merge_run(101, "push"), cancelled, restart("workflow_run", "completed", conclusion)),
+                    census(self.merge_run(101, "push"), cancelled, restart("workflow_run", "completed", conclusion)),
                 ])
-                _, output = self.census_wait()
+                _, output = self.commit_wait("--all-workflows")
                 self.assertEqual(output["state"], state, output["reason"])
                 if state == "changed":
                     self.assertIn("Data Plane Shadow Build restart (303): failure", output["reason"])
+        # A scheduled run of that workflow is no restart.
+        self.reset_census()
+        self.write_scenario(commit=self.merge_commit(), workflowFiles=declared,
+                            census=[census(self.merge_run(101, "push"), cancelled, restart("schedule", "completed", "success"))])
+        result, output = self.run_json(
+            DELIVERY, "wait", "checks-terminal", "--repo", "owner/repo", "--head", self.MERGE, "--all-workflows",
+            "--deadline", self.short_deadline(), "--interval", "0.01",
+        )
+        self.assertEqual(output["state"], "timed-out", output["reason"])
+
+    def test_a_declared_restart_with_a_named_check_reaches_satisfied(self) -> None:
+        declared = {"ORCHESTRATION.md": '---\nrestarted-after-cancel: ["Data Plane Shadow Build"]\n---\n'}
+        cancelled_check = check("shadow build", "COMPLETED", "CANCELLED", event="pull_request", suite_id=702, workflow=7)
+        passed_check = check("shadow build", "COMPLETED", "SUCCESS", started_at="2026-08-12T08:10:00Z",
+                             event="workflow_dispatch", suite_id=703, workflow=7)
+        restarted = workflow_run(303, [workflow_job(3001, "shadow build", "completed", "success", 303)],
+                                 name="Data Plane Shadow Build", workflow_id=7, check_suite_id=703,
+                                 event="workflow_dispatch", created_at="2026-08-12T08:10:00Z")
+        self.write_scenario(
+            workflowFiles=declared,
+            pull=pull("b111111111111111111111111111111111111111", [cancelled_check, passed_check]),
+            census=[census(workflow_run(101, matrix_jobs(1)), self.shadow_build(1, "completed", "cancelled"), restarted)],
+        )
+        _, output = self.census_wait("--check", "shadow build")
+        self.assertEqual(output["state"], "satisfied", output["reason"])
+
+    def test_a_declared_run_still_finishing_its_cancel_does_not_end_the_wait(self) -> None:
+        # GitHub shows a run's jobs as cancelled seconds before the run completes.
+        declared = {"ORCHESTRATION.md": '---\nrestarted-after-cancel: ["Data Plane Shadow Build"]\n---\n'}
+        self.write_scenario(workflowFiles=declared, census=[census(
+            workflow_run(101, matrix_jobs(1)), self.shadow_build(1, "in_progress", None, job="cancelled"))])
+        _, output = self.census_wait(deadline=self.short_deadline())
+        self.assertEqual(output["state"], "timed-out", output["reason"])
+        self.assertTrue(output["observation"]["runs"][1]["finishingCancel"])
+
+    def test_the_settings_file_is_read_once_and_not_for_a_superseded_cancel(self) -> None:
+        declared = {"ORCHESTRATION.md": '---\nrestarted-after-cancel: ["Data Plane Shadow Build"]\n---\n'}
+        self.write_scenario(workflowFiles=declared, census=[census(workflow_run(101, matrix_jobs(1)), self.shadow_build(1, "completed", "cancelled"))])
+        self.census_wait(deadline=self.short_deadline())
+        reads = [line for line in self.counter.with_name("counter.log").read_text().splitlines() if "/contents/" in line]
+        self.assertEqual(len(reads), 1)
+        # A run a newer one of its workflow and event replaced is no cancel to look up.
+        self.reset_census()
+        self.counter.with_name("counter.log").unlink()
+        older = workflow_run(201, [workflow_job(2001, "shadow build", "completed", "cancelled", 201)], conclusion="cancelled",
+                             name="Data Plane Shadow Build", workflow_id=7)
+        newer = workflow_run(202, [workflow_job(2002, "shadow build", "completed", "success", 202)],
+                             name="Data Plane Shadow Build", workflow_id=7)
+        self.write_scenario(workflowFiles=declared, census=[census(workflow_run(101, matrix_jobs(1)), older, newer)])
+        _, output = self.census_wait()
+        self.assertEqual(output["state"], "satisfied", output["reason"])
+        self.assertNotIn("/contents/", self.counter.with_name("counter.log").read_text())
 
     def test_a_settings_file_that_cannot_be_read_declares_nothing(self) -> None:
         self.write_scenario(
@@ -2722,6 +2789,7 @@ class WaitCommandsTest(unittest.TestCase):
             ('---\nrestarted-after-cancel: "Build #2"  # why\n---\n', {"Build #2"}),  # a quoted value keeps its hash
             ("---\nrestarted-after-cancel: ['A, B', \"C\"]\n---\n", {"A, B", "C"}),  # commas inside quotes
             ("---\nrestarted-after-cancel:\n  - 'Build #3'  # why\n---\n", {"Build #3"}),
+            ("---\nrestarted-after-cancel:  # declared below\n  # a comment\n  - A\n\n  - B\n---\n", {"A", "B"}),
         ]:
             with self.subTest(text=text):
                 self.assertEqual(parse_restarted(text), names)

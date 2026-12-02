@@ -666,6 +666,8 @@ def yaml_scalar(raw: str) -> str:
     quoted = re.match(r"""^(["'])(.*?)\1(\s+#.*)?$""", value)
     if quoted:
         return quoted.group(2)
+    if value.startswith("#"):
+        return ""
     return re.sub(r"\s#.*$", "", value).strip()
 
 
@@ -710,6 +712,8 @@ def parse_restarted(text: str) -> set[str]:
             names.add(yaml_scalar(raw))
         else:
             for line in lines[index + 1:end]:
+                if not line.strip() or line.lstrip().startswith("#"):
+                    continue
                 item = re.match(r"^\s*-\s+(.*)$", line)
                 if not item:
                     break
@@ -743,36 +747,68 @@ class RestartedWorkflows:
         return self.names
 
 
-def mark_restarting_runs(observation: dict[str, Any], names: Callable[[], set[str]]) -> None:
-    """Mark each cancelled run of a workflow the repository declares is started again after it cancels.
+# Events whose runs GitHub records on the default branch's tip that a chain
+# can use to start a workflow again, such as a build rerun once an image is
+# pushed. A schedule or an issue comment is no restart.
+RESTART_EVENTS = {"workflow_run", "repository_dispatch"}
 
-    One with a job that failed another way still fails. Otherwise:
-    - a newer run of the same workflow on the head, of any event, is its
-      restart and decides instead (`restartedAs`); one whose event GitHub
-      records on the default branch's tip (an unbound run) decides here too,
-      by its own status and conclusion (`restartUnbound`);
-    - with none, the run is pending until a later attempt decides
-      (`restartsAfterCancel`).
+
+def started_after(other: dict[str, Any], cancelled: dict[str, Any]) -> bool:
+    """Whether OTHER started after CANCELLED was cancelled; unknown times are not."""
+    try:
+        return parse_time(str(other.get("runStartedAt"))) >= parse_time(str(cancelled.get("updatedAt")))
+    except WaitError:
+        return False
+
+
+def mark_restarting_runs(observation: dict[str, Any], names: Callable[[], set[str]]) -> None:
+    """Mark the runs of workflows the repository declares are started again after they cancel.
+
+    A declared run that cancelled with no job that failed another way is
+    decided by its restart:
+    - a newer run of the same workflow on the head, of any event, that started
+      after the cancel (`restartedAs`);
+    - on the default branch's tip, where GitHub records them, a newer
+      `workflow_run` or `repository_dispatch` run of the same name that
+      started after the cancel, by its own status and conclusion
+      (`restartUnbound`);
+    - with neither, its next attempt, while it waits (`restartsAfterCancel`).
+    A declared run still finishing, whose jobs already show `cancelled`, is
+    marked `finishingCancel`: its run's conclusion decides.
     """
     runs = observation.get("runs", [])
     cancelled = [
         run for run in runs
         if not run.get("superseded") and run.get("status") == "completed" and run.get("conclusion") == "cancelled"
     ]
-    if not cancelled:
+    finishing = [
+        run for run in runs
+        if not run.get("superseded") and run.get("status") != "completed"
+        and any(job.get("conclusion") == "cancelled" for job in run.get("jobs", []))
+    ]
+    if not cancelled and not finishing:
         return
     declared = names()
+    for run in finishing:
+        if run.get("name") in declared:
+            run["finishingCancel"] = True
     for run in cancelled:
         if run.get("name") not in declared or any(
             job.get("conclusion") not in PASSING_WORKFLOW_CONCLUSIONS | {"cancelled", None} for job in run.get("jobs", [])
         ):
             continue
-        same = lambda other: other["id"] > run["id"] and (
-            other.get("name") == run.get("name")
-            or (other.get("workflowId") is not None and other.get("workflowId") == run.get("workflowId"))
-        )
-        newer = [other for other in runs if same(other)]
-        unbound = [other for other in observation.get("unboundRuns", []) if same(other)]
+        newer = [
+            other for other in runs
+            if other["id"] > run["id"] and started_after(other, run) and (
+                other.get("name") == run.get("name")
+                or (other.get("workflowId") is not None and other.get("workflowId") == run.get("workflowId"))
+            )
+        ]
+        unbound = [
+            other for other in observation.get("unboundRuns", [])
+            if other["id"] > run["id"] and other.get("event") in RESTART_EVENTS
+            and other.get("name") == run.get("name") and started_after(other, run)
+        ]
         if newer:
             run["restartedAs"] = max(other["id"] for other in newer)
         elif unbound:
@@ -781,6 +817,14 @@ def mark_restarting_runs(observation: dict[str, Any], names: Callable[[], set[st
             run["restartUnbound"] = {"status": restart.get("status"), "conclusion": restart.get("conclusion")}
         else:
             run["restartsAfterCancel"] = True
+
+
+def unbound_restart_pending(run: dict[str, Any]) -> bool:
+    """An unbound restart decides once it completes with a conclusion; one that cancelled again waits too."""
+    restart = run.get("restartUnbound")
+    return bool(restart) and (
+        restart.get("status") != "completed" or not restart.get("conclusion") or restart.get("conclusion") == "cancelled"
+    )
 
 
 def pr_head(gh: Gh, repo: str, number: int) -> Any:
@@ -864,6 +908,7 @@ def workflow_census(
                 "name": run.get("name"),
                 "event": run.get("event"),
                 "checkSuiteId": run.get("check_suite_id"),
+                "runStartedAt": run.get("run_started_at"),
                 "status": run.get("status"),
                 "conclusion": run.get("conclusion"),
                 "url": run.get("html_url"),
@@ -1188,7 +1233,7 @@ def workflow_failures(observation: dict[str, Any]) -> list[str]:
             # Decided by the older run of its source, or by the run that
             # restarts it; see mark_cancelled_duplicates and mark_restarting_runs.
             restart = run.get("restartUnbound") or {}
-            if restart.get("status") == "completed" and restart.get("conclusion") not in PASSING_WORKFLOW_CONCLUSIONS:
+            if restart and not unbound_restart_pending(run) and restart.get("conclusion") not in PASSING_WORKFLOW_CONCLUSIONS:
                 failures.append(f"{run.get('name')} restart ({run['restartedAs']}): {restart.get('conclusion')}")
             continue
         conclusion = run.get("conclusion")
@@ -1197,7 +1242,7 @@ def workflow_failures(observation: dict[str, Any]) -> list[str]:
         for job in run.get("jobs", []):
             conclusion = job.get("conclusion")
             terminal = job.get("status") == "completed" or job.get("completedAt") is not None
-            if run["id"] in finishing and conclusion == "cancelled":
+            if (run["id"] in finishing or run.get("finishingCancel")) and conclusion == "cancelled":
                 continue
             if terminal and conclusion and conclusion not in PASSING_WORKFLOW_CONCLUSIONS:
                 failures.append(f"{run.get('name')} / {job.get('name')}: {conclusion}")
@@ -1248,6 +1293,17 @@ class WorkflowCensusGate:
 
     def failures(self, observation: dict[str, Any]) -> list[str]:
         failures = workflow_failures(observation)
+        observed = checks_by_name(self.fresh(observation))
+        failures += [
+            f"check {name}: " + ", ".join(sorted({
+                str(check.get("conclusion")).lower() for check in observed[name] if check_failed(check)
+            }))
+            for name in failed_checks(self.checks, observed)
+        ]
+        return failures
+
+    def fresh(self, observation: dict[str, Any]) -> dict[str, Any]:
+        """OBSERVATION without the cancelled named checks that a run's own state decides."""
         # A cancelled named check from a cancelled duplicate run goes with
         # that run; any other conclusion still counts. A cancelled one from a
         # rerun that has not finished, or that passed on a
@@ -1272,7 +1328,8 @@ class WorkflowCensusGate:
         # A possible duplicate still finishing decides once its run completes.
         finishing_suites = {
             run.get("checkSuiteId") for run in deciding_runs(observation)
-            if run["id"] in possible_duplicates(observation) and run.get("checkSuiteId") is not None
+            if (run["id"] in possible_duplicates(observation) or run.get("finishingCancel"))
+            and run.get("checkSuiteId") is not None
         }
 
         def stale(name: str, check: dict[str, Any]) -> bool:
@@ -1286,17 +1343,9 @@ class WorkflowCensusGate:
                 or name in {job.get("name") for job in rerun.get("jobs", [])}
             )
 
-        observed = {
-            name: [check for check in checks if not stale(name, check)]
-            for name, checks in checks_by_name(observation).items()
-        }
-        failures += [
-            f"check {name}: " + ", ".join(sorted({
-                str(check.get("conclusion")).lower() for check in observed[name] if check_failed(check)
-            }))
-            for name in failed_checks(self.checks, observed)
-        ]
-        return failures
+        if "checks" not in observation:
+            return observation
+        return {**observation, "checks": [check for check in observation["checks"] if not stale(check.get("name"), check)]}
 
     def __call__(self, observation: dict[str, Any]) -> tuple[str, str]:
         head = classify_head(self.head, observation)
@@ -1351,8 +1400,7 @@ class WorkflowCensusGate:
         undecided = cancelled_duplicates(observation, "pending")
         restarting = [
             run for run in runs
-            if run.get("restartsAfterCancel")
-            or (run.get("restartUnbound") and run["restartUnbound"].get("status") != "completed")
+            if run.get("restartsAfterCancel") or unbound_restart_pending(run)
         ]
         reason = None
         stalled = observation.get("noRuns") or {}
@@ -1385,7 +1433,7 @@ class WorkflowCensusGate:
                 f"{len(pending_jobs)} of {len(jobs)} jobs are not terminal"
             )
         elif self.checks:
-            state, check_reason = classify_pr("checks-terminal", self.head, self.checks, observation)
+            state, check_reason = classify_pr("checks-terminal", self.head, self.checks, self.fresh(observation))
             if state != "satisfied":
                 reason = check_reason
         if reason:
