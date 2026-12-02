@@ -51,5 +51,4 @@ for (const c of executionCases)
         await fixture.cleanup();
       }
     },
-    20000,
   );

@@ -2344,8 +2344,10 @@ class WaitCommandsTest(unittest.TestCase):
     def test_a_paced_wait_stops_promptly_when_asked(self) -> None:
         reset = int(datetime.now(timezone.utc).timestamp() + 3600)
         running = {"id": 44, "head_sha": "b111111111111111111111111111111111111111", "status": "in_progress", "conclusion": None, "html_url": "https://example.invalid/run"}
-        # 1,100 left: the allowance paces the next observation minutes away, inside the deadline.
-        self.write_scenario(workflow=running, coreRemaining=1_100, coreReset=reset)
+        # 1,004 left: the allowance is under one read, so the next observation waits for
+        # the reset an hour away, inside the deadline; only a prompt stop ends the wait
+        # before the process limit.
+        self.write_scenario(workflow=running, coreRemaining=1_004, coreReset=reset)
         process = subprocess.Popen(
             [sys.executable, str(DELIVERY), "wait", "workflow-terminal", "--repo", "owner/repo", "--run-id", "44",
              "--head", "b111111111111111111111111111111111111111", "--deadline", (datetime.now(timezone.utc) + timedelta(hours=2)).isoformat(),
