@@ -3,12 +3,12 @@ import { mkdtemp, rm, symlink } from "node:fs/promises";
 import { join } from "node:path";
 import { nodeSandbox } from "./node-sandbox.ts";
 import { readProcessText } from "./process-output.ts";
+import { node24 } from "./node-runtime.ts";
 
 test.skipIf(process.platform !== "darwin")(
   "the sandboxed node starts through a symlink to it, and reads under /Users stay denied",
   async () => {
-    const node = process.env.KGR_NODE_BIN ?? Bun.which("node");
-    if (!node) throw new Error("Node is required for the sandbox check");
+    const node = await node24();
     // A checkout usually lives under /Users, where the profile denies reading the link.
     const dir = await mkdtemp(join(import.meta.dir, ".node-link-"));
     try {
