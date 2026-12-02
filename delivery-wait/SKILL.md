@@ -194,13 +194,18 @@ requires its own identity flags, which `--help` also lists:
     start from, only once it has computed the pull request's mergeability.
     For a pull request it never computes, as seen on a stack layer that
     `gh stack link` opened, no run appears at all, not even a queued one.
-    With `--pr`, while the head has no workflow run the observation's
-    `noRuns` records since when, kept in the checkpoint, and the mergeability
-    GitHub reports. After ten minutes with no run while mergeability stays
-    `UNKNOWN`, the wait reports `stalled`, with `noRuns.dispatch`: the
-    head's branch, the active workflows that run on `pull_request` and take
-    `workflow_dispatch` (`candidates`), and the `pull_request` workflows
-    that do not. Workflows that never run for pull requests are left out. A
+    With `--all-workflows --pr`, while the head has no workflow run the
+    observation's `noRuns` records the mergeability GitHub reports and, in
+    `wait`, since when, kept in the checkpoint. After ten minutes with no run
+    while mergeability stays `UNKNOWN`, the wait reports `stalled`, with
+    `noRuns.dispatch`: the head's `branch`, the active workflows that run on
+    `pull_request` and take `workflow_dispatch` (`candidates`), the
+    `pull_request` workflows that do not (`notDispatchable`), the workflow
+    files it could not read (`unread`), and `fork`, true when the head's
+    branch is in a fork, which gets no candidates. Workflows that never run
+    on `pull_request`, `pull_request_target` ones included, are left out. A
+    wait resumed after a `stalled` result reports it again only after two
+    more minutes with no run, so dispatched runs have time to appear. A
     run on the head ends the silence. Ten minutes with no run while GitHub has
     computed mergeability goes on waiting: the repository may run nothing for
     the pull request.

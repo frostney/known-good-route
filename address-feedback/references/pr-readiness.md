@@ -53,10 +53,10 @@ at a time when it names several. A `stalled` result means GitHub started no
 workflow for the head and never computed the PR's mergeability: dispatch on
 the head's branch the candidate workflows it names that give the PR its
 checks, after reading what each one's dispatch does, and await
-`checks-terminal` again on the same head, or report the stall when there is
-none. The PR
-stays pending until that wait reports `satisfied`. The rerun needs no
-decision from the person, and the cancelled run never justifies bypassing a
+`checks-terminal` again on the same head. Report the stall when there is no
+candidate or a required workflow cannot be dispatched. The PR
+stays pending until that wait reports `satisfied`. A `recoverable` rerun needs
+no decision from the person, and the cancelled run never justifies bypassing a
 required check.
 
 Resolving without replying does not satisfy the gate. An automation's reply to

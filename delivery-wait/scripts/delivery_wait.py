@@ -480,44 +480,77 @@ query($owner:String!,$name:String!,$number:Int!){
 """
 
 
+# After a wait reported `stalled`, the person or agent dispatches workflows
+# and waits again; GitHub creates a dispatched run a few seconds later. The
+# resumed wait gives the head this long without a run before it reports
+# `stalled` again, so the documented recovery does not loop at once.
+RESUMED_GRACE = 120
+
+
 class SilentHead:
     """Since when a pull request's head has had no workflow run at all.
 
     The checkpoint keeps it under `silentHead`, so a resumed wait does not
-    restart the grace. A run on the head, or another head, clears it.
+    restart the grace, and records when a stall was reported, after which the
+    next stall needs only RESUMED_GRACE of silence. A run on the head clears
+    it. An inspection keeps no checkpoint, so it does not know since when.
     """
 
-    def __init__(self, clock=time.time) -> None:
+    def __init__(self, tracking: bool = True, clock=time.time) -> None:
+        self.tracking = tracking
         self.clock = clock
-        self.head: str | None = None
         self.since: float | None = None
-        self.dispatch: dict[str, Any] | None = None  # Read once, when the grace ends.
+        self.reported: float | None = None
 
-    def note(self, head: str, silent: bool) -> float | None:
-        if not silent or head != self.head:
-            self.head, self.since, self.dispatch = (head, self.clock(), None) if silent else (None, None, None)
-        return self.since
+    def note(self, silent: bool) -> float | None:
+        if not silent:
+            self.since = self.reported = None
+        elif self.since is None:
+            self.since = self.clock()
+        return self.since if self.tracking else None
 
     def ended(self) -> bool:
-        return self.since is not None and self.clock() - self.since >= NO_RUNS_GRACE
+        if not self.tracking or self.since is None:
+            return False
+        grace = RESUMED_GRACE if self.reported is not None else NO_RUNS_GRACE
+        return self.clock() - max(self.since, self.reported or self.since) >= grace
+
+    def stalled(self) -> None:
+        """Note a reported stall: the next one counts its silence from now."""
+        self.reported = self.clock()
 
     def export(self) -> dict[str, Any]:
-        return {"head": self.head, "since": None if self.since is None else timestamp(self.since)}
+        return {
+            "since": None if self.since is None else timestamp(self.since),
+            "stalledAt": None if self.reported is None else timestamp(self.reported),
+        }
 
     def restore(self, saved: Any) -> None:
-        if not isinstance(saved, dict) or not isinstance(saved.get("head"), str) or not saved.get("since"):
+        if not isinstance(saved, dict):
             return
         try:
-            self.head, self.since = saved["head"], parse_time(str(saved["since"]))
+            self.since = parse_time(str(saved["since"])) if saved.get("since") else None
+            self.reported = parse_time(str(saved["stalledAt"])) if saved.get("stalledAt") else None
         except WaitError:
             pass
 
 
-# An event name in a workflow file, not inside a quoted string such as an `if:`
-# condition that compares github.event_name with it. `pull_request` does not
-# match `pull_request_target`.
+# An event name in a workflow file, quoted or not. `pull_request` does not
+# match `pull_request_target`. Comments, `${{ }}` expressions and `if:` lines,
+# where a condition can compare github.event_name with an event, are removed
+# before matching (see `workflow_events_text`).
 def trigger(event: str) -> re.Pattern[str]:
-    return re.compile(r"(?<![\w.'\"-])" + event + r"(?![\w.'\"-])")
+    return re.compile(r"(?<![\w.-])['\"]?" + event + r"['\"]?(?![\w.-])")
+
+
+def workflow_events_text(text: str) -> str:
+    kept = []
+    for line in text.splitlines():
+        line = re.sub(r"(^|\s)#.*$", "", line)
+        if re.match(r"^\s*(-\s+)?if\s*:", line):
+            continue
+        kept.append(re.sub(r"\$\{\{.*?\}\}", "", line))
+    return "\n".join(kept)
 
 
 DISPATCH_TRIGGER = trigger("workflow_dispatch")
@@ -532,24 +565,34 @@ def dispatchable_workflows(gh: Gh, repo: str, head: str, branch: str | None) -> 
     its pull request run, such as deploying, which a workflow file does not say.
     """
     if branch is None:
-        return {"branch": None, "candidates": [], "notDispatchable": [], "fork": True}
+        return {"branch": None, "candidates": [], "notDispatchable": [], "unread": [], "fork": True}
     workflows = rest_census(gh.rest_pages(f"repos/{repo}/actions/workflows?per_page=100"), "workflows", "workflow")
-    candidates, others = [], []
+    candidates, others, unread = [], [], []
     for workflow in workflows:
         path = str(workflow.get("path") or "")
         if workflow.get("state") != "active" or not path.startswith(".github/workflows/"):
             continue
+        file = path.removeprefix(".github/workflows/")
         try:
             content = gh.rest(f"repos/{repo}/contents/{quote(path)}?ref={head}")
-            text = base64.b64decode(str(content.get("content") or "")).decode("utf-8", "replace")
-        except WaitError:
-            text = ""
-        uncommented = "\n".join(line.split(" #", 1)[0] for line in text.splitlines() if not line.lstrip().startswith("#"))
-        file = path.removeprefix(".github/workflows/")
-        if not PULL_REQUEST_TRIGGER.search(uncommented):
+        except (RateLimited, TransientError):
+            # The observation is retried; a partial list would be final.
+            raise
+        except WaitError as error:
+            # GitHub lists a deleted workflow as active; with no file at the
+            # head it runs for nothing there.
+            if "404" not in str(error) and "not found" not in str(error).lower():
+                unread.append(file)
             continue
-        (candidates if DISPATCH_TRIGGER.search(uncommented) else others).append(file)
-    return {"branch": branch, "candidates": candidates, "notDispatchable": others, "fork": False}
+        # A file over 1 MB comes back without inline content.
+        if not isinstance(content, dict) or not content.get("content"):
+            unread.append(file)
+            continue
+        text = workflow_events_text(base64.b64decode(str(content["content"])).decode("utf-8", "replace"))
+        if not PULL_REQUEST_TRIGGER.search(text):
+            continue
+        (candidates if DISPATCH_TRIGGER.search(text) else others).append(file)
+    return {"branch": branch, "candidates": candidates, "notDispatchable": others, "unread": unread, "fork": False}
 
 
 def pr_head(gh: Gh, repo: str, number: int) -> Any:
@@ -687,8 +730,8 @@ def note_silence(
     gh: Gh, repo: str, number: int, head: str, silent_now: bool, silent: SilentHead, observation: dict[str, Any],
 ) -> None:
     """Record under `noRuns` how long the head has had no run, and GitHub's view of its mergeability."""
-    since = silent.note(head, silent_now)
-    if not silent_now or since is None:
+    silent.note(silent_now)
+    if not silent_now:
         return
     owner, name = repo_parts(repo)
     try:
@@ -698,16 +741,18 @@ def note_silence(
         gh.metrics.rate_limit_fallbacks += 1
         rest = gh.rest(f"repos/{repo}/pulls/{number}")
         # REST reports an uncomputed mergeability as null.
+        head_repo = ((rest.get("head") or {}).get("repo") or {}).get("id")
         pull = {"mergeable": "UNKNOWN" if rest.get("mergeable") is None else ("MERGEABLE" if rest.get("mergeable") else "CONFLICTING"),
                 "headRefName": (rest.get("head") or {}).get("ref"),
-                "isCrossRepository": ((rest.get("head") or {}).get("repo") or {}).get("full_name") != repo}
-    record: dict[str, Any] = {"since": timestamp(since), "mergeable": pull.get("mergeable")}
+                "isCrossRepository": head_repo is None or head_repo != ((rest.get("base") or {}).get("repo") or {}).get("id")}
+    record: dict[str, Any] = {"mergeable": pull.get("mergeable")}
+    if silent.tracking:
+        record["since"] = timestamp(silent.since)
     if silent.ended() and pull.get("mergeable") == "UNKNOWN":
-        if silent.dispatch is None:
-            # A fork's branch cannot be dispatched on in this repository.
-            branch = None if pull.get("isCrossRepository") else pull.get("headRefName")
-            silent.dispatch = dispatchable_workflows(gh, repo, head, branch)
-        record["dispatch"] = silent.dispatch
+        # A fork's branch cannot be dispatched on in this repository.
+        branch = None if pull.get("isCrossRepository") else pull.get("headRefName")
+        record["dispatch"] = dispatchable_workflows(gh, repo, head, branch)
+        silent.stalled()
     observation["noRuns"] = record
 
 
@@ -986,6 +1031,8 @@ def stalled_reason(stalled: dict[str, Any], repo: str) -> str:
         reason += "; none of the workflows that run for pull requests takes workflow_dispatch, so none can be started by hand"
     if dispatch["notDispatchable"]:
         reason += f" (pull request workflows without workflow_dispatch: {', '.join(dispatch['notDispatchable'])})"
+    if dispatch.get("unread"):
+        reason += f"; these workflow files could not be read, so whether they run for pull requests is unknown: {', '.join(dispatch['unread'])}"
     return reason
 
 
@@ -1114,7 +1161,8 @@ class WorkflowCensusGate:
         if not runs:
             reason = "no workflow runs have appeared for the head"
             if stalled.get("mergeable") == "UNKNOWN":
-                reason += f" since {stalled['since']}, and GitHub has not computed the pull request's mergeability"
+                reason += (f" since {stalled['since']}" if stalled.get("since") else "") + (
+                    ", and GitHub has not computed the pull request's mergeability")
         elif undecided:
             reason = "; ".join(
                 f"the newest run of {run.get('name')} ({run['id']}) was cancelled; waiting for the older run "
@@ -1341,7 +1389,7 @@ def main() -> int:
                     classify = lambda value: classify_pr(args.kind, args.head, set(args.check), value)
             elif pull_request:
                 expected_head = ExpectedHead(gh, args.repo, args.head)
-                silent_head = SilentHead()
+                silent_head = SilentHead(tracking=args.command == "wait")
                 if args.all_workflows:
                     observe = lambda: expected_head.annotate(
                         workflow_census(gh, args.repo, args.pr, args.head, bool(args.check), args.rest_page_size, expected_head, set(args.check), silent_head)
