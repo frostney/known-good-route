@@ -13,6 +13,7 @@ import {
   runLocal,
 } from "./local-runtime.ts";
 import { parseCli } from "./run.ts";
+import { hangGuardMs } from "./hang-guard.ts";
 
 describe("local authenticated evaluations", () => {
   test("tool-free reviews expose no MCP servers or built-in tools on either native CLI", async () => {
@@ -328,7 +329,7 @@ describe("local authenticated evaluations", () => {
         instructions: "fixture",
         transcript: join(work, "trace.jsonl"),
       });
-      for (let i = 0; i < 400 && !(await Bun.file(marker).exists()); i++)
+      for (const end = Date.now() + hangGuardMs; Date.now() < end && !(await Bun.file(marker).exists()); )
         await Bun.sleep(10);
       expect(await Bun.file(marker).exists()).toBe(true);
       cancelLocalRuns();
@@ -628,24 +629,24 @@ test("per-run interruption preserves its transcript without cancelling an unrela
     const a = start("gpt-6-astra", first.signal),
       b = start("gpt-control", control.signal);
     for (
-      let i = 0;
-      i < 400 &&
+      const end = Date.now() + hangGuardMs;
+      Date.now() < end &&
       !(
         (await Bun.file(join(work, "gpt-control.pid")).exists()) &&
         (await Bun.file(join(work, "gpt-6-astra.pid")).exists())
       );
-      i++
+
     )
       await Bun.sleep(10);
     // Both CLIs are still running: output must already be on disk before
     // cancellation or a parent crash can prevent the terminal result save.
     for (
-      let i = 0;
-      i < 100 &&
+      const end = Date.now() + hangGuardMs;
+      Date.now() < end &&
       !(await Bun.file(join(work, "gpt-6-astra.jsonl")).text()).includes(
         "started",
       );
-      i++
+
     )
       await Bun.sleep(10);
     expect(await Bun.file(join(work, "gpt-6-astra.jsonl")).text()).toContain(
@@ -726,7 +727,7 @@ test("abrupt interruption stops a CLI that ignores SIGTERM and retains pre-crash
       signal: controller.signal,
       interruptSignal: "SIGKILL",
     });
-    for (let i = 0; i < 400; i++) {
+    for (const end = Date.now() + hangGuardMs; Date.now() < end; ) {
       if (
         (await Bun.file(transcript).exists()) &&
         (await Bun.file(transcript).text()).includes("before-crash")

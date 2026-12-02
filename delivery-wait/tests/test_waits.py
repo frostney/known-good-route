@@ -34,6 +34,8 @@ PROCESS_GUARD = 120
 # happens at that moment is then driven by the fake GitHub, not by sleeping.
 STARTUP_ROOM = 5
 REVIEW = ROOT / "address-feedback" / "scripts" / "review_wait.py"
+sys.path.insert(0, str(DELIVERY.parent))
+from kgr_github import FOLLOW_UP_RETRY  # noqa: E402
 
 
 FAKE_GH = r'''#!/usr/bin/env python3
@@ -54,8 +56,14 @@ if "--header" in args:
     del args[at:at + 2]
 args = [arg.removeprefix("https://api.github.com/") for arg in args if arg != "--include"]
 with open(os.environ["FAKE_GH_COUNTER"] + ".log", "a") as log:
-    log.write(json.dumps({"args": args, "etag": sent_etag}) + "\n")
+    import time as clock
+    log.write(json.dumps({"args": args, "etag": sent_etag, "at": clock.time()}) + "\n")
 if counter < scenario.get("transientFailures", 0):
+    if "transientUntil" in scenario:
+        # Fail only once that moment has come, as a slow failing read does.
+        from datetime import datetime
+        import time as clock
+        clock.sleep(max(0.0, datetime.fromisoformat(scenario["transientUntil"]).timestamp() - clock.time()))
     print("connection reset by peer", file=sys.stderr)
     sys.exit(1)
 
@@ -703,19 +711,22 @@ class WaitCommandsTest(unittest.TestCase):
         checkpoint["observation"]["headLag"].update(since=almost, until=soon)
         state.write_text(json.dumps(checkpoint))
         self.counter.unlink()
+        grace_ends = datetime.fromisoformat(soon.replace("Z", "+00:00")).timestamp()
+        # The first read fails a second before the grace ends, so a retry after
+        # FOLLOW_UP_RETRY would come well after it.
         self.write_scenario(
             pull=pull("a000000000000000000000000000000000000000", []), compare={"a000000000000000000000000000000000000000...b111111111111111111111111111111111111111": {"status": "ahead"}}, transientFailures=1,
+            transientUntil=datetime.fromtimestamp(grace_ends - 1, timezone.utc).isoformat(),
         )
         deadline = (datetime.now(timezone.utc) + timedelta(seconds=WAIT_GUARD)).isoformat()
-        started = time.monotonic()
         _, output = self.run_json(
             DELIVERY, "wait", "checks-terminal", "--repo", "owner/repo", "--pr", "7", "--head", "b111111111111111111111111111111111111111",
             "--check", "CI", "--deadline", deadline, "--interval", "600", "--state", str(state),
         )
         self.assertEqual(output["state"], "invalidated", output["reason"])
         self.assertEqual(output["metrics"]["retries"], 1)
-        # Well before the deadline: it looked again when the grace ended.
-        self.assertLess(time.monotonic() - started, WAIT_GUARD / 2)
+        # It looked again when the grace ended, not FOLLOW_UP_RETRY after the failure.
+        self.assertLess(self.graphql_times()[-1] - grace_ends, FOLLOW_UP_RETRY / 2)
 
     def grace_nearly_over(self, state: Path, seconds_left: float) -> datetime:
         """A checkpoint of a lagging wait whose grace ends SECONDS_LEFT from now, which it returns."""
@@ -753,9 +764,10 @@ class WaitCommandsTest(unittest.TestCase):
             compare={"a000000000000000000000000000000000000000...b111111111111111111111111111111111111111": {"status": "ahead"}},
             compareUntil=(grace_ends + timedelta(seconds=0.2)).isoformat(),
         )
-        output, elapsed = self.slow_wait(state, WAIT_GUARD)
+        output, _ = self.slow_wait(state, WAIT_GUARD)
         self.assertEqual(output["state"], "satisfied", output["reason"])
-        self.assertLess(elapsed, WAIT_GUARD / 2)
+        # It read the head again as soon as the comparison ended, not after a retry delay.
+        self.assertLess(self.graphql_times()[-1] - grace_ends.timestamp(), FOLLOW_UP_RETRY / 2)
 
     def test_a_comparison_that_fails_at_the_end_of_the_grace_is_retried_promptly(self) -> None:
         state = self.directory / "wait.json"
@@ -766,11 +778,13 @@ class WaitCommandsTest(unittest.TestCase):
             compare={"a000000000000000000000000000000000000000...b111111111111111111111111111111111111111": {"status": "ahead"}}, compareUnavailableOnce=True,
             compareUntil=(grace_ends + timedelta(seconds=0.2)).isoformat(),
         )
-        output, elapsed = self.slow_wait(state, WAIT_GUARD)
+        output, _ = self.slow_wait(state, WAIT_GUARD)
         self.assertEqual(output["state"], "satisfied", output["reason"])
         self.assertEqual(output["metrics"]["retries"], 1)
-        # FOLLOW_UP_RETRY seconds later, not at the deadline.
-        self.assertLess(elapsed, WAIT_GUARD / 2)
+        # FOLLOW_UP_RETRY seconds after the failed comparison, not at once and not at the deadline.
+        retried = self.graphql_times()[-1] - grace_ends.timestamp()
+        self.assertGreater(retried, FOLLOW_UP_RETRY - 1)
+        self.assertLess(retried, WAIT_GUARD / 2)
 
     def test_the_expected_head_stays_seen_after_an_operational_error(self) -> None:
         crowded = pull("b111111111111111111111111111111111111111", [])
@@ -1231,7 +1245,7 @@ class WaitCommandsTest(unittest.TestCase):
         self.assertEqual(output["metrics"]["observations"], 1)
         self.assertEqual(output["observation"]["head"], "c222222222222222222222222222222222222222")
 
-    def review_wait(self, state: Path, seconds: float = 3) -> dict:
+    def review_wait(self, state: Path, seconds: float = WAIT_GUARD) -> dict:
         deadline = (datetime.now(timezone.utc) + timedelta(seconds=seconds)).isoformat()
         return self.run_json(
             REVIEW, "wait", "--repo", "owner/repo", "--pr", "7", "--head", "b111111111111111111111111111111111111111", "--policy", str(self.policy),
@@ -1699,6 +1713,11 @@ class WaitCommandsTest(unittest.TestCase):
             "--head", "b111111111111111111111111111111111111111", "--all-workflows", *extra,
             "--deadline", deadline or self.deadline(), "--interval", "0.01",
         )
+
+    def graphql_times(self) -> list[float]:
+        """When the fake GitHub answered each GraphQL request, such as a pull request read."""
+        log = self.counter.with_name("counter.log")
+        return [entry["at"] for entry in map(json.loads, log.read_text().splitlines()) if entry["args"][1] == "graphql"]
 
     def rest_requests(self) -> list[dict]:
         log = self.counter.with_name("counter.log")
@@ -2175,10 +2194,11 @@ class WaitCommandsTest(unittest.TestCase):
         return output
 
     def test_a_wait_stops_spending_the_rest_budget_below_the_reserve(self) -> None:
-        # Above the reserve the wait keeps reading until the run completes, on
-        # the fake GitHub's eighth answer.
+        # Above the reserve the wait keeps reading until the run completes, from
+        # the fake GitHub's ninth answer on.
         done = {"id": 44, "head_sha": "b111111111111111111111111111111111111111", "status": "completed", "conclusion": "success", "html_url": "https://example.invalid/run"}
-        above = self.rest_budget_wait(4_900, reset_in=30, seconds=WAIT_GUARD, workflowLater={"after": 8, "workflow": done})
+        # The reset comes after the deadline, so a wait that held for it would time out.
+        above = self.rest_budget_wait(4_900, reset_in=2 * WAIT_GUARD, seconds=WAIT_GUARD, workflowLater={"after": 8, "workflow": done})
         self.assertEqual(above["state"], "satisfied", above["reason"])
         self.assertGreater(above["metrics"]["observations"], 5)
         # Below the reserve kept for other work, the next observation would come
@@ -2194,7 +2214,7 @@ class WaitCommandsTest(unittest.TestCase):
         first, second = runs["runPages"][0]["workflow_runs"]
         runs["runPages"] = [{"total_count": 2, "workflow_runs": [first]}, {"total_count": 2, "workflow_runs": [second]}]
         self.write_scenario(census=[runs], coreRemaining=999, coreReset=reset)
-        _, output = self.census_wait()
+        _, output = self.census_wait(deadline=self.short_deadline())
         self.assertEqual(output["state"], "timed-out")
         self.assertEqual(len(self.rest_requests()), 1)  # The first page told it 999 were left.
 
@@ -2237,7 +2257,7 @@ class WaitCommandsTest(unittest.TestCase):
         self.assertEqual(len(self.rest_requests()), 1)  # The reset falls after the deadline.
 
     def test_a_rate_limited_wait_recovers_once_the_budget_resets(self) -> None:
-        reset = int(datetime.now(timezone.utc).timestamp()) + 2
+        reset = int(datetime.now(timezone.utc).timestamp()) + STARTUP_ROOM
         self.write_scenario(restRateLimited=True, coreReset=reset)
         _, output = self.run_json(
             DELIVERY, "wait", "workflow-terminal", "--repo", "owner/repo", "--run-id", "44", "--head", "b111111111111111111111111111111111111111",
@@ -2339,9 +2359,8 @@ class WaitCommandsTest(unittest.TestCase):
             cwd=self.directory, env=self.environment, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
         )
         log = self.counter.with_name("counter.log")
-        for _ in range(100):
-            if log.exists():
-                break
+        end = time.monotonic() + WAIT_GUARD
+        while not log.exists() and time.monotonic() < end:
             time.sleep(0.05)
         time.sleep(0.3)
         process.terminate()

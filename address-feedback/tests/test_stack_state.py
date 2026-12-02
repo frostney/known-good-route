@@ -292,7 +292,7 @@ class StackStateTest(unittest.TestCase):
         self.write_scenario(original, changed)
         expected = self.write_expected(baseline)
         # This checks the transition, not subprocess startup speed. run_json's
-        # six-second timeout still bounds a hung test; deadline tests are separate.
+        # process limit still bounds a hung test; deadline tests are separate.
         deadline = (datetime.now(timezone.utc) + timedelta(seconds=30)).isoformat()
         _, output = self.run_json(
             "wait",
