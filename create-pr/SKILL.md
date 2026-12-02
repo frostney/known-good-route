@@ -176,7 +176,14 @@ readiness. Recording a walkthrough does not replace behavior testing.
     in-scope causes to step 11. A `recoverable` result is a cancelled
     duplicate run, not a failure of the change: rerun a run it names with
     the command it gives and wait again on the same head, one rerun at a
-    time. If expected
+    time. A `stalled` result means GitHub started no workflow for the head
+    and never computed the PR's mergeability: dispatch on the head's branch
+    the candidate workflows it names that give the PR its checks, after
+    reading what each one's dispatch does and checking that its jobs run
+    rather than skip outside `pull_request` events, and wait again on the
+    same head;
+    report the stall when there is none, a required one cannot be
+    dispatched, or a needed one's file could not be read (`unread`). If expected
     PR checks have no run, inspect mergeability and resolve an established
     conflict through `/update-pr` before considering a retrigger. An
     unavailable external dependency remains pending or blocked, never a

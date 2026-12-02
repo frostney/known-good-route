@@ -209,6 +209,11 @@ update, merge the freshly fetched remote base and push normally.
   never justifies the layer fallback below, an administrator merge or any
   other bypass of the repository's protections. Handle any other result as
   that result.
+- A layer that `gh stack link` opened can get no workflow run at all while
+  GitHub never computes its mergeability. `checks-terminal --all-workflows
+  --pr <layer>` then reports `stalled` after ten minutes, naming the workflows that can be
+  dispatched on the layer's branch; handle it as `delivery-wait`'s Results
+  section says.
 - A stack merges whole. Before merging a prefix, count the layers above it:
   the squash merge leaves each of them conflicting with the base, so each
   needs the rebase, a CI run and its readiness again. Merge a prefix only when
