@@ -193,14 +193,18 @@ requires its own identity flags, which `--help` also lists:
   - Some workflows cancel their own run by design and are started again,
     such as a build that cancels itself while an image it needs waits for a
     runner and is rerun once the image is pushed. A repository declares them
-    by name in the frontmatter of its default branch's `ORCHESTRATION.md`,
-    as `restarted-after-cancel: ["Data Plane Shadow Build"]`, a block list
-    of `- name` lines, or one name. The wait reads that file only once a
-    census holds a cancelled run. A cancelled run of a declared workflow,
-    with no job that failed another way, is marked `restartsAfterCancel`
-    and keeps the wait waiting for its next attempt, which then decides; its
-    cancelled named checks wait with it. If that attempt never comes, the
-    wait runs to its deadline, naming the run it waits for.
+    by name in the frontmatter of the `ORCHESTRATION.md` at its root on the
+    default branch, as `restarted-after-cancel: ["Data Plane Shadow Build"]`,
+    a block list of `- name` lines, or one name. The wait reads that file
+    only once a census holds a cancelled run, and a file it cannot read
+    declares nothing. A cancelled run of a declared workflow with no job that
+    failed another way is decided by its restart: a newer run of the same
+    workflow on the head, of any event (`restartedAs`), including one GitHub
+    records on the default branch's tip, which then decides by its own
+    result; or, with none yet, by its next attempt, while it is marked
+    `restartsAfterCancel` and keeps the wait waiting. Its cancelled named
+    checks wait with it. If no restart comes, the wait runs to its deadline;
+    the observation's runs mark the one it waited for, and `inspect` names it.
   - GitHub sends a pull request's `pull_request` event, which its workflows
     start from, only once it has computed the pull request's mergeability.
     For a pull request it never computes, as seen on a stack layer that

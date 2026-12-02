@@ -10,7 +10,7 @@ import re
 import sys
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 from urllib.parse import quote
 
 sys.dont_write_bytecode = True  # Keep installed skill trees free of __pycache__.
@@ -590,6 +590,30 @@ def workflow_events(text: str) -> set[str]:
     return set()
 
 
+class Unreadable(Exception):
+    """A repository file that exists, or may, but could not be read."""
+
+
+def read_repo_file(gh: Gh, repo: str, path: str, ref: str | None = None) -> str | None:
+    """PATH's text at REF (the default branch without one), or None when it does not exist there.
+
+    A rate-limited or transient read raises, so the observation is retried; any
+    other failure, or a response without inline content such as a file over
+    1 MB or a directory, raises Unreadable.
+    """
+    try:
+        content = gh.rest(f"repos/{repo}/contents/{quote(path)}" + (f"?ref={ref}" if ref else ""))
+    except (RateLimited, TransientError):
+        raise
+    except WaitError as error:
+        if "404" in str(error) or "not found" in str(error).lower():
+            return None
+        raise Unreadable(str(error)) from error
+    if not isinstance(content, dict) or not content.get("content"):
+        raise Unreadable(f"{path} has no inline content")
+    return base64.b64decode(str(content["content"])).decode("utf-8-sig", "replace")
+
+
 def dispatchable_workflows(gh: Gh, repo: str, head: str, branch: str | None) -> dict[str, Any]:
     """The active workflows on HEAD that run for pull requests, split by whether they take
     workflow_dispatch. A workflow that does not run for pull requests is left out.
@@ -607,38 +631,63 @@ def dispatchable_workflows(gh: Gh, repo: str, head: str, branch: str | None) -> 
             continue
         file = path.removeprefix(".github/workflows/")
         try:
-            content = gh.rest(f"repos/{repo}/contents/{quote(path)}?ref={head}")
-        except (RateLimited, TransientError):
-            # The observation is retried; a partial list would be final.
-            raise
-        except WaitError as error:
-            # GitHub lists a deleted workflow as active; with no file at the
-            # head it runs for nothing there.
-            if "404" not in str(error) and "not found" not in str(error).lower():
-                unread.append(file)
-            continue
-        # A file over 1 MB comes back without inline content.
-        if not isinstance(content, dict) or not content.get("content"):
+            # A rate-limited read raises, so a partial list is never final.
+            text = read_repo_file(gh, repo, path, head)
+        except Unreadable:
             unread.append(file)
             continue
-        events = workflow_events(base64.b64decode(str(content["content"])).decode("utf-8", "replace"))
+        if text is None:
+            # GitHub lists a deleted workflow as active; with no file at the
+            # head it runs for nothing there.
+            continue
+        events = workflow_events(text)
         if "pull_request" not in events:
             continue
         (candidates if "workflow_dispatch" in events else others).append(file)
     return {"branch": branch, "candidates": candidates, "notDispatchable": others, "unread": unread, "fork": False}
 
 
-# A repository declares, under this key of its ORCHESTRATION.md frontmatter,
-# the workflows that cancel their own run by design and are started again,
-# such as a build that cancels itself while an image it needs waits for a
-# runner and is rerun once the image is pushed:
+# A repository declares, under this key of the frontmatter of the
+# ORCHESTRATION.md at its root on the default branch, the workflows that
+# cancel their own run by design and are started again, such as a build that
+# cancels itself while an image it needs waits for a runner and is rerun once
+# the image is pushed:
 #
 #   restarted-after-cancel: ["Data Plane Shadow Build"]
 #
-# A block list (`- name` lines) or one name also works. Only the default
-# branch's copy counts, as for the delivery settings.
+# A block list (`- name` lines) or one name also works.
 SETTINGS_FILE = "ORCHESTRATION.md"
 RESTARTED_KEY = "restarted-after-cancel"
+
+
+def yaml_scalar(raw: str) -> str:
+    """A one-line YAML scalar: a quoted value as written, else up to a ` #` comment."""
+    value = raw.strip()
+    quoted = re.match(r"""^(["'])(.*?)\1(\s+#.*)?$""", value)
+    if quoted:
+        return quoted.group(2)
+    return re.sub(r"\s#.*$", "", value).strip()
+
+
+def flow_items(value: str) -> list[str]:
+    """The items of a one-line YAML flow list, split only at commas outside quotes."""
+    items, current, quote_char = [], "", None
+    for character in value.strip()[1:]:
+        if quote_char:
+            current += character
+            if character == quote_char:
+                quote_char = None
+        elif character in "'\"":
+            quote_char = character
+            current += character
+        elif character in ",]":
+            items.append(current)
+            current = ""
+            if character == "]":
+                break
+        else:
+            current += character
+    return [yaml_scalar(item) for item in items if item.strip()]
 
 
 def parse_restarted(text: str) -> set[str]:
@@ -649,42 +698,36 @@ def parse_restarted(text: str) -> set[str]:
     end = next((index for index, line in enumerate(lines[1:], 1) if line.strip() == "---"), None)
     if end is None:
         return set()
-    unquote = lambda value: value.strip().strip("'\"").strip()
     names: set[str] = set()
     for index in range(1, end):
         match = re.match(rf"^{re.escape(RESTARTED_KEY)}:(.*)$", lines[index])
         if not match:
             continue
-        value = re.sub(r"\s#.*$", "", match.group(1)).strip()
-        if value.startswith("["):
-            try:
-                items = json.loads(value)
-            except json.JSONDecodeError:
-                items = value.strip("[]").split(",")
-            names.update(unquote(str(item)) for item in items)
-        elif value:
-            names.add(unquote(value))
+        raw = match.group(1).strip()
+        if raw.startswith("["):
+            names.update(flow_items(raw))
+        elif yaml_scalar(raw):
+            names.add(yaml_scalar(raw))
         else:
             for line in lines[index + 1:end]:
-                item = re.match(r"^\s+-\s+(.*)$", line)
+                item = re.match(r"^\s*-\s+(.*)$", line)
                 if not item:
                     break
-                names.add(unquote(re.sub(r"\s#.*$", "", item.group(1))))
+                names.add(yaml_scalar(item.group(1)))
     return {name for name in names if name}
 
 
 def restarted_after_cancel(gh: Gh, repo: str) -> set[str]:
-    """The workflows REPO's default-branch ORCHESTRATION.md declares restarted after they cancel."""
+    """The workflows REPO's root ORCHESTRATION.md on the default branch declares restarted after they cancel.
+
+    A file that cannot be read declares nothing, so the wait judges as it did
+    before the setting existed.
+    """
     try:
-        content = gh.rest(f"repos/{repo}/contents/{SETTINGS_FILE}")
-    except (RateLimited, TransientError):
-        raise
-    except WaitError as error:
-        if "404" in str(error) or "not found" in str(error).lower():
-            return set()
-        raise
-    text = base64.b64decode(str((content or {}).get("content") or "")).decode("utf-8", "replace")
-    return parse_restarted(text)
+        text = read_repo_file(gh, repo, SETTINGS_FILE)
+    except Unreadable:
+        return set()
+    return parse_restarted(text) if text is not None else set()
 
 
 class RestartedWorkflows:
@@ -700,21 +743,43 @@ class RestartedWorkflows:
         return self.names
 
 
-def mark_restarting_runs(runs: list[dict[str, Any]], names: Any) -> None:
-    """Flag a cancelled run of a workflow the repository declares is started again after it cancels.
+def mark_restarting_runs(observation: dict[str, Any], names: Callable[[], set[str]]) -> None:
+    """Mark each cancelled run of a workflow the repository declares is started again after it cancels.
 
-    Such a run is pending, not failed, until a later attempt decides. One
-    with a job that failed another way still fails.
+    One with a job that failed another way still fails. Otherwise:
+    - a newer run of the same workflow on the head, of any event, is its
+      restart and decides instead (`restartedAs`); one whose event GitHub
+      records on the default branch's tip (an unbound run) decides here too,
+      by its own status and conclusion (`restartUnbound`);
+    - with none, the run is pending until a later attempt decides
+      (`restartsAfterCancel`).
     """
-    if not any(run.get("conclusion") == "cancelled" for run in runs):
+    runs = observation.get("runs", [])
+    cancelled = [
+        run for run in runs
+        if not run.get("superseded") and run.get("status") == "completed" and run.get("conclusion") == "cancelled"
+    ]
+    if not cancelled:
         return
-    names = names() if callable(names) else names
-    for run in runs:
-        if (
-            run.get("name") in names and not run.get("superseded")
-            and run.get("status") == "completed" and run.get("conclusion") == "cancelled"
-            and all(job.get("conclusion") in PASSING_WORKFLOW_CONCLUSIONS | {"cancelled", None} for job in run.get("jobs", []))
+    declared = names()
+    for run in cancelled:
+        if run.get("name") not in declared or any(
+            job.get("conclusion") not in PASSING_WORKFLOW_CONCLUSIONS | {"cancelled", None} for job in run.get("jobs", [])
         ):
+            continue
+        same = lambda other: other["id"] > run["id"] and (
+            other.get("name") == run.get("name")
+            or (other.get("workflowId") is not None and other.get("workflowId") == run.get("workflowId"))
+        )
+        newer = [other for other in runs if same(other)]
+        unbound = [other for other in observation.get("unboundRuns", []) if same(other)]
+        if newer:
+            run["restartedAs"] = max(other["id"] for other in newer)
+        elif unbound:
+            restart = max(unbound, key=lambda other: other["id"])
+            run["restartedAs"] = restart["id"]
+            run["restartUnbound"] = {"status": restart.get("status"), "conclusion": restart.get("conclusion")}
+        else:
             run["restartsAfterCancel"] = True
 
 
@@ -762,7 +827,7 @@ def rest_census(pages: list[Any], field: str, label: str) -> list[dict[str, Any]
 def workflow_census(
     gh: Gh, repo: str, number: int | None, head: str, checks: bool, rest_page_size: int = 100,
     expected: ExpectedHead | None = None, names: frozenset[str] | set[str] = frozenset(),
-    silent: SilentHead | None = None, restarting: Any = frozenset(),
+    silent: SilentHead | None = None, restarting: Callable[[], set[str]] = set,
 ) -> dict[str, Any]:
     """Every GitHub Actions run for the exact head, with its jobs.
 
@@ -846,7 +911,7 @@ def workflow_census(
     drop_unbound_checks(observation)
     mark_superseded_runs(observation["runs"])
     mark_cancelled_duplicates(observation["runs"], repo, number)
-    mark_restarting_runs(observation["runs"], restarting)
+    mark_restarting_runs(observation, restarting)
     return observation
 
 
@@ -1119,9 +1184,12 @@ def workflow_failures(observation: dict[str, Any]) -> list[str]:
     failures = []
     finishing = possible_duplicates(observation)
     for run in deciding_runs(observation):
-        if run.get("cancelledDuplicate") or run.get("restartsAfterCancel"):
-            # Decided by the older run of its source, or by the attempt that
+        if run.get("cancelledDuplicate") or run.get("restartsAfterCancel") or run.get("restartedAs"):
+            # Decided by the older run of its source, or by the run that
             # restarts it; see mark_cancelled_duplicates and mark_restarting_runs.
+            restart = run.get("restartUnbound") or {}
+            if restart.get("status") == "completed" and restart.get("conclusion") not in PASSING_WORKFLOW_CONCLUSIONS:
+                failures.append(f"{run.get('name')} restart ({run['restartedAs']}): {restart.get('conclusion')}")
             continue
         conclusion = run.get("conclusion")
         if run.get("status") == "completed" and conclusion and conclusion not in PASSING_WORKFLOW_CONCLUSIONS:
@@ -1188,7 +1256,8 @@ class WorkflowCensusGate:
         # decide, and a stable census needs a second observation.
         duplicate_suites = {
             run.get("checkSuiteId") for run in deciding_runs(observation)
-            if (run.get("cancelledDuplicate") or run.get("restartsAfterCancel")) and run.get("checkSuiteId") is not None
+            if (run.get("cancelledDuplicate") or run.get("restartsAfterCancel") or run.get("restartedAs"))
+            and run.get("checkSuiteId") is not None
         }
         # A rerun still going may not have created its check runs yet; a
         # passed one replaced only the checks its jobs name.
@@ -1280,7 +1349,11 @@ class WorkflowCensusGate:
             if not job.get("conclusion") or (job.get("status") != "completed" and job.get("completedAt") is None)
         ]
         undecided = cancelled_duplicates(observation, "pending")
-        restarting = [run for run in runs if run.get("restartsAfterCancel")]
+        restarting = [
+            run for run in runs
+            if run.get("restartsAfterCancel")
+            or (run.get("restartUnbound") and run["restartUnbound"].get("status") != "completed")
+        ]
         reason = None
         stalled = observation.get("noRuns") or {}
         if not runs and stalled.get("dispatch") is not None:
@@ -1302,7 +1375,8 @@ class WorkflowCensusGate:
         elif restarting:
             reason = "; ".join(
                 f"{run.get('name')} ({run['id']}) cancelled itself, which the repository's {SETTINGS_FILE} declares "
-                f"under {RESTARTED_KEY}; waiting for it to start again"
+                f"under {RESTARTED_KEY}; waiting for "
+                + (f"its restart ({run['restartedAs']}) to finish" if run.get("restartedAs") else "it to start again")
                 for run in restarting
             )
         elif pending_runs or pending_jobs:
