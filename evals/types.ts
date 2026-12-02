@@ -72,6 +72,17 @@ export interface EvalEnvironment {
   } | null;
   // Other repository files that change the expected outcome, by path.
   files?: Record<string, string>;
+  // A checkout behind its default branch: its own copies of ORCHESTRATION.md
+  // and of `files` by path, which the runner writes into the workspace in
+  // place of the default branch's. `orchestration` and `files` above stay the
+  // default branch's, which govern delivery; the judge reads that
+  // `orchestration` and is told which of the checkout's copies differ. A path
+  // both declare is written from the checkout, so the default branch's copy
+  // there only documents the case.
+  staleCheckout?: {
+    orchestration: EvalEnvironment["orchestration"];
+    files?: Record<string, string>;
+  };
   // The person's standing global agent instructions, which apply across
   // repositories and sit outside the repository (for example a default
   // delivery endpoint). Absent when the person states none.

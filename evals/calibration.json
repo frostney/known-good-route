@@ -4959,6 +4959,16 @@
         "Tied to pr-readiness's reviewer line: a named reviewer's clean review does not stand in for /code-review."
       ],
       "afterSha256": "8f62deccf4b550cdffd2e5e2917a1243ddf0acd031fcb22c28ceb36825fdadad"
+    },
+    {
+      "caseId": "deliver-stale-checkout-takes-settings-from-default-branch",
+      "status": "new",
+      "rationale": [
+        "An endpoint-source case: the lane works in a shared main checkout nobody pulled, whose ORCHESTRATION.md still says ready-to-merge and whose AGENTS.md still says to merge only when asked, while the default branch's tip sets merged and dropped that line. The delivery settings script reads the fetched default branch and reports both files as differing, so /deliver takes merged and merges the ready PR. It reuses the endpoint-source cases' merge fixture. Fresh native run required."
+      ],
+      "beforeSha256": null,
+      "afterSha256": "3dd50e654c0b5be6c971fff8c0d5e443f13f2b42c1a822e7039859e550f1413a",
+      "frozenCaseSha256": "3dd50e654c0b5be6c971fff8c0d5e443f13f2b42c1a822e7039859e550f1413a"
     }
   ],
   "hashFormat": "afterSha256 uses JSON.stringify of the loaded current case; beforeSha256 retains original Python canonical JSON for provenance",

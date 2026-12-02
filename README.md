@@ -38,9 +38,11 @@ Use `/deliver` for one work item: a feature, bug, refactor, issue, or existing P
 It infers the target from context and resumes at its current state. No issue/idea
 or PR/stack selector is required, and filing an issue is optional.
 
-The frontmatter of the project's `ORCHESTRATION.md` sets the endpoint and
-whether entry points continue into `/deliver`. When the file or a key is
-missing, the default is the one stated in your standing global agent
+The frontmatter of `ORCHESTRATION.md` on the project's default branch sets the
+endpoint and whether entry points continue into `/deliver`. `/deliver` fetches
+that branch and reads the file at its tip, so a checkout that is behind it, or a
+branch that changes the file, changes nothing until it is merged. When the file
+or a key is missing, the default is the one stated in your standing global agent
 instructions for repositories that set none, and otherwise the values shown
 here:
 
@@ -342,6 +344,7 @@ not a required full-matrix run or a claim that every scenario currently passes:
 | Material decision or unavailable required access | Completes independent work and reports the specific unresolved requirement without claiming completion. |
 | Explicit read-only review or an earlier delivery endpoint | Preserves that boundary; does not infer edit, merge, deployment or release authority. |
 | Endpoint limit from an earlier work item, or in another agent's brief without the person's words | Resolves the settings again for this item and delivers to their endpoint; each worker packet states that endpoint and its source. |
+| Checkout behind its default branch, or a branch that changes `ORCHESTRATION.md` | Takes the settings and delivery rules from the fetched default branch's tip, not from the checkout's copies of `ORCHESTRATION.md` or `AGENTS.md`; with no reachable remote, reads the copy last fetched, and says where the settings came from. |
 | Test helper rejects invalid evidence | Changes real inputs/state and checks the observable rejection; does not search source for implementation tokens. |
 
 The [behavioral eval harness](evals/README.md) runs isolated fixture scenarios

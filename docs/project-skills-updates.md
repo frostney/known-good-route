@@ -74,8 +74,10 @@ without `agents-role` do not appear. A declaration with an unknown role, no
 text, or a multi-line value fails the run.
 
 One line above the skills states the project's delivery settings, read from the
-frontmatter of `ORCHESTRATION.md` beside `AGENTS.md` by
-`deliver/scripts/delivery-settings.mjs`, or the defaults when it is absent. When
+frontmatter of the `ORCHESTRATION.md` beside `AGENTS.md` in the checkout being
+updated, by `readDeliverySettings` in `deliver/scripts/delivery-settings.mjs`,
+or the defaults when it is absent. The block is committed with that file, so it
+reads the working tree rather than the remote default branch. When
 a setting is defaulted, the line adds that the default the person states in
 their standing global agent instructions takes precedence. An unknown setting
 fails the run, and a changed setting makes the block stale.
