@@ -3,7 +3,7 @@ description: Refreshes or publishes one validated project-scoped Agent Skills in
 
 inputs:
   mode:
-    description: Run the read-only refresh phase, the separately permissioned publish phase, or the read-only verify-agents-block check.
+    description: Run the read-only refresh phase, the separately permissioned publish phase, the CI dispatch, the blocked-refresh report, or the read-only verify-agents-block check.
     required: true
   skills-root:
     description: Project root containing .agents/skills and skills-lock.json.
@@ -37,6 +37,42 @@ inputs:
     required: false
     default: "Updates the project-owned Agent Skills inventory from its recorded upstream sources."
 
+  ci-workflow:
+    description: Workflow file name (such as ci.yml) that dispatch-ci starts on the pull-request branch; empty starts none.
+    required: false
+    default: ""
+  head-sha:
+    description: Exact head SHA of the pull-request branch, from publish mode; required by dispatch-ci.
+    required: false
+  refresh-result:
+    description: Result of the refresh job, for report mode.
+    required: false
+    default: skipped
+  refresh-reason:
+    description: Failure message of the refresh job, for report mode.
+    required: false
+    default: ""
+  publish-result:
+    description: Result of the publish job, for report mode.
+    required: false
+    default: skipped
+  publish-reason:
+    description: Failure message of the publish job, for report mode.
+    required: false
+    default: ""
+  checks-result:
+    description: Result of the checks job, for report mode.
+    required: false
+    default: skipped
+  checks-reason:
+    description: Failure message of the checks job, for report mode.
+    required: false
+    default: ""
+  run-url:
+    description: URL of the workflow run, for report mode.
+    required: false
+    default: ""
+
 outputs:
   changed:
     description: Whether refresh mode found scoped generated changes.
@@ -55,7 +91,7 @@ runs:
   using: composite
   steps:
     - name: Validate operation mode
-      if: inputs.mode != 'refresh' && inputs.mode != 'publish' && inputs.mode != 'verify-agents-block'
+      if: inputs.mode != 'refresh' && inputs.mode != 'publish' && inputs.mode != 'dispatch-ci' && inputs.mode != 'report' && inputs.mode != 'verify-agents-block'
       shell: bash
       run: |
         printf 'Unsupported project-skills operation: %s\n' "$KGR_MODE" >&2
@@ -98,6 +134,38 @@ runs:
         KGR_PR_BRANCH: ${{ inputs.pr-branch }}
         KGR_PR_TITLE: ${{ inputs.pr-title }}
         KGR_SKILLS_ROOT: ${{ inputs.skills-root }}
+
+    - name: Start CI on the pull-request branch
+      id: dispatch_runtime
+      if: inputs.mode == 'dispatch-ci'
+      shell: bash
+      run: |
+        node "$GITHUB_ACTION_PATH/update-project-skills.mjs" dispatch-ci \
+          --repository-root "$GITHUB_WORKSPACE" \
+          --branch "$KGR_PR_BRANCH" \
+          --head-sha "$KGR_HEAD_SHA"
+      env:
+        KGR_CI_WORKFLOW: ${{ inputs.ci-workflow }}
+        KGR_HEAD_SHA: ${{ inputs.head-sha }}
+        KGR_PR_BRANCH: ${{ inputs.pr-branch }}
+
+    - name: Report a blocked or recovered refresh
+      id: report_runtime
+      if: inputs.mode == 'report'
+      shell: bash
+      run: |
+        node "$GITHUB_ACTION_PATH/update-project-skills.mjs" report \
+          --repository-root "$GITHUB_WORKSPACE" \
+          --branch "$KGR_PR_BRANCH"
+      env:
+        KGR_CHECKS_REASON: ${{ inputs.checks-reason }}
+        KGR_CHECKS_RESULT: ${{ inputs.checks-result }}
+        KGR_PR_BRANCH: ${{ inputs.pr-branch }}
+        KGR_PUBLISH_REASON: ${{ inputs.publish-reason }}
+        KGR_PUBLISH_RESULT: ${{ inputs.publish-result }}
+        KGR_REFRESH_REASON: ${{ inputs.refresh-reason }}
+        KGR_REFRESH_RESULT: ${{ inputs.refresh-result }}
+        KGR_RUN_URL: ${{ inputs.run-url }}
 
     - name: Verify AGENTS.md skills block
       if: inputs.mode == 'verify-agents-block'

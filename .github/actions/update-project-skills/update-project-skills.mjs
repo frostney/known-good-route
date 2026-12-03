@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import {
   lstat,
   mkdtemp,
@@ -738,7 +738,7 @@ export async function publishProjectSkills(options) {
         "--head",
         options.branch,
         "--json",
-        "number,url",
+        "number,url,isDraft",
         "--limit",
         "2",
       ],
@@ -752,6 +752,7 @@ export async function publishProjectSkills(options) {
     );
   }
   let pullRequestUrl;
+  let returnedToDraft = false;
   if (existingPullRequests.length === 1) {
     pullRequestUrl = existingPullRequests[0].url;
     run(
@@ -759,6 +760,12 @@ export async function publishProjectSkills(options) {
       ["pr", "edit", pullRequestUrl, "--title", options.title, "--body", options.body],
       { cwd: repositoryRoot },
     );
+    // New generated content has not been reviewed, so a pull request someone
+    // marked ready goes back to draft. An unchanged rerun leaves it alone.
+    if (hasCommit && existingPullRequests[0].isDraft === false) {
+      run("gh", ["pr", "ready", "--undo", pullRequestUrl], { cwd: repositoryRoot });
+      returnedToDraft = true;
+    }
   } else {
     pullRequestUrl = run(
       "gh",
@@ -779,7 +786,134 @@ export async function publishProjectSkills(options) {
   return {
     headSha: git(repositoryRoot, ["rev-parse", "HEAD"]).stdout.trim(),
     pullRequestUrl,
+    pushed: hasCommit,
+    returnedToDraft,
   };
+}
+
+/**
+ * Starts the caller's CI workflow on the refresh branch. A pull request opened
+ * with the workflow's own token never starts its pull_request runs, and
+ * GitHub allows that token to start a workflow_dispatch run, whose checks
+ * attach to the branch head. A head that already has a dispatched run gets no
+ * second one, so a rerun is harmless.
+ */
+export async function dispatchCi(options) {
+  const repositoryRoot = resolve(options.repositoryRoot ?? process.cwd());
+  const workflow = (options.workflow ?? "").trim();
+  if (!workflow) return { dispatched: false, reason: "no ci-workflow input" };
+  if (!/^[A-Za-z0-9._-]+\.ya?ml$/.test(workflow)) {
+    throw new Error(`ci-workflow must be a workflow file name such as ci.yml, received ${workflow}`);
+  }
+  if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(options.headSha ?? "")) {
+    throw new Error("dispatch-ci needs the exact head SHA of the refresh branch");
+  }
+  const existing = parseJsonOutput(
+    run(
+      "gh",
+      [
+        "run", "list", "--workflow", workflow, "--branch", options.branch,
+        "--event", "workflow_dispatch", "--commit", options.headSha,
+        "--json", "databaseId", "--limit", "1",
+      ],
+      { cwd: repositoryRoot },
+    ).stdout,
+    "gh run list",
+  );
+  if (!Array.isArray(existing)) throw new Error("gh run list returned no list");
+  if (existing.length > 0) return { dispatched: false, reason: "head already has a dispatched run" };
+  run("gh", ["workflow", "run", workflow, "--ref", options.branch], { cwd: repositoryRoot });
+  return { dispatched: true };
+}
+
+const BLOCKED_TITLE_PREFIX = "Project Agent Skills refresh is blocked";
+const RUNBOOK_URL =
+  "https://github.com/frostney/known-good-route/blob/main/maintain-project-skills/references/project-skills-runbook.md";
+
+export function blockedIssueTitle(branch) {
+  return `${BLOCKED_TITLE_PREFIX} (${branch})`;
+}
+
+/** The fix to offer for a failure, from the message the failing step wrote. */
+export function blockedFix(failure) {
+  const reason = failure.reason ?? "";
+  if (/deleted or renamed upstream|changed the project skill inventory|could not verify upstream deletions/.test(reason)) {
+    return [
+      "Upstream deleted, renamed or folded a skill this project locks, so the scheduled refresh stops instead of discarding it.",
+      "Migrate it with `/known-good-route:maintain-project-skills`: it reads the lock entry, checks the source repository's history for what replaced the skill, and removes the old copy and adds the replacement with the pinned skills CLI. Do not edit the copies or the lock by hand.",
+      `The steps are in the runbook under [Migrate a deleted or renamed skill](${RUNBOOK_URL}#migrate-a-deleted-or-renamed-skill).`,
+    ].join("\n\n");
+  }
+  if (failure.job === "checks") {
+    return [
+      "The draft pull request is up to date, but its CI could not be started on the refresh branch.",
+      "Check that the workflow named by `ci-workflow` exists on the default branch, declares `workflow_dispatch`, and that the caller grants `actions: write`. Run it by hand from the Actions tab on the refresh branch meanwhile.",
+    ].join("\n\n");
+  }
+  return [
+    "Read the failing step's log in the run linked above, then follow the matching branch of the runbook under "
+      + `[Diagnose a failed run](${RUNBOOK_URL}#diagnose-a-failed-run).`,
+  ].join("");
+}
+
+/**
+ * Opens, updates or closes the one issue that says the refresh is blocked.
+ * failures is the list of {job, reason} for the jobs that failed; an empty
+ * list means every job passed or was skipped.
+ */
+export async function reportRun(options) {
+  const repositoryRoot = resolve(options.repositoryRoot ?? process.cwd());
+  const title = blockedIssueTitle(options.branch);
+  const open = parseJsonOutput(
+    run(
+      "gh",
+      [
+        "issue", "list", "--state", "open", "--author", "app/github-actions",
+        "--json", "number,title", "--limit", "100",
+      ],
+      { cwd: repositoryRoot },
+    ).stdout,
+    "gh issue list",
+  );
+  if (!Array.isArray(open)) throw new Error("gh issue list returned no list");
+  const existing = open.filter((issue) => issue.title === title);
+  if (options.failures.length === 0) {
+    for (const issue of existing) {
+      run(
+        "gh",
+        [
+          "issue", "close", String(issue.number), "--reason", "completed",
+          "--comment", `The refresh ran to the end on ${options.runUrl}, so it is no longer blocked.`,
+        ],
+        { cwd: repositoryRoot },
+      );
+    }
+    return { action: existing.length > 0 ? "closed" : "none" };
+  }
+  const body = [
+    `The scheduled project Agent Skills refresh for \`${options.branch}\` did not finish, so this project's skill copies stop getting updates until it is fixed.`,
+    "",
+    `Run: ${options.runUrl}`,
+    "",
+    ...options.failures.flatMap((failure) => [
+      `### Failed: ${failure.job}`,
+      "",
+      "```text",
+      String(failure.reason || "The step wrote no message; open the run log.")
+        .replaceAll("`".repeat(3), "'".repeat(3)).slice(0, 1500),
+      "```",
+      "",
+      blockedFix(failure),
+      "",
+    ]),
+    "This issue closes itself when the refresh next runs to the end.",
+  ].join("\n");
+  if (existing.length > 0) {
+    run("gh", ["issue", "edit", String(existing[0].number), "--body", body], { cwd: repositoryRoot });
+    return { action: "updated", number: existing[0].number };
+  }
+  run("gh", ["issue", "create", "--title", title, "--body", body], { cwd: repositoryRoot });
+  return { action: "opened" };
 }
 
 function parseArguments(argv) {
@@ -805,6 +939,18 @@ function booleanInput(value, label) {
   if (value === "true") return true;
   if (value === "false") return false;
   throw new Error(`${label} must be true or false`);
+}
+
+// A failing composite action exposes no outputs, but the job environment
+// outlives it, so the workflow's next step reads the message from here.
+async function appendFailureReason(message) {
+  if (!process.env.GITHUB_ENV) return;
+  const delimiter = `KGR_EOF_${randomBytes(8).toString("hex")}`;
+  await writeFile(
+    process.env.GITHUB_ENV,
+    `KGR_FAILURE_REASON<<${delimiter}\n${message.slice(0, 1500)}\n${delimiter}\n`,
+    { flag: "a" },
+  );
 }
 
 function appendOutput(name, value) {
@@ -848,6 +994,39 @@ export async function main(argv = process.argv.slice(2)) {
     await appendOutput("pr_url", result.pullRequestUrl);
     return;
   }
+  if (command === "dispatch-ci") {
+    const result = await dispatchCi({
+      branch: values.branch,
+      headSha: values["head-sha"],
+      repositoryRoot,
+      workflow: process.env.KGR_CI_WORKFLOW ?? "",
+    });
+    process.stdout.write(
+      result.dispatched
+        ? `Started ${process.env.KGR_CI_WORKFLOW} on ${values.branch}\n`
+        : `No CI dispatched: ${result.reason}\n`,
+    );
+    return;
+  }
+  if (command === "report") {
+    const jobs = ["refresh", "publish", "checks"].map((job) => ({
+      job,
+      result: process.env[`KGR_${job.toUpperCase()}_RESULT`] ?? "skipped",
+      reason: process.env[`KGR_${job.toUpperCase()}_REASON`] ?? "",
+    }));
+    if (jobs.some((entry) => entry.result === "cancelled")) {
+      process.stdout.write("The run was cancelled; the blocked-refresh issue is left as it is.\n");
+      return;
+    }
+    const result = await reportRun({
+      branch: values.branch,
+      failures: jobs.filter((entry) => entry.result === "failure"),
+      repositoryRoot,
+      runUrl: process.env.KGR_RUN_URL ?? "",
+    });
+    process.stdout.write(`Blocked-refresh issue: ${result.action}\n`);
+    return;
+  }
   if (command === "write-agents-block" || command === "verify-agents-block") {
     const root = resolveSkillsRoot(resolve(repositoryRoot), values["skills-root"] ?? ".");
     if (command === "write-agents-block") {
@@ -880,6 +1059,7 @@ if (import.meta.main) {
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     process.stderr.write(`project-skills-update: ${message}\n`);
+    await appendFailureReason(message);
     process.exitCode = 1;
   }
 }

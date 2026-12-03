@@ -48,11 +48,32 @@ any existing automation branch owns only the generated paths and no
 project-authored skill, restores the validated skill snapshot there except the
 project-authored skills, regenerates the block in the branch's own
 `AGENTS.md`, and pushes a new commit when its content differs.
-An unchanged rerun reuses the existing commit. It creates or updates a draft PR.
-It uses no force push and has no merge operation. The publish job declares `actions: read` as its explicit
+An unchanged rerun reuses the existing commit. It creates or updates a draft PR,
+and when it adds a commit to a PR someone marked ready, it returns that PR to
+draft. It uses no force push and has no merge operation. The publish job declares `actions: read` as its explicit
 artifact-read capability. The default same-run artifact transport also uses
 runtime-scoped credentials; upload therefore does not require `actions: write`,
 and the refresh job remains `contents: read` only.
+
+## Checks on the pull request
+
+A pull request opened with the workflow's `GITHUB_TOKEN` starts no
+`pull_request` runs, or holds them for approval, so a required check never
+reports. When the caller sets `ci-workflow`, a separate `checks` job, the only
+one with `actions: write`, starts that workflow on the refresh branch with
+`workflow_dispatch` once per branch head. GitHub allows the workflow's token to
+start `workflow_dispatch` runs, so no extra token or secret is needed, and the
+run's checks attach to the head commit the pull request shows.
+
+## A blocked run
+
+A refresh that stops, such as when upstream deleted a skill the project locks,
+or a publish or dispatch that fails, ends red. The `report` job, the only one
+with `issues: write`, then opens one issue in the consumer titled
+`Project Agent Skills refresh is blocked (<pr-branch>)`. It holds the failing
+job's message, the run link and the fix, and a later run that finishes closes
+it. A failing job writes its message to the job environment, which a composite
+action's failure does not hide, and the next step turns it into a job output.
 
 ## AGENTS.md skills block
 

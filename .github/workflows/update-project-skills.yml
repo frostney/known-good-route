@@ -28,6 +28,15 @@ on:
         required: false
         type: string
         default: "automation/update-agent-skills"
+      ci-workflow:
+        description: >-
+          File name of the caller's CI workflow (for example ci.yml), started
+          with workflow_dispatch on the pull-request branch so its checks report
+          on the branch head. The workflow must declare workflow_dispatch.
+          Empty starts none.
+        required: false
+        type: string
+        default: ""
       pr-title:
         description: Conventional Commit title for the draft pull request.
         required: false
@@ -57,6 +66,7 @@ jobs:
     outputs:
       changed: ${{ steps.refresh.outputs.changed }}
       source_sha: ${{ steps.refresh.outputs.source_sha }}
+      failure_reason: ${{ steps.failure.outputs.reason }}
     steps:
       - name: Check out caller repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -82,6 +92,15 @@ jobs:
           normalize-lock-hashes: ${{ inputs.normalize-lock-hashes }}
           artifact-directory: ${{ runner.temp }}/project-skills-update
 
+      - name: Record why the refresh stopped
+        id: failure
+        if: failure()
+        run: |
+          delimiter="KGR_EOF_${RANDOM}${RANDOM}"
+          {
+            printf 'reason<<%s\n%s\n%s\n' "$delimiter" "$KGR_FAILURE_REASON" "$delimiter"
+          } >> "$GITHUB_OUTPUT"
+
       - name: Upload immutable refresh artifact
         if: steps.refresh.outputs.changed == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -99,6 +118,10 @@ jobs:
       actions: read
       contents: write
       pull-requests: write
+    outputs:
+      head_sha: ${{ steps.publish.outputs.head_sha }}
+      pr_url: ${{ steps.publish.outputs.pr_url }}
+      failure_reason: ${{ steps.failure.outputs.reason }}
     steps:
       - name: Check out exact refresh base
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -131,6 +154,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
+      - name: Record why the publish stopped
+        id: failure
+        if: failure()
+        run: |
+          delimiter="KGR_EOF_${RANDOM}${RANDOM}"
+          {
+            printf 'reason<<%s\n%s\n%s\n' "$delimiter" "$KGR_FAILURE_REASON" "$delimiter"
+          } >> "$GITHUB_OUTPUT"
+
       - name: Report draft pull request
         run: |
           printf 'Draft PR: %s\nHead: %s\n' \
@@ -139,3 +171,69 @@ jobs:
         env:
           KGR_HEAD_SHA: ${{ steps.publish.outputs.head_sha }}
           KGR_PR_URL: ${{ steps.publish.outputs.pr_url }}
+
+  checks:
+    if: inputs.ci-workflow != '' && needs.publish.result == 'success'
+    needs: publish
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: read
+    outputs:
+      failure_reason: ${{ steps.failure.outputs.reason }}
+    steps:
+      - name: Set up Node
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+
+      - name: Start CI on the pull-request branch
+        uses: $/.github/actions/update-project-skills
+        with:
+          mode: dispatch-ci
+          ci-workflow: ${{ inputs.ci-workflow }}
+          head-sha: ${{ needs.publish.outputs.head_sha }}
+          pr-branch: ${{ inputs.pr-branch }}
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Record why the dispatch stopped
+        id: failure
+        if: failure()
+        run: |
+          delimiter="KGR_EOF_${RANDOM}${RANDOM}"
+          {
+            printf 'reason<<%s\n%s\n%s\n' "$delimiter" "$KGR_FAILURE_REASON" "$delimiter"
+          } >> "$GITHUB_OUTPUT"
+
+  report:
+    if: always() && needs.refresh.result != 'cancelled'
+    needs: [refresh, publish, checks]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Set up Node
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+
+      - name: Open, update or close the blocked-refresh issue
+        uses: $/.github/actions/update-project-skills
+        with:
+          mode: report
+          pr-branch: ${{ inputs.pr-branch }}
+          refresh-result: ${{ needs.refresh.result }}
+          refresh-reason: ${{ needs.refresh.outputs.failure_reason }}
+          publish-result: ${{ needs.publish.result }}
+          publish-reason: ${{ needs.publish.outputs.failure_reason }}
+          checks-result: ${{ needs.checks.result }}
+          checks-reason: ${{ needs.checks.outputs.failure_reason }}
+          run-url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
