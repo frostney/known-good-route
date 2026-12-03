@@ -837,7 +837,14 @@ export function blockedIssueTitle(branch) {
 /** The fix to offer for a failure, from the message the failing step wrote. */
 export function blockedFix(failure) {
   const reason = failure.reason ?? "";
-  if (/deleted or renamed upstream|changed the project skill inventory|could not verify upstream deletions/.test(reason)) {
+  if (/could not verify upstream deletions/.test(reason)) {
+    return [
+      "The skills CLI could not check one of the locked sources for upstream deletions, so the refresh stopped rather than guess. No skill is known to be deleted.",
+      "Read the message above for the named skills, check that their source repositories are reachable and still exist, then run the workflow again from the Actions tab. If it keeps failing, follow the runbook's diagnosis for an incomplete upstream check, and migrate a skill only once its source history shows it was deleted or renamed.",
+      `See [Diagnose a failed run](${RUNBOOK_URL}#diagnose-a-failed-run).`,
+    ].join("\n\n");
+  }
+  if (/deleted or renamed upstream|changed the project skill inventory/.test(reason)) {
     return [
       "Upstream deleted, renamed or folded a skill this project locks, so the scheduled refresh stops instead of discarding it.",
       "Migrate it with `/known-good-route:maintain-project-skills`: it reads the lock entry, checks the source repository's history for what replaced the skill, and removes the old copy and adds the replacement with the pinned skills CLI. Do not edit the copies or the lock by hand.",
@@ -869,7 +876,7 @@ export async function reportRun(options) {
       "gh",
       [
         "issue", "list", "--state", "open", "--author", "app/github-actions",
-        "--json", "number,title", "--limit", "100",
+        "--json", "number,title", "--limit", "1000",
       ],
       { cwd: repositoryRoot },
     ).stdout,

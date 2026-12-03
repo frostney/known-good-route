@@ -992,7 +992,9 @@ describe("CI dispatch and blocked-refresh report", () => {
 
   test("names the fix that matches the failing job", () => {
     expect(blockedFix({ job: "refresh", reason: "Automated refresh changed the project skill inventory" })).toContain("maintain-project-skills");
-    expect(blockedFix({ job: "refresh", reason: "x could not verify upstream deletions for: a" })).toContain("Migrate");
+    const unverified = blockedFix({ job: "refresh", reason: "x could not verify upstream deletions for: a" });
+    expect(unverified).toContain("No skill is known to be deleted");
+    expect(unverified).not.toContain("/known-good-route:maintain-project-skills");
     expect(blockedFix({ job: "checks", reason: "gh workflow run failed" })).toContain("workflow_dispatch");
     expect(blockedFix({ job: "publish", reason: "Existing PR branch contains files outside" })).toContain("Diagnose a failed run");
   });

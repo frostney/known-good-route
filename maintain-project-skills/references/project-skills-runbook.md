@@ -76,6 +76,7 @@ only the relevant `with` block:
       repair-find-skills: true
       normalize-lock-hashes: true
       pr-branch: "automation/update-paddy-agent-skills"
+      ci-workflow: "ci.yml"
       pr-title: "chore(paddy): refresh project Agent Skills"
 ```
 
