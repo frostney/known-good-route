@@ -50,13 +50,13 @@ workflow. A `recoverable` result names a cancelled duplicate run that GitHub
 counts in place of an older run that passed: rerun it with the command the
 result gives and await `checks-terminal` again on the same head, one rerun
 at a time when it names several. A `stalled` result means GitHub started no
-workflow for the head and never computed the PR's mergeability: dispatch on
-the head's branch the candidate workflows it names that give the PR its
-checks, after reading what each one's dispatch does and checking that its jobs
-run rather than skip outside `pull_request` events, and await
-`checks-terminal` again on the same head. Report the stall when there is no
-candidate, a required workflow cannot be dispatched, or a needed one's file
-could not be read (`unread`). The PR
+workflow for the head and never computed the PR's mergeability: close and
+reopen the PR, which sends the event its workflows start from, and await
+`checks-terminal` again on the same head. A workflow run dispatched with
+`workflow_dispatch` is an early signal only, since GitHub does not evaluate
+its checks for a required status check, and a run held as `action_required`
+(a PR opened or updated with `GITHUB_TOKEN`) is approved with the command the
+wait names. Report the stall when the PR still has no run. The PR
 stays pending until that wait reports `satisfied`. A `recoverable` rerun needs
 no decision from the person, and the cancelled run never justifies bypassing a
 required check.

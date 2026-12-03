@@ -2533,8 +2533,11 @@ class WaitCommandsTest(unittest.TestCase):
         self.assertIn("take workflow_dispatch are ci.yml, runtime.yml", output["reason"])
         self.assertIn("`gh workflow run FILE --repo owner/repo --ref layer-4`", output["reason"])
         self.assertIn("a dispatch can do more than a pull request run", output["reason"])
+        self.assertIn("close and reopen the pull request (`gh pr close <number> --repo owner/repo`", output["reason"])
+        self.assertIn("gives an early signal only", output["reason"])
+        self.assertIn("does not evaluate a dispatched run's checks for a pull request's required status checks", output["reason"])
         self.assertIn("pull request workflows without workflow_dispatch: bench.yml, docs.yml", output["reason"])
-        self.assertIn("treat a dispatched run whose jobs all skipped as no evidence", output["reason"])
+        self.assertIn("a dispatched run whose jobs all skipped is no evidence", output["reason"])
         self.assertNotIn("deploy.yml", output["reason"])
         _, inspected = self.run_json(
             DELIVERY, "inspect", "checks-terminal", "--repo", "owner/repo", "--pr", "7",
@@ -2630,6 +2633,7 @@ class WaitCommandsTest(unittest.TestCase):
         _, output = self.census_wait("--state", str(state))
         self.assertEqual(output["state"], "stalled", output["reason"])
         self.assertIn("none of the workflows that run for pull requests takes workflow_dispatch", output["reason"])
+        self.assertIn("close and reopen the pull request", output["reason"])
 
     def test_a_silent_head_whose_mergeability_github_computed_keeps_waiting(self) -> None:
         self.silent_pull(mergeable="MERGEABLE")
@@ -2649,6 +2653,7 @@ class WaitCommandsTest(unittest.TestCase):
         _, output = self.census_wait("--state", str(state))
         self.assertEqual(output["state"], "stalled", output["reason"])
         self.assertIn("in a fork", output["reason"])
+        self.assertIn("close and reopen the pull request", output["reason"])
         self.assertNotIn("gh workflow run", output["reason"])
         self.assertEqual(output["observation"]["noRuns"]["dispatch"]["fork"], True)
 
@@ -2921,6 +2926,32 @@ class WaitCommandsTest(unittest.TestCase):
         self.assertEqual(output["state"], "satisfied")
         self.assertEqual(output["metrics"]["observations"], 2)
         self.assertEqual(len(output["observation"]["runs"]), 2)
+
+    def test_a_pull_request_wait_satisfied_by_a_dispatched_run_says_github_does_not_evaluate_it(self) -> None:
+        self.write_scenario(census=[census(
+            workflow_run(101, matrix_jobs(3)),
+            workflow_run(202, matrix_jobs(2, run_id=202), name="ci", event="workflow_dispatch", workflow_id=9),
+        )])
+        result, output = self.census_wait()
+        self.assertEqual(output["state"], "satisfied", output["reason"])
+        self.assertIn("1 of them came from workflow_dispatch", output["reason"])
+        self.assertIn("does not evaluate for a pull request's required status checks", output["reason"])
+        self.assertIn("gh pr checks", output["reason"])
+
+    def test_a_pull_request_wait_without_a_dispatched_run_adds_no_such_note(self) -> None:
+        self.write_scenario(census=[census(workflow_run(101, matrix_jobs(3)))])
+        _, output = self.census_wait()
+        self.assertEqual(output["state"], "satisfied", output["reason"])
+        self.assertNotIn("workflow_dispatch", output["reason"])
+
+    def test_a_held_run_is_reported_with_the_command_that_approves_it(self) -> None:
+        self.write_scenario(census=[census(
+            workflow_run(303, [], name="ci", conclusion="action_required"),
+        )])
+        _, output = self.census_wait()
+        self.assertEqual(output["state"], "changed", output["reason"])
+        self.assertIn("ci: action_required (held for approval", output["reason"])
+        self.assertIn("gh api -X POST repos/OWNER/REPO/actions/runs/303/approve", output["reason"])
 
     def test_all_workflows_counts_only_the_newest_run_of_a_workflow_and_event(self) -> None:
         # A second event for the same head cancelled run 101; run 102 replaced it.

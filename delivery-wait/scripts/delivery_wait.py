@@ -1343,7 +1343,12 @@ def workflow_failures(observation: dict[str, Any]) -> list[str]:
             continue
         conclusion = run.get("conclusion")
         if run.get("status") == "completed" and conclusion and conclusion not in PASSING_WORKFLOW_CONCLUSIONS:
-            failures.append(f"{run.get('name')}: {conclusion}")
+            held = (
+                f" (held for approval: a pull request opened or updated with GITHUB_TOKEN gets its runs held; approve it "
+                f"with `gh api -X POST repos/OWNER/REPO/actions/runs/{run['id']}/approve`)"
+                if conclusion == "action_required" else ""
+            )
+            failures.append(f"{run.get('name')}: {conclusion}{held}")
         for job in run.get("jobs", []):
             conclusion = job.get("conclusion")
             terminal = job.get("status") == "completed" or job.get("completedAt") is not None
@@ -1360,16 +1365,18 @@ def stalled_reason(stalled: dict[str, Any], repo: str) -> str:
         f"GitHub has started no workflow run for the head since {stalled['since']} and has not computed the "
         "pull request's mergeability, so it has not sent the pull_request event its workflows start from"
     )
+    reason += (
+        f"; close and reopen the pull request (`gh pr close <number> --repo {repo}`, then `gh pr reopen <number> "
+        f"--repo {repo}`), which sends that event, and wait again on the same head"
+    )
     if dispatch.get("fork"):
         reason += "; the head's branch is in a fork, where this repository cannot start a workflow by hand"
     elif dispatch["candidates"]:
         reason += (
             f"; the workflows that run for pull requests and take workflow_dispatch are {', '.join(dispatch['candidates'])}: "
-            f"start the ones that give the pull request its checks with `gh workflow run FILE --repo {repo} --ref "
-            f"{dispatch['branch']}` once you have read what their workflow_dispatch does, since a dispatch can do more "
-            "than a pull request run, such as deploying, and that their jobs run rather than skip outside pull_request "
-            "events; then wait again on the same head, whose census counts those runs, and treat a dispatched run whose "
-            "jobs all skipped as no evidence"
+            f"`gh workflow run FILE --repo {repo} --ref {dispatch['branch']}` gives an early signal only, since GitHub does "
+            "not evaluate a dispatched run's checks for a pull request's required status checks, and a dispatch can do "
+            "more than a pull request run, such as deploying; a dispatched run whose jobs all skipped is no evidence"
         )
     else:
         reason += "; none of the workflows that run for pull requests takes workflow_dispatch, so none can be started by hand"
@@ -1584,7 +1591,13 @@ class WorkflowCensusGate:
             f"; GitHub's run listing for the head left out {len(lag['readById'])} runs, "
             "read by id from the commit's check suites (listingLag)" if lag.get("readById") else ""
         )
-        return "satisfied", f"all {summary} on the head succeeded across two identical observations{uncounted}{lagged}"
+        dispatched = [run for run in runs if run.get("event") == "workflow_dispatch"] if self.silent is not None else []
+        early = (
+            f"; {len(dispatched)} of them came from workflow_dispatch, whose checks GitHub does not evaluate for a pull "
+            "request's required status checks, so confirm the required checks with `gh pr checks` or the pull "
+            "request's mergeability before calling it ready" if dispatched else ""
+        )
+        return "satisfied", f"all {summary} on the head succeeded across two identical observations{uncounted}{lagged}{early}"
 
 
 def workflow_snapshot(gh: Gh, repo: str, run_id: int) -> dict[str, Any]:
