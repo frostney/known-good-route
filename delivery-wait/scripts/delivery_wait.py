@@ -278,26 +278,36 @@ def actions_suites(gh: Gh, repo: str, sha: str, rest_page_size: int) -> dict[int
     owner, name = repo_parts(repo)
     try:
         suites: dict[int, int | None] = {}
-        after, cursors = None, set()
+        after, cursors, total, seen = None, set(), None, set()
         for _ in range(SUITE_PAGE_LIMIT):
             data = gh.graphql(COMMIT_SUITES_QUERY, {"owner": owner, "name": name, "oid": sha, "after": after})
             commit = (data.get("repository") or {}).get("object")
             if commit is None:
                 return {}
             page = commit.get("checkSuites") if isinstance(commit, dict) else None
+            # A page that is missing or changes its count is a read to retry, never the end of the list.
             if (not isinstance(commit, dict) or commit.get("__typename") != "Commit" or commit.get("oid") != sha
-                    or not isinstance(page, dict) or not isinstance(page.get("nodes"), list)):
+                    or not isinstance(page, dict) or not isinstance(page.get("nodes"), list)
+                    or type(page.get("totalCount")) is not int):
                 raise TransientError(f"commit {sha}'s check suites page after {after!r} is incomplete")
+            if total is not None and page["totalCount"] != total:
+                raise TransientError(f"commit {sha}'s check suite count changed while it was read")
+            total = page["totalCount"]
             for node in page["nodes"]:
+                if not isinstance(node, dict) or type(node.get("databaseId")) is not int:
+                    raise TransientError(f"commit {sha} has a check suite without an id")
+                if node["databaseId"] in seen:
+                    raise TransientError(f"commit {sha}'s check suites list suite {node['databaseId']} twice")
+                seen.add(node["databaseId"])
                 # A fork's suites can sit on the same commit; only this repository's runs are its census.
                 if str((node.get("repository") or {}).get("nameWithOwner") or "").lower() != repo.lower():
                     continue
-                if type(node.get("databaseId")) is not int:
-                    raise TransientError(f"commit {sha} has a check suite without an id")
                 run = (node.get("workflowRun") or {}).get("databaseId")
                 suites[node["databaseId"]] = run if type(run) is int else None
             info = page.get("pageInfo") or {}
             if not info.get("hasNextPage"):
+                if len(seen) != total:
+                    raise TransientError(f"commit {sha}'s check suites listed {len(seen)} of {total}")
                 return suites
             after = info.get("endCursor")
             if not after or after in cursors:
@@ -1465,6 +1475,15 @@ class WorkflowCensusGate:
         if failures:
             self.previous = None
             return "changed", "a workflow run, job or check reached a non-success terminal result: " + "; ".join(failures)
+        lag = observation.get("listingLag") or {}
+        if lag.get("unread"):
+            # A run GitHub does not name may still be going and could share a
+            # rerun's concurrency group, so it holds recovery as well as success.
+            self.previous = None
+            return "waiting", (
+                f"GitHub's run listing for the head leaves out the workflow runs of its GitHub Actions check suites "
+                f"{', '.join(map(str, lag['unread']))}, and GitHub does not name those runs yet"
+            )
         runs = deciding_runs(observation)
         # Superseded and unbound runs count too: a rerun could cancel any
         # active run that shares its concurrency group.
@@ -1518,13 +1537,7 @@ class WorkflowCensusGate:
             if self.silent is not None:
                 self.silent.stalled()
             return "stalled", stalled_reason(stalled, self.repo)
-        lag = observation.get("listingLag") or {}
-        if lag.get("unread"):
-            reason = (
-                f"GitHub's run listing for the head leaves out the workflow runs of its GitHub Actions check suites "
-                f"{', '.join(map(str, lag['unread']))}, and GitHub does not name those runs yet"
-            )
-        elif not runs:
+        if not runs:
             reason = "no workflow runs have appeared for the head"
             if stalled.get("mergeable") == "UNKNOWN":
                 reason += (f" since {stalled['since']}" if stalled.get("since") else "") + (

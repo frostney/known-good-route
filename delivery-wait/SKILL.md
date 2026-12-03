@@ -243,7 +243,10 @@ requires its own identity flags, which `--help` also lists:
     listing left out (`suites`), the runs read by id (`readById`) and the
     suites whose run GitHub does not name yet (`unread`), and a `satisfied`
     reason says how many runs were read by id. While a suite is `unread` the
-    census waits, naming it, and the head is not silent. While GraphQL is
+    census waits, naming it: its run may still be going, so a cancelled
+    duplicate is not yet `recoverable`, and the head is not silent. A suite
+    listing that is incomplete, overlaps or changes its count while it is
+    read is read again, never taken as the whole. While GraphQL is
     rate limited, REST names the suites but not their runs, so each one the
     listing leaves out is `unread` until GraphQL answers again.
   - `--all-workflows` does not cover commit statuses or check runs from other
@@ -316,7 +319,8 @@ all skipped is no evidence. A workflow without `workflow_dispatch`
 cannot start that way; if it is required, if a needed one is in `unread`, or
 if there is no candidate, as for a fork's branch, report the stall. `invalidated` means the
 expected head, ref, or saved identity no longer matches, `timed-out` means the
-deadline passed, its reason ending with what the wait still waited for, and `cancelled` means the wait was interrupted. These exit 0;
+deadline passed, its reason giving what the wait still waited for and, when its
+last read failed or GitHub's budget held the next one, why it read no more, and `cancelled` means the wait was interrupted. These exit 0;
 `operational-error` exits 2. `inspect` can also report `waiting`.
 
 GitHub moves a pull request's head to a pushed commit some seconds after

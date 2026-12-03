@@ -64,7 +64,7 @@ if "--header" in args:
 args = [arg.removeprefix("https://api.github.com/") for arg in args if arg != "--include"]
 with open(os.environ["FAKE_GH_COUNTER"] + ".log", "a") as log:
     log.write(json.dumps({"args": args, "etag": sent_etag, "at": time.time()}) + "\n")
-if counter < scenario.get("transientFailures", 0):
+if counter < scenario.get("transientFailures", 0) or counter >= scenario.get("failFrom", float("inf")):
     if "transientUntil" in scenario:
         # Fail only once that moment has come, as a slow failing read does.
         sleep_until(scenario["transientUntil"])
@@ -170,8 +170,16 @@ if args[:2] == ["api", "graphql"]:
             suites = [{"databaseId": run["check_suite_id"], "workflowRun": {"databaseId": run["id"]}}
                       for run in listed if run.get("check_suite_id") is not None]
         nodes = [{"repository": {"nameWithOwner": "owner/repo"}, **suite} for suite in suites]
-        output({"data":{"repository":{"object":{"__typename":"Commit","oid":request["variables"]["oid"],
-                "checkSuites":{"totalCount":len(nodes),"pageInfo":{"hasNextPage":False,"endCursor":None},"nodes":nodes}}}}})
+        page = {"totalCount":len(nodes),"pageInfo":{"hasNextPage":False,"endCursor":None},"nodes":nodes}
+        if "suitePages" in scenario:
+            # Pages as GitHub might send them, the cursor "pN" asking for page N.
+            index = int((request["variables"].get("after") or "p0")[1:])
+            given = scenario["suitePages"][index]
+            nodes = [{"repository": {"nameWithOwner": "owner/repo"}, **suite} for suite in given["nodes"]]
+            following = index + 1 < len(scenario["suitePages"])
+            page = {"totalCount": given["totalCount"], "nodes": nodes,
+                    "pageInfo": {"hasNextPage": following, "endCursor": f"p{index + 1}" if following else None}}
+        output({"data":{"repository":{"object":{"__typename":"Commit","oid":request["variables"]["oid"],"checkSuites":page}}}})
     if "releaseAssets" in query:
         output({"data":{"repository":scenario["tag"]}})
     if "object(oid:" in query and "commitPages" in scenario:
@@ -3452,7 +3460,7 @@ class WaitCommandsTest(unittest.TestCase):
         state = census(*listed, *hidden)
         state["runPages"] = census(*listed)["runPages"]
         suites = [{"databaseId": item["run"]["check_suite_id"], "workflowRun": {"databaseId": item["run"]["id"]}}
-                  for item in [*listed, *hidden]]
+                  for item in [*listed, *hidden] if item["run"].get("check_suite_id") is not None]
         suites += [{"databaseId": suite, "workflowRun": None} for suite in unread]
         return dict(census=[state], suites=suites,
                     runsById={str(item["run"]["id"]): item["run"] for item in hidden}, **scenario)
@@ -3493,6 +3501,45 @@ class WaitCommandsTest(unittest.TestCase):
         self.assertEqual(output["state"], "timed-out", output["reason"])
         self.assertNotIn("noRuns", output["observation"])
         self.assertIn("check suites 502", output["reason"])
+
+    def test_a_run_github_does_not_name_holds_a_cancelled_duplicate_rerun(self) -> None:
+        # The unnamed run may still be going and share the rerun's concurrency group.
+        self.write_scenario(**self.lagging(list(self.cancelled_duplicate()), [], unread=[999]))
+        _, output = self.census_wait(deadline=self.short_deadline())
+        self.assertEqual(output["state"], "timed-out", output["reason"])
+        self.assertIn("check suites 999", output["reason"])
+        self.assertNotIn("rerun", output["reason"])
+
+    def test_an_incomplete_or_overlapping_suite_census_is_read_again(self) -> None:
+        listed = workflow_run(101, matrix_jobs(2), check_suite_id=501)
+        suite = lambda number, run=None: {"databaseId": number, "workflowRun": {"databaseId": run} if run else None}
+        for label, pages, error in (
+            ("short", [{"totalCount": 2, "nodes": [suite(501, 101)]}], "listed 1 of 2"),
+            ("overlapping", [{"totalCount": 2, "nodes": [suite(501, 101)]}, {"totalCount": 2, "nodes": [suite(501, 101)]}],
+             "list suite 501 twice"),
+            ("count changed", [{"totalCount": 2, "nodes": [suite(501, 101)]}, {"totalCount": 3, "nodes": [suite(502)]}],
+             "count changed"),
+        ):
+            with self.subTest(label):
+                self.reset_census()
+                self.write_scenario(**self.lagging([listed], []), suitePages=pages)
+                _, output = self.census_wait(deadline=self.short_deadline())
+                # Without a complete suite census the one listed run would be the whole census.
+                self.assertEqual(output["state"], "timed-out", output["reason"])
+                self.assertIn(error, output["reason"])
+                self.assertGreater(output["metrics"]["retries"], 0)
+
+    def test_a_failed_last_read_keeps_what_the_wait_still_waited_for(self) -> None:
+        self.write_scenario(pull=pull("b111111111111111111111111111111111111111", []), failFrom=1)
+        state = self.directory / "merge.json"
+        arguments = (DELIVERY, "wait", "pr-merged", "--repo", "owner/repo", "--pr", "7",
+                     "--head", "b111111111111111111111111111111111111111", "--interval", "0.05", "--state", str(state))
+        _, output = self.run_json(*arguments, "--deadline", self.short_deadline())
+        self.assertEqual(output["state"], "timed-out")
+        self.assertTrue(output["reason"].startswith("deadline reached; pull request remains open; the last read failed: "), output["reason"])
+        # A resumed wait whose every read fails still knows it from the checkpoint.
+        _, output = self.run_json(*arguments, "--deadline", self.short_deadline())
+        self.assertTrue(output["reason"].startswith("deadline reached; pull request remains open; the last read failed: "), output["reason"])
 
     def test_the_listing_is_checked_against_rest_check_suites_while_graphql_is_rate_limited(self) -> None:
         self.write_scenario(**self.lagging([workflow_run(101, matrix_jobs(2), check_suite_id=501)], [], suitesRateLimited=True,
