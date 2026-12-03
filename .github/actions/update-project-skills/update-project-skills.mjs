@@ -981,17 +981,20 @@ export async function main(argv = process.argv.slice(2)) {
       process.stdout.write("The run was cancelled; the blocked-refresh issue is left as it is.\n");
       return;
     }
+    const failures = jobs.filter((entry) => entry.result === "failure");
     const result = await reportRun({
       branch: values.branch,
-      failures: jobs.filter((entry) => entry.result === "failure"),
+      failures,
       repositoryRoot,
       runUrl: process.env.KGR_RUN_URL ?? "",
     });
     process.stdout.write(`Blocked-refresh issue: ${result.action}\n`);
     if (result.action === "unavailable") {
       process.stdout.write(
-        "This repository has issues disabled, so no issue can be opened or closed for a blocked refresh; "
-        + "the failed job above is the only signal. Enable issues to get one.\n",
+        failures.length > 0
+          ? "This repository has issues disabled, so no issue can be opened for the blocked refresh; "
+            + "the failed job above is the only signal. Enable issues to get one.\n"
+          : "This repository has issues disabled, so there is no blocked-refresh issue to close; the refresh ran to the end.\n",
       );
     }
     return;
