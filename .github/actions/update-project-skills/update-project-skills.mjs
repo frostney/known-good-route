@@ -818,6 +818,13 @@ export function blockedFix(failure) {
       `The steps are in the runbook under [Migrate a deleted or renamed skill](${RUNBOOK_URL}#migrate-a-deleted-or-renamed-skill).`,
     ].join("\n\n");
   }
+  if (failure.job === "publish" && /GitHub Actions is not permitted to create or approve pull requests/.test(reason)) {
+    return [
+      "GitHub is set not to let Actions open pull requests in this repository, so the publish job cannot open the refresh pull request.",
+      "Turn on **Allow GitHub Actions to create and approve pull requests** under Settings, Actions, General, Workflow permissions, or run `gh api -X PUT repos/<owner>/<repo>/actions/permissions/workflow -F can_approve_pull_request_reviews=true`. An organization policy can keep the repository setting off; change it there first. Then run the workflow again from the Actions tab.",
+      `See [Diagnose a failed run](${RUNBOOK_URL}#diagnose-a-failed-run).`,
+    ].join("\n\n");
+  }
   return [
     "Read the failing step's log in the run linked above, then follow the matching branch of the runbook under "
       + `[Diagnose a failed run](${RUNBOOK_URL}#diagnose-a-failed-run).`,
