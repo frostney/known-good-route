@@ -781,7 +781,7 @@ def wait_for_transition(
             if stopped:
                 observation = prior.get("observation", {}) if prior else {}
                 result = result_envelope(kind, "cancelled", identity, observation, metrics, "interrupted")
-                save(state_path, {"schemaVersion": 1, "kind": kind, "identity": identity, "observation": observation, "digest": prior.get("digest") if prior else None, "updatedAt": utc_now(), "terminalResult": result})
+                save(state_path, {"schemaVersion": 1, "kind": kind, "identity": identity, "observation": observation, "digest": prior.get("digest") if prior else None, "reason": last_reason, "updatedAt": utc_now(), "terminalResult": result})
                 return result
             if held is not None and time.time() >= deadline:
                 observation = prior.get("observation", {}) if prior else {}

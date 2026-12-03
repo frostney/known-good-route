@@ -3480,7 +3480,7 @@ class WaitCommandsTest(unittest.TestCase):
                 self.assertEqual(output["state"], "satisfied", output["reason"])
                 self.assertEqual([run["id"] for run in output["observation"]["runs"]], [101, 202])
                 self.assertEqual(output["observation"]["listingLag"], {"suites": [501, 502], "readById": [101, 202], "unread": []})
-                self.assertIn("GitHub's run listing for the head left out 2 of these runs, read by id", output["reason"])
+                self.assertIn("GitHub's run listing for the head left out 2 runs, read by id", output["reason"])
                 self.assertNotIn("noRuns", output["observation"])
 
     def test_all_workflows_waits_for_a_run_the_listing_leaves_out_and_github_does_not_name(self) -> None:
@@ -3534,11 +3534,31 @@ class WaitCommandsTest(unittest.TestCase):
         state = self.directory / "merge.json"
         arguments = (DELIVERY, "wait", "pr-merged", "--repo", "owner/repo", "--pr", "7",
                      "--head", "b111111111111111111111111111111111111111", "--interval", "0.05", "--state", str(state))
-        _, output = self.run_json(*arguments, "--deadline", self.short_deadline())
+        # The first read must succeed before the deadline, so the helper gets room to start.
+        room = (datetime.now(timezone.utc) + timedelta(seconds=STARTUP_ROOM)).isoformat()
+        _, output = self.run_json(*arguments, "--deadline", room)
         self.assertEqual(output["state"], "timed-out")
         self.assertTrue(output["reason"].startswith("deadline reached; pull request remains open; the last read failed: "), output["reason"])
         # A resumed wait whose every read fails still knows it from the checkpoint.
         _, output = self.run_json(*arguments, "--deadline", self.short_deadline())
+        self.assertTrue(output["reason"].startswith("deadline reached; pull request remains open; the last read failed: "), output["reason"])
+
+    def test_an_interrupted_wait_keeps_what_it_still_waited_for(self) -> None:
+        self.write_scenario(pull=pull("b111111111111111111111111111111111111111", []))
+        state = self.directory / "merge.json"
+        arguments = [sys.executable, str(DELIVERY), "wait", "pr-merged", "--repo", "owner/repo", "--pr", "7",
+                     "--head", "b111111111111111111111111111111111111111", "--interval", "0.05", "--state", str(state), "--json"]
+        process = subprocess.Popen([*arguments, "--deadline", self.deadline()], cwd=self.directory, env=self.environment,
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        end = time.monotonic() + WAIT_GUARD
+        while time.monotonic() < end and "remains open" not in (state.read_text() if state.exists() else ""):
+            time.sleep(0.05)
+        process.terminate()
+        stdout, _ = process.communicate(timeout=PROCESS_GUARD)
+        self.assertEqual(json.loads(stdout)["state"], "cancelled")
+        # Resumed with GitHub unreachable, it still says what it waited for.
+        self.write_scenario(pull=pull("b111111111111111111111111111111111111111", []), failFrom=0)
+        _, output = self.run_json(*arguments[1:-1], "--deadline", self.short_deadline())
         self.assertTrue(output["reason"].startswith("deadline reached; pull request remains open; the last read failed: "), output["reason"])
 
     def test_the_listing_is_checked_against_rest_check_suites_while_graphql_is_rate_limited(self) -> None:

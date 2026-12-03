@@ -1581,7 +1581,7 @@ class WorkflowCensusGate:
             "were not counted (unboundRuns)" if unbound else ""
         )
         lagged = (
-            f"; GitHub's run listing for the head left out {len(lag['readById'])} of these runs, "
+            f"; GitHub's run listing for the head left out {len(lag['readById'])} runs, "
             "read by id from the commit's check suites (listingLag)" if lag.get("readById") else ""
         )
         return "satisfied", f"all {summary} on the head succeeded across two identical observations{uncounted}{lagged}"
