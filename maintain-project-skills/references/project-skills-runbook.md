@@ -159,6 +159,14 @@ already select it.
   runs; a `pull_request` run with `action_required` is held for approval.
   Approve it as above. A green dispatched run does not clear the requirement,
   and the merge refuses with "Required status check is expected".
+- Existing branch ownership failure: preserve the foreign changes and select a
+  dedicated automation branch. Never force-push or delete work to satisfy the
+  updater.
+- No-change run: confirm the refresh job passed. The absent publish job is the
+  expected terminal state.
+- `AGENTS.md` block failure: a corrupt or repeated marker, or an installed
+  skill with an invalid `agents-role` or `agents-text`, stops the run. Fix the
+  marker or the declaration; never hand-edit text between the markers.
 
 ## Declare a skill's role in AGENTS.md
 

@@ -76,7 +76,7 @@ stayed blocked.
 ## A blocked run
 
 A refresh that stops, such as when upstream deleted a skill the project locks,
-or a publish or dispatch that fails, ends red. The `report` job, the only one
+or a publish that fails, ends red. The `report` job, the only one
 with `issues: write`, then opens one issue in the consumer titled
 `Project Agent Skills refresh is blocked (<pr-branch>)`. It holds the failing
 job's message, the run link and the fix, and a later run that finishes closes
