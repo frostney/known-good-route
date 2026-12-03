@@ -1021,6 +1021,7 @@ describe("blocked-refresh report", () => {
     const noPullRequests = blockedFix({ job: "publish", reason: "pull request create failed: GraphQL: GitHub Actions is not permitted to create or approve pull requests (createPullRequest)" });
     expect(noPullRequests).toContain("Allow GitHub Actions to create and approve pull requests");
     expect(noPullRequests).toContain("can_approve_pull_request_reviews=true");
+    expect(blockedFix({ job: "refresh", reason: "Other bot is not permitted to create or approve pull requests" })).not.toContain("Allow GitHub Actions");
   });
 
   test("keeps a fence in a failure message from ending the issue's code block", async () => {
