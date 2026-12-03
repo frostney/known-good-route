@@ -161,7 +161,6 @@ describe("skill loader", () => {
         "pull-requests": "write",
       });
       expect(caller.jobs.update.with["skills-root"]).toBe(".");
-      expect(caller.jobs.update.with["ci-workflow"]).toBe("ci.yml");
     } finally {
       await rm(installationRoot, { force: true, recursive: true });
     }

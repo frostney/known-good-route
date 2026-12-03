@@ -57,13 +57,22 @@ and the refresh job remains `contents: read` only.
 
 ## Checks on the pull request
 
-A pull request opened with the workflow's `GITHUB_TOKEN` starts no
-`pull_request` runs, or holds them for approval, so a required check never
-reports. When the caller sets `ci-workflow`, a separate `checks` job, the only
-one with `actions: write`, starts that workflow on the refresh branch with
-`workflow_dispatch` once per branch head. GitHub allows the workflow's token to
-start `workflow_dispatch` runs, so no extra token or secret is needed, and the
-run's checks attach to the head commit the pull request shows.
+A pull request opened with the workflow's `GITHUB_TOKEN` gets its
+`pull_request` runs created and held with `action_required`, so a required
+check does not report until someone approves them (`gh api -X POST
+repos/<owner>/<repo>/actions/runs/<run id>/approve`). A dispatched run does
+not stand in: GitHub evaluates the checks of workflow jobs for a pull request
+only when the run came from `push`, `pull_request` and a few other events, so a
+`workflow_dispatch` run's checks show on the head commit but leave a required
+check "expected" ([GitHub's required-checks troubleshooting](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks#checks-from-some-workflow-jobs-are-not-evaluated)).
+Observed on a refresh pull request whose head had a successful dispatched `ci`
+run that GitHub itself marked required for the pull request: the merge state
+stayed blocked.
+
+When the caller sets `ci-workflow`, a separate `checks` job, the only one with
+`actions: write`, starts that workflow on the refresh branch with
+`workflow_dispatch` once per branch head. That gives an early signal on the
+head, nothing more; leave it unset where the held run will be approved anyway.
 
 ## A blocked run
 

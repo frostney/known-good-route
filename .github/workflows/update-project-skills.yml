@@ -30,10 +30,12 @@ on:
         default: "automation/update-agent-skills"
       ci-workflow:
         description: >-
-          File name of the caller's CI workflow (for example ci.yml), started
-          with workflow_dispatch on the pull-request branch so its checks report
-          on the branch head. The workflow must declare workflow_dispatch.
-          Empty starts none.
+          File name of a workflow (for example ci.yml) started with
+          workflow_dispatch on the pull-request branch, for an early signal on
+          the head. It must declare workflow_dispatch. GitHub does not evaluate
+          its checks for the pull request, so it does not satisfy a required
+          status check; approve the held pull_request run for that. Empty
+          starts none.
         required: false
         type: string
         default: ""
