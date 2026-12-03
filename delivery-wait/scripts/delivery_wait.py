@@ -571,8 +571,9 @@ PASSING_WORKFLOW_CONCLUSIONS = {"success", "neutral", "skipped"}
 # required context expected on the head.
 DISPATCH_NOTE = (
     "workflow_dispatch checks are not evaluated by GitHub for a pull request's required status checks, so confirm "
-    "that every required context appears among the head's checks and that mergeStateStatus is not BLOCKED "
-    "(`gh pr view <number> --json statusCheckRollup,mergeStateStatus`) before calling the pull request ready"
+    "that every required context has a passed check from a run of another event, and once the pull request is ready "
+    "for review that mergeStateStatus is not BLOCKED by a required check "
+    "(`gh pr view <number> --json statusCheckRollup,mergeStateStatus`), before calling it ready"
 )
 
 

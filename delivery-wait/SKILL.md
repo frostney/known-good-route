@@ -324,10 +324,11 @@ the wait names them as failures; approve each with
 `gh api -X POST repos/OWNER/REPO/actions/runs/RUN_ID/approve` (or "Approve
 workflows to run" in the merge box), which starts the run, then wait again. A
 `satisfied` pull request wait whose checks include `workflow_dispatch` runs
-says so; confirm that every required context appears among the head's checks
-and that `mergeStateStatus` is not `BLOCKED`
-(`gh pr view N --json statusCheckRollup,mergeStateStatus`) before calling the
-pull request ready. If the pull request still
+says so; confirm that every required context has a passed check from a run of
+another event, and, once the pull request is ready for review, that
+`mergeStateStatus` is not `BLOCKED` by a required check
+(`gh pr view N --json statusCheckRollup,mergeStateStatus`), before calling it
+ready. If the pull request still
 has no run, report the stall. `invalidated` means the
 expected head, ref, or saved identity no longer matches, `timed-out` means the
 deadline passed, its reason giving what the wait still waited for and, when its
