@@ -793,77 +793,6 @@ export async function publishProjectSkills(options) {
   };
 }
 
-/**
- * Starts the caller's CI workflow on the refresh branch, for an early signal on
- * the head. A pull request opened with the workflow's own token gets its
- * pull_request runs held for approval, and GitHub allows that token to start a
- * workflow_dispatch run. The dispatched run's checks show on the head commit
- * but are not evaluated for the pull request, so they do not satisfy a required
- * status check; approving the held run does. A head that already has a dispatched run gets no
- * second one, so a rerun is harmless.
- */
-export async function dispatchCi(options) {
-  const repositoryRoot = resolve(options.repositoryRoot ?? process.cwd());
-  const workflow = (options.workflow ?? "").trim();
-  if (!workflow) return { dispatched: false, reason: "no ci-workflow input" };
-  if (!/^[A-Za-z0-9._-]+\.ya?ml$/.test(workflow)) {
-    throw new Error(`ci-workflow must be a workflow file name such as ci.yml, received ${workflow}`);
-  }
-  if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(options.headSha ?? "")) {
-    throw new Error("dispatch-ci needs the exact head SHA of the refresh branch");
-  }
-  const existing = parseJsonOutput(
-    run(
-      "gh",
-      [
-        "run", "list", "--workflow", workflow, "--branch", options.branch,
-        "--event", "workflow_dispatch", "--commit", options.headSha,
-        "--json", "databaseId", "--limit", "1",
-      ],
-      { cwd: repositoryRoot },
-    ).stdout,
-    "gh run list",
-  );
-  if (!Array.isArray(existing)) throw new Error("gh run list returned no list");
-  if (existing.length > 0) return { dispatched: false, reason: "head already has a dispatched run" };
-  // GitHub's run listing filtered by a commit can leave out finished runs for an
-  // hour while the commit's check suites still name them, so ask the suites too.
-  if (hasDispatchedRunInSuites(options, workflow, repositoryRoot)) {
-    return { dispatched: false, reason: "head already has a dispatched run" };
-  }
-  run("gh", ["workflow", "run", workflow, "--ref", options.branch], { cwd: repositoryRoot });
-  return { dispatched: true };
-}
-
-function hasDispatchedRunInSuites(options, workflow, repositoryRoot) {
-  const repository = options.repository ?? process.env.GH_REPO;
-  if (!repository) throw new Error("dispatch-ci needs the repository, as GH_REPO");
-  const suites = parseJsonOutput(
-    run(
-      "gh",
-      ["api", `repos/${repository}/commits/${options.headSha}/check-suites?per_page=100`],
-      { cwd: repositoryRoot },
-    ).stdout,
-    "gh api check-suites",
-  );
-  for (const suite of suites.check_suites ?? []) {
-    if (suite.app?.slug !== "github-actions") continue;
-    const runs = parseJsonOutput(
-      run(
-        "gh",
-        ["api", `repos/${repository}/actions/runs?check_suite_id=${suite.id}`],
-        { cwd: repositoryRoot },
-      ).stdout,
-      "gh api runs",
-    );
-    for (const entry of runs.workflow_runs ?? []) {
-      const path = String(entry.path ?? "").split("@")[0];
-      if (entry.event === "workflow_dispatch" && path.endsWith(`/${workflow}`)) return true;
-    }
-  }
-  return false;
-}
-
 const BLOCKED_TITLE_PREFIX = "Project Agent Skills refresh is blocked";
 const RUNBOOK_URL =
   "https://github.com/frostney/known-good-route/blob/main/maintain-project-skills/references/project-skills-runbook.md";
@@ -887,12 +816,6 @@ export function blockedFix(failure) {
       "Upstream deleted, renamed or folded a skill this project locks, so the scheduled refresh stops instead of discarding it.",
       "Migrate it with `/known-good-route:maintain-project-skills`: it reads the lock entry, checks the source repository's history for what replaced the skill, and removes the old copy and adds the replacement with the pinned skills CLI. Do not edit the copies or the lock by hand.",
       `The steps are in the runbook under [Migrate a deleted or renamed skill](${RUNBOOK_URL}#migrate-a-deleted-or-renamed-skill).`,
-    ].join("\n\n");
-  }
-  if (failure.job === "checks") {
-    return [
-      "The draft pull request is up to date, but its CI could not be started on the refresh branch.",
-      "Check that the workflow named by `ci-workflow` exists on the default branch, declares `workflow_dispatch`, and that the caller grants `actions: write`. Run it by hand from the Actions tab on the refresh branch meanwhile.",
     ].join("\n\n");
   }
   return [
@@ -1039,22 +962,8 @@ export async function main(argv = process.argv.slice(2)) {
     await appendOutput("pr_url", result.pullRequestUrl);
     return;
   }
-  if (command === "dispatch-ci") {
-    const result = await dispatchCi({
-      branch: values.branch,
-      headSha: values["head-sha"],
-      repositoryRoot,
-      workflow: process.env.KGR_CI_WORKFLOW ?? "",
-    });
-    process.stdout.write(
-      result.dispatched
-        ? `Started ${process.env.KGR_CI_WORKFLOW} on ${values.branch}\n`
-        : `No CI dispatched: ${result.reason}\n`,
-    );
-    return;
-  }
   if (command === "report") {
-    const jobs = ["refresh", "publish", "checks"].map((job) => ({
+    const jobs = ["refresh", "publish"].map((job) => ({
       job,
       result: process.env[`KGR_${job.toUpperCase()}_RESULT`] ?? "skipped",
       reason: process.env[`KGR_${job.toUpperCase()}_REASON`] ?? "",

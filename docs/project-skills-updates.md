@@ -59,20 +59,19 @@ and the refresh job remains `contents: read` only.
 
 A pull request opened with the workflow's `GITHUB_TOKEN` gets its
 `pull_request` runs created and held with `action_required`, so a required
-check does not report until someone approves them (`gh api -X POST
-repos/<owner>/<repo>/actions/runs/<run id>/approve`). A dispatched run does
-not stand in: GitHub evaluates the checks of workflow jobs for a pull request
-only when the run came from `push`, `pull_request` and a few other events, so a
-`workflow_dispatch` run's checks show on the head commit but leave a required
-check "expected" ([GitHub's required-checks troubleshooting](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks#checks-from-some-workflow-jobs-are-not-evaluated)).
+check does not report until someone approves them: **Approve workflows to run**
+in the merge box, or `gh api -X POST repos/<owner>/<repo>/actions/runs/<run id>/approve`
+(checked on a same-repository refresh pull request: the run started and the
+pull request's check rollup went from none to pending). Where no run is
+created, close and reopen the pull request, whose `reopened` event by a person
+starts them. A `workflow_dispatch` run does not stand in: GitHub evaluates the
+checks of workflow jobs for a pull request only when the run came from `push`,
+`pull_request` and a few other events, so a dispatched run's checks show on the
+head commit but leave a required check "expected" ([GitHub's required-checks
+troubleshooting](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks#checks-from-some-workflow-jobs-are-not-evaluated)).
 Observed on a refresh pull request whose head had a successful dispatched `ci`
 run that GitHub itself marked required for the pull request: the merge state
 stayed blocked.
-
-When the caller sets `ci-workflow`, a separate `checks` job, the only one with
-`actions: write`, starts that workflow on the refresh branch with
-`workflow_dispatch` once per branch head. That gives an early signal on the
-head, nothing more; leave it unset where the held run will be approved anyway.
 
 ## A blocked run
 

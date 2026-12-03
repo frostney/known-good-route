@@ -18,7 +18,6 @@ import {
   blockedFix,
   blockedIssueTitle,
   computeCliCompatibleSkillHash,
-  dispatchCi,
   inspectInventory,
   parseDeletionCheckFailures,
   parseDeletedSkillWarnings,
@@ -935,7 +934,7 @@ describe("project refresh", () => {
 
 });
 
-describe("CI dispatch and blocked-refresh report", () => {
+describe("blocked-refresh report", () => {
   async function ghFixture() {
     const fakeBin = await realpath(await mkdtemp(join(tmpdir(), "kgr-skills-gh-test-")));
     temporaryDirectories.push(fakeBin);
@@ -962,51 +961,6 @@ describe("CI dispatch and blocked-refresh report", () => {
   const branch = "automation/update-agent-skills";
   const headSha = "a".repeat(40);
   const runUrl = "https://example.test/runs/1";
-
-  test("starts the CI workflow on the branch head once", async () => {
-    const gh = await ghFixture();
-        await withFakeGh(gh, async () => {
-      expect(await dispatchCi({ repository: "o/r", branch, headSha, workflow: "" })).toEqual({ dispatched: false, reason: "no ci-workflow input" });
-      expect(await ghCalls(gh)).toEqual([]);
-      await expect(dispatchCi({ repository: "o/r", branch, headSha, workflow: "../ci.yml" })).rejects.toThrow("ci-workflow must be a workflow file name");
-      await expect(dispatchCi({ branch, headSha: "abc", workflow: "ci.yml" })).rejects.toThrow("exact head SHA");
-      expect((await dispatchCi({ repository: "o/r", branch, headSha, workflow: "ci.yml" })).dispatched).toBe(true);
-      expect(await ghCalls(gh)).toEqual([
-        `run list --workflow ci.yml --branch ${branch} --event workflow_dispatch --commit ${headSha} --json databaseId --limit 1`,
-        `api repos/o/r/commits/${headSha}/check-suites?per_page=100`,
-        `workflow run ci.yml --ref ${branch}`,
-      ]);
-    });
-    const again = await ghFixture();
-    await withFakeGh(again, async () => {
-      const result = await dispatchCi({ repository: "o/r", branch, headSha, workflow: "ci.yml" });
-      expect(result).toEqual({ dispatched: false, reason: "head already has a dispatched run" });
-      expect((await ghCalls(again)).some((call) => call.startsWith("workflow run"))).toBe(false);
-    }, { GH_RUN_LIST: '[{"databaseId": 5}]' });
-
-    // The run listing can leave a finished run out; the head's check suites still name it.
-    const lagging = await ghFixture();
-    await withFakeGh(lagging, async () => {
-      const result = await dispatchCi({ repository: "o/r", branch, headSha, workflow: "ci.yml" });
-      expect(result).toEqual({ dispatched: false, reason: "head already has a dispatched run" });
-      expect((await ghCalls(lagging)).some((call) => call.startsWith("workflow run"))).toBe(false);
-    }, {
-      GH_SUITES: JSON.stringify({ check_suites: [{ id: 1, app: { slug: "other" } }, { id: 42, app: { slug: "github-actions" } }] }),
-      GH_RUNS: JSON.stringify({ workflow_runs: [{ event: "workflow_dispatch", path: ".github/workflows/ci.yml" }] }),
-    });
-
-    // A held pull_request run or another workflow's dispatch is not this workflow's dispatch.
-    const unrelated = await ghFixture();
-    await withFakeGh(unrelated, async () => {
-      expect((await dispatchCi({ repository: "o/r", branch, headSha, workflow: "ci.yml" })).dispatched).toBe(true);
-    }, {
-      GH_SUITES: JSON.stringify({ check_suites: [{ id: 42, app: { slug: "github-actions" } }] }),
-      GH_RUNS: JSON.stringify({ workflow_runs: [
-        { event: "pull_request", path: ".github/workflows/ci.yml" },
-        { event: "workflow_dispatch", path: ".github/workflows/other-ci.yml" },
-      ] }),
-    });
-  });
 
   test("opens, updates and closes one issue per refresh branch", async () => {
     const title = blockedIssueTitle(branch);
@@ -1054,7 +1008,6 @@ describe("CI dispatch and blocked-refresh report", () => {
     const unverified = blockedFix({ job: "refresh", reason: "x could not verify upstream deletions for: a" });
     expect(unverified).toContain("No skill is known to be deleted");
     expect(unverified).not.toContain("/known-good-route:maintain-project-skills");
-    expect(blockedFix({ job: "checks", reason: "gh workflow run failed" })).toContain("workflow_dispatch");
     expect(blockedFix({ job: "publish", reason: "Existing PR branch contains files outside" })).toContain("Diagnose a failed run");
   });
 
@@ -1105,15 +1058,11 @@ describe("workflow contracts", () => {
       contents: "write",
       "pull-requests": "write",
     });
-    expect(workflow.jobs.checks.permissions).toEqual({ actions: "write", contents: "read" });
     expect(workflow.jobs.report.permissions).toEqual({ contents: "read", issues: "write" });
-    // Only the job that starts CI may write Actions state, and it never writes contents.
-    expect(raw.match(/actions: write/g)).toHaveLength(1);
-    expect(workflow.on.workflow_call.inputs["ci-workflow"].default).toBe("");
-    expect(workflow.jobs.checks.needs).toBe("publish");
-    expect(workflow.jobs.report.needs).toEqual(["refresh", "publish", "checks"]);
+    expect(raw).not.toContain("actions: write");
+    expect(workflow.jobs.report.needs).toEqual(["refresh", "publish"]);
     expect(workflow.jobs.report.if).toContain("always()");
-    for (const job of ["refresh", "publish", "checks"]) {
+    for (const job of ["refresh", "publish"]) {
       const step = workflow.jobs[job].steps.find((entry: { id?: string }) => entry.id === "failure");
       expect(step.if).toBe("failure()");
       // Last, so a failure in any earlier step, the upload included, is named.

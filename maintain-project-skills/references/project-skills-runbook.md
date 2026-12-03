@@ -15,28 +15,25 @@ consumer owns only its thin caller and generated project inventory.
 - Keep only `schedule`, `workflow_dispatch`, maximum caller permissions, and one
   reusable-workflow job in the consumer. Do not copy the refresh/publish jobs or
   introduce another updater action.
-- Grant `actions: write`, `contents: write`, `issues: write`, and
+- Grant `actions: read`, `contents: write`, `issues: write`, and
   `pull-requests: write` in the caller. GitHub prevents a called workflow from
   gaining permissions absent from its caller, and a caller that grants fewer
   makes the run fail at startup. The reusable workflow narrows each job to what
   it needs: the refresh job gets `contents: read`; the publish job gets the
   artifact read and repository write capabilities (`actions: read`,
-  `contents: write`, `pull-requests: write`); the checks job gets
-  `actions: write` to start the caller's CI; the report job gets
+  `contents: write`, `pull-requests: write`); the report job gets
   `issues: write` for the blocked-refresh issue.
 - Know what gates the pull request. A pull request opened with the workflow's
   token gets its `pull_request` runs created but held with `action_required`
-  (GitHub's documented behavior; where none is created, such as on a server
-  without it, close and reopen the pull request, whose `reopened` event by a
-  person starts them), and a required check does not report until someone
-  approves them:
+  (GitHub's documented behavior), and a required check does not report until
+  someone approves them: **Approve workflows to run** in the merge box, or
   `gh api -X POST repos/<owner>/<repo>/actions/runs/<run id>/approve` (list the
   held runs with `gh run list --branch <pr-branch> --json databaseId,event,conclusion`).
-  Starting CI with `workflow_dispatch` does not replace that: GitHub shows the
-  dispatched run's checks on the head commit, but they are not evaluated for the
-  pull request, so they do not satisfy a required status check. The optional
-  `ci-workflow` input starts such a run for information only; leave it unset
-  where the held run will be approved anyway, since it runs the same CI twice.
+  Where no run is created, close and reopen the pull request, whose `reopened`
+  event by a person starts them. Starting CI with `workflow_dispatch` does not
+  replace that: GitHub shows the dispatched run's checks on the head commit, but
+  does not evaluate them for the pull request, so they do not satisfy a required
+  status check.
 - Pin the reusable workflow by its full 40-character SHA. When upgrading, read
   the KGR diff between the old and proposed pins, verify the new revision is on
   the default branch, and change only the pin and inputs justified by that diff.
@@ -56,7 +53,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  actions: write
+  actions: read
   contents: write
   issues: write
   pull-requests: write
@@ -106,7 +103,6 @@ jobs:
 | `skills-cli-version` | `1.5.23` | Exact CLI version; validate lockfile behavior before upgrading. |
 | `repair-find-skills` | `false` | Full-depth repair only when the sole deletion warning names an existing `find-skills`. |
 | `normalize-lock-hashes` | `false` | Recompute `computedHash` from canonical folders before and after refresh, using the CLI's algorithm. |
-| `ci-workflow` | empty | File name of a workflow that declares `workflow_dispatch`, started on the pull-request branch after each publish. Its checks show on the head commit but do not satisfy a required status check (GitHub evaluates workflow job checks only for `push`, `pull_request` and a few other events), so this is informational. Empty starts none. |
 | `pr-branch` | `automation/update-agent-skills` | Branch dedicated to generated skill changes. |
 | `pr-title` | `chore(skills): refresh project Agent Skills` | Commit and draft PR title. |
 | `pr-body` | generated ownership summary | Draft PR body. |
@@ -150,7 +146,7 @@ already select it.
 - Changes outside generated scope: inspect the CLI's output and caller root.
   The workflow intentionally rejects package locks, helper copies, and other
   collateral files.
-- Publish permission failure: inspect the thin caller for `actions: write`,
+- Publish permission failure: inspect the thin caller for `actions: read`,
   `contents: write`, `issues: write`, and `pull-requests: write`; then check
   repository Actions policy and whether Actions may create pull requests. Do not
   broaden the read-only refresh job.
@@ -163,17 +159,6 @@ already select it.
   runs; a `pull_request` run with `action_required` is held for approval.
   Approve it as above. A green dispatched run does not clear the requirement,
   and the merge refuses with "Required status check is expected".
-- `ci-workflow` start failure: confirm the file exists on the default branch,
-  declares `workflow_dispatch`, and the caller grants `actions: write`. The
-  checks job starts one run per branch head and does not start a second.
-- Existing branch ownership failure: preserve the foreign changes and select a
-  dedicated automation branch. Never force-push or delete work to satisfy the
-  updater.
-- No-change run: confirm the refresh job passed. The absent publish job is the
-  expected terminal state.
-- `AGENTS.md` block failure: a corrupt or repeated marker, or an installed
-  skill with an invalid `agents-role` or `agents-text`, stops the run. Fix the
-  marker or the declaration; never hand-edit text between the markers.
 
 ## Declare a skill's role in AGENTS.md
 
