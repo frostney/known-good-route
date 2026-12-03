@@ -832,17 +832,26 @@ export function blockedFix(failure) {
 export async function reportRun(options) {
   const repositoryRoot = resolve(options.repositoryRoot ?? process.cwd());
   const title = blockedIssueTitle(options.branch);
-  const open = parseJsonOutput(
-    run(
+  let listing;
+  try {
+    listing = run(
       "gh",
       [
         "issue", "list", "--state", "open", "--author", "app/github-actions",
         "--search", `${title} in:title`, "--json", "number,title", "--limit", "1000",
       ],
       { cwd: repositoryRoot },
-    ).stdout,
-    "gh issue list",
-  );
+    ).stdout;
+  } catch (error) {
+    // A repository with issues disabled has none to open or close; the failed
+    // refresh or publish job already turns the run red, so this job must not
+    // fail a run that succeeded.
+    if (/has disabled issues/.test(String(error?.message ?? error))) {
+      return { action: "unavailable" };
+    }
+    throw error;
+  }
+  const open = parseJsonOutput(listing, "gh issue list");
   if (!Array.isArray(open)) throw new Error("gh issue list returned no list");
   const existing = open.filter((issue) => issue.title === title);
   if (options.failures.length === 0) {
@@ -979,6 +988,12 @@ export async function main(argv = process.argv.slice(2)) {
       runUrl: process.env.KGR_RUN_URL ?? "",
     });
     process.stdout.write(`Blocked-refresh issue: ${result.action}\n`);
+    if (result.action === "unavailable") {
+      process.stdout.write(
+        "This repository has issues disabled, so no issue can be opened or closed for a blocked refresh; "
+        + "the failed job above is the only signal. Enable issues to get one.\n",
+      );
+    }
     return;
   }
   if (command === "write-agents-block" || command === "verify-agents-block") {

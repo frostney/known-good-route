@@ -949,7 +949,7 @@ describe("blocked-refresh report", () => {
         '    *check-suites*) if [ -n "$GH_SUITES" ]; then printf \'%s\\n\' "$GH_SUITES"; else echo \'{"check_suites":[]}\'; fi ;;',
         '    *) if [ -n "$GH_RUNS" ]; then printf \'%s\\n\' "$GH_RUNS"; else echo \'{"workflow_runs":[]}\'; fi ;;',
         '  esac ;;',
-        '  "issue list") printf \'%s\\n\' "${GH_ISSUE_LIST:-[]}" ;;',
+        '  "issue list") if [ -n "$GH_ISSUES_DISABLED" ]; then echo "the \'owner/repo\' repository has disabled issues" >&2; exit 1; fi; printf \'%s\\n\' "${GH_ISSUE_LIST:-[]}" ;;',
         "  *) printf 'https://example.test/x\\n' ;;",
         "esac",
         "",
@@ -961,6 +961,15 @@ describe("blocked-refresh report", () => {
   const branch = "automation/update-agent-skills";
   const headSha = "a".repeat(40);
   const runUrl = "https://example.test/runs/1";
+
+  test("a repository with issues disabled neither opens nor closes an issue and does not fail the report", async () => {
+    const disabled = await ghFixture();
+    await withFakeGh(disabled, async () => {
+      expect(await reportRun({ branch, failures: [], runUrl })).toEqual({ action: "unavailable" });
+      expect(await reportRun({ branch, failures: [{ job: "refresh", reason: "blocked" }], runUrl })).toEqual({ action: "unavailable" });
+      expect((await ghCalls(disabled)).every((call) => call.startsWith("issue list"))).toBe(true);
+    }, { GH_ISSUES_DISABLED: "1" });
+  });
 
   test("opens, updates and closes one issue per refresh branch", async () => {
     const title = blockedIssueTitle(branch);
