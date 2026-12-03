@@ -83,6 +83,9 @@ job's message, the run link and the fix, and a later run that finishes closes
 it. A failing job writes its message to the job environment, which a composite
 action's failure does not hide, and the next step turns it into a job output.
 
+A repository with issues disabled cannot hold the issue: `report` says so in its log and
+succeeds, so a good run stays green and a blocked run stays red through its failed job.
+
 ## AGENTS.md skills block
 
 A skill opts into the block by declaring two string entries under its
