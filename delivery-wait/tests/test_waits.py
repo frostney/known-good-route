@@ -50,9 +50,10 @@ def sleep_until(moment):
 scenario = json.loads(pathlib.Path(os.environ["FAKE_GH_SCENARIO"]).read_text())
 counter_path = pathlib.Path(os.environ["FAKE_GH_COUNTER"])
 counter = int(counter_path.read_text()) if counter_path.exists() else 0
-counter_path.write_text(str(counter + 1))
 args = sys.argv[1:]
 stdin = sys.stdin.read() if "--input" in args else ""
+if "checkSuites(" not in stdin:
+    counter_path.write_text(str(counter + 1))
 # A REST GET asks for headers and may repeat an ETag, as GitHub's API answers them.
 include = "--include" in args
 sent_etag = None
@@ -152,6 +153,25 @@ if args[:2] == ["api", "graphql"]:
         for review in scenario["review"]["reviews"]["nodes"]:
             review.setdefault("comments", {"nodes":[], "pageInfo":{"hasNextPage":False}})
         output({"data":{"repository":{"pullRequest":with_connection_counts(scenario["review"])}}})
+    if "checkSuites(" in query and scenario.get("suitesRateLimited"):
+        print("GraphQL API rate limit exceeded", file=sys.stderr)
+        sys.exit(1)
+    if "checkSuites(" in query:
+        # A commit's GitHub Actions check suites: "suites" when the scenario
+        # gives them, else one for each listed run that names its suite, as
+        # GitHub keeps them. It is not counted as a request, so scenarios
+        # sequenced by request number see the same order as before.
+        suites = scenario.get("suites")
+        if suites is None:
+            census_path = pathlib.Path(os.environ["FAKE_GH_COUNTER"] + ".census")
+            index = max(0, int(census_path.read_text()) - 1) if census_path.exists() else 0
+            states = scenario.get("census") or [{"runPages": [scenario.get("restWorkflowRuns", {"total_count": 0, "workflow_runs": []})]}]
+            listed = [run for page in states[min(index, len(states) - 1)]["runPages"] for run in page["workflow_runs"]]
+            suites = [{"databaseId": run["check_suite_id"], "workflowRun": {"databaseId": run["id"]}}
+                      for run in listed if run.get("check_suite_id") is not None]
+        nodes = [{"repository": {"nameWithOwner": "owner/repo"}, **suite} for suite in suites]
+        output({"data":{"repository":{"object":{"__typename":"Commit","oid":request["variables"]["oid"],
+                "checkSuites":{"totalCount":len(nodes),"pageInfo":{"hasNextPage":False,"endCursor":None},"nodes":nodes}}}}})
     if "releaseAssets" in query:
         output({"data":{"repository":scenario["tag"]}})
     if "object(oid:" in query and "commitPages" in scenario:
@@ -224,6 +244,9 @@ if re.fullmatch(r"repos/[^/]+/[^/]+/commits/[^/?]+", endpoint):
         print("gh: Not Found (HTTP 404)", file=sys.stderr)
         sys.exit(1)
     output(scenario["restCommit"])
+if "/check-suites?" in endpoint:
+    suites = scenario.get("restSuites", [])
+    output(pages=[{"total_count": len(suites), "check_suites": suites}])
 if "/check-runs" in endpoint:
     # GitHub numbers each check run and counts the list, as the census needs.
     page = scenario.get("restChecks", {"check_runs":[]})
@@ -275,6 +298,9 @@ if "/actions/runs/" in endpoint and "/jobs" in endpoint:
     states = scenario["census"]
     run_id = endpoint.split("/actions/runs/", 1)[1].split("/", 1)[0]
     output(pages=states[min(index, len(states) - 1)]["jobPages"][run_id])
+if "/actions/runs/" in endpoint and endpoint.split("/actions/runs/", 1)[1] in scenario.get("runsById", {}):
+    # A run read by its id, as GitHub answers it whatever its listings show.
+    output(scenario["runsById"][endpoint.split("/actions/runs/", 1)[1]])
 if "/actions/runs/" in endpoint:
     later = scenario.get("workflowLater")
     output(later["workflow"] if later and counter >= later["after"] else scenario["workflow"])
@@ -1142,7 +1168,8 @@ class WaitCommandsTest(unittest.TestCase):
         self.write_scenario(pull=pull("b111111111111111111111111111111111111111", []))
         output = self.merge_wait(seconds=0.3)
         self.assertEqual(output["state"], "timed-out")
-        self.assertEqual(output["reason"], "deadline reached")
+        # A wait that ends unmet says what it was still waiting for.
+        self.assertEqual(output["reason"], "deadline reached; pull request remains open")
 
     def test_pr_merged_ends_when_the_pull_request_closes_without_merging(self) -> None:
         self.write_scenario(pull=pull("b111111111111111111111111111111111111111", [], state="CLOSED"))
@@ -3411,7 +3438,69 @@ class WaitCommandsTest(unittest.TestCase):
         self.write_scenario(census=[census()])
         _, output = self.census_wait(deadline=self.short_deadline())
         self.assertEqual(output["state"], "timed-out")
+        self.assertEqual(output["reason"], "deadline reached; no workflow runs have appeared for the head")
         self.assertEqual(output["observation"]["runs"], [])
+        self.assertNotIn("listingLag", output["observation"])
+
+    def lagging(self, listed: list[dict], hidden: list[dict], unread: list[int] = (), **scenario: object) -> dict:
+        """A scenario whose run listing filtered by head_sha leaves out HIDDEN, and the runs of the UNREAD suites.
+
+        Seen on 2 Dec 2026: the listing returned none of a commit's runs for an
+        hour after both had passed, while the commit's check suites named them
+        and each run read by its id.
+        """
+        state = census(*listed, *hidden)
+        state["runPages"] = census(*listed)["runPages"]
+        suites = [{"databaseId": item["run"]["check_suite_id"], "workflowRun": {"databaseId": item["run"]["id"]}}
+                  for item in [*listed, *hidden]]
+        suites += [{"databaseId": suite, "workflowRun": None} for suite in unread]
+        return dict(census=[state], suites=suites,
+                    runsById={str(item["run"]["id"]): item["run"] for item in hidden}, **scenario)
+
+    def test_all_workflows_reads_the_runs_the_filtered_listing_leaves_out(self) -> None:
+        for label, head, wait in (
+            ("pull request", "b111111111111111111111111111111111111111", lambda: self.census_wait()),
+            ("merge commit", self.MERGE, lambda: self.commit_wait("--all-workflows")),
+        ):
+            with self.subTest(label):
+                self.reset_census()
+                runs = [workflow_run(101, matrix_jobs(2), head=head, event="push", check_suite_id=501),
+                        workflow_run(202, matrix_jobs(1, run_id=202), head=head, check_suite_id=502)]
+                self.write_scenario(**self.lagging([], runs, commit=self.merge_commit()))
+                result, output = wait()
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(output["state"], "satisfied", output["reason"])
+                self.assertEqual([run["id"] for run in output["observation"]["runs"]], [101, 202])
+                self.assertEqual(output["observation"]["listingLag"], {"suites": [501, 502], "readById": [101, 202], "unread": []})
+                self.assertIn("GitHub's run listing for the head left out 2 of these runs, read by id", output["reason"])
+                self.assertNotIn("noRuns", output["observation"])
+
+    def test_all_workflows_waits_for_a_run_the_listing_leaves_out_and_github_does_not_name(self) -> None:
+        # Without the check suites, the one listed run that passed would make the census complete.
+        self.write_scenario(**self.lagging([workflow_run(101, matrix_jobs(2), check_suite_id=501)], [], unread=[502]))
+        _, output = self.census_wait(deadline=self.short_deadline())
+        self.assertEqual(output["state"], "timed-out", output["reason"])
+        self.assertEqual(output["observation"]["listingLag"], {"suites": [502], "readById": [], "unread": [502]})
+        self.assertEqual(output["reason"], (
+            "deadline reached; GitHub's run listing for the head leaves out the workflow runs of its GitHub Actions "
+            "check suites 502, and GitHub does not name those runs yet"
+        ))
+
+    def test_a_check_suite_without_a_listed_run_is_no_silent_head(self) -> None:
+        # The head has a run GitHub has not listed: it is not waiting on mergeability.
+        self.silent_pull(**self.lagging([], [], unread=[502]))
+        _, output = self.census_wait(deadline=self.short_deadline())
+        self.assertEqual(output["state"], "timed-out", output["reason"])
+        self.assertNotIn("noRuns", output["observation"])
+        self.assertIn("check suites 502", output["reason"])
+
+    def test_the_listing_is_checked_against_rest_check_suites_while_graphql_is_rate_limited(self) -> None:
+        self.write_scenario(**self.lagging([workflow_run(101, matrix_jobs(2), check_suite_id=501)], [], suitesRateLimited=True,
+                                           restSuites=[{"id": 501}, {"id": 502}]))
+        _, output = self.census_wait(deadline=self.short_deadline())
+        self.assertEqual(output["state"], "timed-out", output["reason"])
+        self.assertEqual(output["observation"]["listingLag"], {"suites": [502], "readById": [], "unread": [502]})
+        self.assertGreater(output["metrics"]["rateLimitFallbacks"], 0)
 
     def test_all_workflows_invalidates_a_changed_head(self) -> None:
         self.write_scenario(

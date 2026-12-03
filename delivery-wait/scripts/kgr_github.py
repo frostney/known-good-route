@@ -883,13 +883,14 @@ def wait_for_transition(
                 save(state_path, checkpoint)
                 return result
             if time.time() >= deadline:
+                # A deadline that ends the wait unmet says what it still waited for.
                 result = result_envelope(
                     kind,
                     deadline_result[0],
                     identity,
                     observation,
                     metrics,
-                    deadline_result[1],
+                    deadline_result[1] if deadline_result[0] == "satisfied" else f"{deadline_result[1]}; {reason}",
                 )
                 checkpoint["terminalResult"] = result
                 save(state_path, checkpoint)
