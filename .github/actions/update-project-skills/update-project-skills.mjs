@@ -794,10 +794,12 @@ export async function publishProjectSkills(options) {
 }
 
 /**
- * Starts the caller's CI workflow on the refresh branch. A pull request opened
- * with the workflow's own token never starts its pull_request runs, and
- * GitHub allows that token to start a workflow_dispatch run, whose checks
- * attach to the branch head. A head that already has a dispatched run gets no
+ * Starts the caller's CI workflow on the refresh branch, for an early signal on
+ * the head. A pull request opened with the workflow's own token gets its
+ * pull_request runs held for approval, and GitHub allows that token to start a
+ * workflow_dispatch run. The dispatched run's checks show on the head commit
+ * but are not evaluated for the pull request, so they do not satisfy a required
+ * status check; approving the held run does. A head that already has a dispatched run gets no
  * second one, so a rerun is harmless.
  */
 export async function dispatchCi(options) {

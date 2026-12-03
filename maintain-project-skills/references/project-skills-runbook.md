@@ -25,8 +25,11 @@ consumer owns only its thin caller and generated project inventory.
   `actions: write` to start the caller's CI; the report job gets
   `issues: write` for the blocked-refresh issue.
 - Know what gates the pull request. A pull request opened with the workflow's
-  token gets its `pull_request` runs created but held with `action_required`,
-  and a required check does not report until someone approves them:
+  token gets its `pull_request` runs created but held with `action_required`
+  (GitHub's documented behavior; where none is created, such as on a server
+  without it, close and reopen the pull request, whose `reopened` event by a
+  person starts them), and a required check does not report until someone
+  approves them:
   `gh api -X POST repos/<owner>/<repo>/actions/runs/<run id>/approve` (list the
   held runs with `gh run list --branch <pr-branch> --json databaseId,event,conclusion`).
   Starting CI with `workflow_dispatch` does not replace that: GitHub shows the
