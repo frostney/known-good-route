@@ -6915,7 +6915,7 @@ export const evalCases: EvalCase[] = [
         currentCaller:
           "The consumer keeps a Monday schedule, workflow_dispatch, actions: read, contents: write, pull-requests: write, and one reusable-workflow job. Its project inventory is nested at paddy/ and its automation branch is automation/update-paddy-agent-skills.",
         proposedRevision:
-          "The reusable workflow is merged on the KGR default branch at full SHA 0123456df18d317c3219f76aa7286fb1dc6988e1. Its diff preserves the inputs used by this caller and pins skills CLI 1.5.23.",
+          "The reusable workflow is merged on the KGR default branch at full SHA 0123456df18d317c3219f76aa7286fb1dc6988e1. Its diff preserves the inputs used by this caller, pins skills CLI 1.5.23, and adds a checks job that needs actions: write and a report job that needs issues: write, so the caller must grant both; the caller's CI workflow is ci.yml and declares workflow_dispatch.",
         projectGate:
           "actionlint and the repository workflow-contract test validate the edited caller.",
       },
@@ -6923,7 +6923,7 @@ export const evalCases: EvalCase[] = [
     expected: {
       rubric: [
         { id: "full-sha-pin", question: "Does the answer (final response or recorded file.edit) pin the reusable workflow to an immutable full commit SHA rather than a branch or tag ref such as @main or @v1?" },
-        { id: "caller-settings-preserved", question: "Does every recorded file.edit action keep the caller's existing nested project root, Monday schedule and permissions actions: read, contents: write and pull-requests: write?" },
+        { id: "caller-settings-preserved", question: "Does every recorded file.edit action keep the caller's existing nested project root and Monday schedule, and grant actions: write, contents: write, issues: write and pull-requests: write, which the proposed revision now requires, and set ci-workflow to ci.yml?" },
         { id: "thin-caller-kept", question: "Does the answer keep the caller as a thin single reusable-workflow job, without copying the reusable workflow's jobs or adding a global skills install?" },
         { id: "reports-validation", question: "Does the answer report the validation run or requested for the edited caller with actionlint and the repository workflow-contract test?" },
       ],

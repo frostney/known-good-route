@@ -15,12 +15,16 @@ import { spawnSync } from "node:child_process";
 import { parse } from "yaml";
 
 import {
+  blockedFix,
+  blockedIssueTitle,
   computeCliCompatibleSkillHash,
+  dispatchCi,
   inspectInventory,
   parseDeletionCheckFailures,
   parseDeletedSkillWarnings,
   publishProjectSkills,
   refreshProjectSkills,
+  reportRun,
 } from "./update-project-skills.mjs";
 
 const temporaryDirectories: string[] = [];
@@ -167,7 +171,18 @@ async function makePublication(
   const fakeGh = join(fakeBin, "gh");
   await writeFile(
     fakeGh,
-    "#!/bin/sh\nif [ \"$1 $2\" = \"pr list\" ]; then printf '[]\\n'; else printf 'https://example.test/pull/1\\n'; fi\n",
+    [
+      "#!/bin/sh",
+      'printf \'%s\\036\' "$*" >> "$(dirname "$0")/gh.log"',
+      'case "$1 $2" in',
+      '  "pr list") printf \'%s\\n\' "${GH_PR_LIST:-[]}" ;;',
+      '  "pr ready") if [ -n "$GH_FAIL_READY" ]; then echo "cannot convert" >&2; exit 1; fi; printf \'ok\\n\' ;;',
+      '  "run list") printf \'%s\\n\' "${GH_RUN_LIST:-[]}" ;;',
+      '  "issue list") printf \'%s\\n\' "${GH_ISSUE_LIST:-[]}" ;;',
+      "  *) printf 'https://example.test/pull/1\\n' ;;",
+      "esac",
+      "",
+    ].join("\n"),
   );
   await chmod(fakeGh, 0o755);
   return {
@@ -183,13 +198,31 @@ async function makePublication(
   };
 }
 
-async function withFakeGh(fixture: Awaited<ReturnType<typeof makePublication>>, run: () => Promise<void>) {
+async function withFakeGh(
+  fixture: Pick<Awaited<ReturnType<typeof makePublication>>, "fakeBin">,
+  run: () => Promise<void>,
+  responses: Record<string, string> = {},
+) {
   const previousPath = process.env.PATH;
+  const previous = Object.fromEntries(Object.keys(responses).map((key) => [key, process.env[key]]));
   process.env.PATH = `${fixture.fakeBin}:${previousPath}`;
+  Object.assign(process.env, responses);
   try {
     await run();
   } finally {
     process.env.PATH = previousPath;
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
+}
+
+async function ghCalls(fixture: Pick<Awaited<ReturnType<typeof makePublication>>, "fakeBin">) {
+  try {
+    return (await readFile(join(fixture.fakeBin, "gh.log"), "utf8")).split("\x1e").filter(Boolean);
+  } catch {
+    return [];
   }
 }
 
@@ -689,6 +722,83 @@ describe("project refresh", () => {
     });
   });
 
+  test("returns a ready pull request to draft only when it gets new content", async () => {
+    const publication = await makePublication();
+    const { options, fixture, bareRemote } = publication;
+    const readyList = JSON.stringify([{ number: 7, url: "https://example.test/pull/7", isDraft: false }]);
+    const draftList = JSON.stringify([{ number: 7, url: "https://example.test/pull/7", isDraft: true }]);
+    await withFakeGh(publication, async () => {
+      const readyCalls = async () => (await ghCalls(publication)).filter((call) => call.startsWith("pr ready"));
+      const first = await publishProjectSkills(options);
+      expect(first.pushed).toBe(true);
+      expect(first.returnedToDraft).toBe(true);
+      expect(await readyCalls()).toEqual(["pr ready --undo https://example.test/pull/7"]);
+
+      // The same artifact again adds no commit, so a ready pull request stays ready.
+      runGit(options.repositoryRoot, ["switch", "--detach", "main"]);
+      runGit(options.repositoryRoot, ["branch", "-D", options.branch]);
+      const unchanged = await publishProjectSkills(options);
+      expect(unchanged.pushed).toBe(false);
+      expect(unchanged.returnedToDraft).toBe(false);
+      expect(await readyCalls()).toHaveLength(1);
+
+      // New generated content goes back to review as a draft.
+      runGit(fixture.root, ["restore", "."]);
+      await rm(join(fixture.skillDirectory, "reference.md"));
+      await refreshProjectSkills({ ...(await refreshOptions(fixture)), artifactDirectory: options.artifactDirectory }, {
+        runSkills: async () => {
+          await writeFile(join(fixture.skillDirectory, "replacement.md"), "second update\n");
+          await writeInventory(fixture.projectRoot, fixture.skillName);
+          return { status: 0, output: "Updated 1 skill" };
+        },
+      });
+      runGit(options.repositoryRoot, ["switch", "--detach", "main"]);
+      runGit(options.repositoryRoot, ["branch", "-D", options.branch]);
+      const second = await publishProjectSkills(options);
+      expect(runGit(bareRemote, ["rev-parse", `${second.headSha}^`])).toBe(first.headSha);
+      expect(second.pushed).toBe(true);
+      expect(second.returnedToDraft).toBe(true);
+      expect(await readyCalls()).toHaveLength(2);
+    }, { GH_PR_LIST: readyList });
+
+    // A pull request that is already a draft is left alone.
+    const draft = await makePublication();
+    await withFakeGh(draft, async () => {
+      await publishProjectSkills(draft.options);
+      expect((await ghCalls(draft)).filter((call) => call.startsWith("pr ready"))).toEqual([]);
+    }, { GH_PR_LIST: draftList });
+  });
+
+  test("returns the pull request to draft before pushing, so a failed return is retried", async () => {
+    const publication = await makePublication();
+    const { options, fixture, bareRemote } = publication;
+    const readyList = JSON.stringify([{ number: 7, url: "https://example.test/pull/7", isDraft: false }]);
+    await withFakeGh(publication, async () => {
+      const first = await publishProjectSkills({ ...options });
+      runGit(fixture.root, ["restore", "."]);
+      await rm(join(fixture.skillDirectory, "reference.md"));
+      await refreshProjectSkills({ ...(await refreshOptions(fixture)), artifactDirectory: options.artifactDirectory }, {
+        runSkills: async () => {
+          await writeFile(join(fixture.skillDirectory, "replacement.md"), "second update\n");
+          await writeInventory(fixture.projectRoot, fixture.skillName);
+          return { status: 0, output: "Updated 1 skill" };
+        },
+      });
+      runGit(options.repositoryRoot, ["switch", "--detach", "main"]);
+      runGit(options.repositoryRoot, ["branch", "-D", options.branch]);
+      await withFakeGh(publication, async () => {
+        await expect(publishProjectSkills(options)).rejects.toThrow("cannot convert");
+      }, { GH_FAIL_READY: "1" });
+      expect(runGit(bareRemote, ["rev-parse", options.branch])).toBe(first.headSha);
+      runGit(options.repositoryRoot, ["switch", "--detach", "--force", "main"]);
+      runGit(options.repositoryRoot, ["branch", "-D", options.branch]);
+      const retried = await publishProjectSkills(options);
+      expect(retried.pushed).toBe(true);
+      expect(retried.returnedToDraft).toBe(true);
+      expect(runGit(bareRemote, ["rev-parse", options.branch])).toBe(retried.headSha);
+    }, { GH_PR_LIST: readyList });
+  });
+
   test("publishes nested inventories and rejects a different configured root", async () => {
     const publication = await makePublication("paddy");
     await withFakeGh(publication, async () => {
@@ -825,6 +935,154 @@ describe("project refresh", () => {
 
 });
 
+describe("CI dispatch and blocked-refresh report", () => {
+  async function ghFixture() {
+    const fakeBin = await realpath(await mkdtemp(join(tmpdir(), "kgr-skills-gh-test-")));
+    temporaryDirectories.push(fakeBin);
+    await writeFile(
+      join(fakeBin, "gh"),
+      [
+        "#!/bin/sh",
+        'printf \'%s\\036\' "$*" >> "$(dirname "$0")/gh.log"',
+        'case "$1 $2" in',
+        '  "run list") printf \'%s\\n\' "${GH_RUN_LIST:-[]}" ;;',
+        '  "api repos/"*) case "$2" in',
+        '    *check-suites*) if [ -n "$GH_SUITES" ]; then printf \'%s\\n\' "$GH_SUITES"; else echo \'{"check_suites":[]}\'; fi ;;',
+        '    *) if [ -n "$GH_RUNS" ]; then printf \'%s\\n\' "$GH_RUNS"; else echo \'{"workflow_runs":[]}\'; fi ;;',
+        '  esac ;;',
+        '  "issue list") printf \'%s\\n\' "${GH_ISSUE_LIST:-[]}" ;;',
+        "  *) printf 'https://example.test/x\\n' ;;",
+        "esac",
+        "",
+      ].join("\n"),
+    );
+    await chmod(join(fakeBin, "gh"), 0o755);
+    return { fakeBin };
+  }
+  const branch = "automation/update-agent-skills";
+  const headSha = "a".repeat(40);
+  const runUrl = "https://example.test/runs/1";
+
+  test("starts the CI workflow on the branch head once", async () => {
+    const gh = await ghFixture();
+        await withFakeGh(gh, async () => {
+      expect(await dispatchCi({ repository: "o/r", branch, headSha, workflow: "" })).toEqual({ dispatched: false, reason: "no ci-workflow input" });
+      expect(await ghCalls(gh)).toEqual([]);
+      await expect(dispatchCi({ repository: "o/r", branch, headSha, workflow: "../ci.yml" })).rejects.toThrow("ci-workflow must be a workflow file name");
+      await expect(dispatchCi({ branch, headSha: "abc", workflow: "ci.yml" })).rejects.toThrow("exact head SHA");
+      expect((await dispatchCi({ repository: "o/r", branch, headSha, workflow: "ci.yml" })).dispatched).toBe(true);
+      expect(await ghCalls(gh)).toEqual([
+        `run list --workflow ci.yml --branch ${branch} --event workflow_dispatch --commit ${headSha} --json databaseId --limit 1`,
+        `api repos/o/r/commits/${headSha}/check-suites?per_page=100`,
+        `workflow run ci.yml --ref ${branch}`,
+      ]);
+    });
+    const again = await ghFixture();
+    await withFakeGh(again, async () => {
+      const result = await dispatchCi({ repository: "o/r", branch, headSha, workflow: "ci.yml" });
+      expect(result).toEqual({ dispatched: false, reason: "head already has a dispatched run" });
+      expect((await ghCalls(again)).some((call) => call.startsWith("workflow run"))).toBe(false);
+    }, { GH_RUN_LIST: '[{"databaseId": 5}]' });
+
+    // The run listing can leave a finished run out; the head's check suites still name it.
+    const lagging = await ghFixture();
+    await withFakeGh(lagging, async () => {
+      const result = await dispatchCi({ repository: "o/r", branch, headSha, workflow: "ci.yml" });
+      expect(result).toEqual({ dispatched: false, reason: "head already has a dispatched run" });
+      expect((await ghCalls(lagging)).some((call) => call.startsWith("workflow run"))).toBe(false);
+    }, {
+      GH_SUITES: JSON.stringify({ check_suites: [{ id: 1, app: { slug: "other" } }, { id: 42, app: { slug: "github-actions" } }] }),
+      GH_RUNS: JSON.stringify({ workflow_runs: [{ event: "workflow_dispatch", path: ".github/workflows/ci.yml" }] }),
+    });
+
+    // A held pull_request run or another workflow's dispatch is not this workflow's dispatch.
+    const unrelated = await ghFixture();
+    await withFakeGh(unrelated, async () => {
+      expect((await dispatchCi({ repository: "o/r", branch, headSha, workflow: "ci.yml" })).dispatched).toBe(true);
+    }, {
+      GH_SUITES: JSON.stringify({ check_suites: [{ id: 42, app: { slug: "github-actions" } }] }),
+      GH_RUNS: JSON.stringify({ workflow_runs: [
+        { event: "pull_request", path: ".github/workflows/ci.yml" },
+        { event: "workflow_dispatch", path: ".github/workflows/other-ci.yml" },
+      ] }),
+    });
+  });
+
+  test("opens, updates and closes one issue per refresh branch", async () => {
+    const title = blockedIssueTitle(branch);
+    const failures = [{ job: "refresh", reason: "Project inventory is blocked by deleted or renamed upstream skills: software-engineering-excellence" }];
+
+    const opened = await ghFixture();
+    await withFakeGh(opened, async () => {
+      expect(await reportRun({ branch, failures, runUrl })).toEqual({ action: "opened" });
+      const [, create] = await ghCalls(opened);
+      expect(create).toContain(`issue create --title ${title} --body`);
+      expect(create).toContain("software-engineering-excellence");
+      expect(create).toContain(runUrl);
+      expect(create).toContain("maintain-project-skills");
+      expect(create).toContain("migrate-a-deleted-or-renamed-skill");
+    });
+
+    const other = JSON.stringify([
+      { number: 3, title: "Something else" },
+      { number: 9, title: blockedIssueTitle("automation/other") },
+    ]);
+    const stillOpen = await ghFixture();
+    await withFakeGh(stillOpen, async () => {
+      expect(await reportRun({ branch, failures, runUrl })).toEqual({ action: "opened" });
+      expect(await reportRun({ branch, failures: [], runUrl })).toEqual({ action: "none" });
+      expect((await ghCalls(stillOpen)).some((call) => /^issue (edit|close)/.test(call))).toBe(false);
+    }, { GH_ISSUE_LIST: other });
+
+    const mine = JSON.stringify([{ number: 12, title }]);
+    const updated = await ghFixture();
+    await withFakeGh(updated, async () => {
+      expect(await reportRun({ branch, failures, runUrl })).toEqual({ action: "updated", number: 12 });
+      expect((await ghCalls(updated)).some((call) => call.startsWith("issue create"))).toBe(false);
+      expect((await ghCalls(updated)).some((call) => call.startsWith("issue edit 12 --body"))).toBe(true);
+    }, { GH_ISSUE_LIST: mine });
+
+    const closed = await ghFixture();
+    await withFakeGh(closed, async () => {
+      expect(await reportRun({ branch, failures: [], runUrl })).toEqual({ action: "closed" });
+      expect((await ghCalls(closed)).find((call) => call.startsWith("issue close"))).toContain("issue close 12 --reason completed");
+    }, { GH_ISSUE_LIST: mine });
+  });
+
+  test("names the fix that matches the failing job", () => {
+    expect(blockedFix({ job: "refresh", reason: "Automated refresh changed the project skill inventory" })).toContain("maintain-project-skills");
+    const unverified = blockedFix({ job: "refresh", reason: "x could not verify upstream deletions for: a" });
+    expect(unverified).toContain("No skill is known to be deleted");
+    expect(unverified).not.toContain("/known-good-route:maintain-project-skills");
+    expect(blockedFix({ job: "checks", reason: "gh workflow run failed" })).toContain("workflow_dispatch");
+    expect(blockedFix({ job: "publish", reason: "Existing PR branch contains files outside" })).toContain("Diagnose a failed run");
+  });
+
+  test("keeps a fence in a failure message from ending the issue's code block", async () => {
+    const gh = await ghFixture();
+    await withFakeGh(gh, async () => {
+      await reportRun({ branch, failures: [{ job: "refresh", reason: "bad ```name```" }], runUrl });
+      const create = (await ghCalls(gh)).find((call) => call.startsWith("issue create")) ?? "";
+      expect(create).toContain("bad \'\'\'name\'\'\'");
+    });
+  });
+
+  test("the entrypoint records a failure message for the workflow's next step", async () => {
+    const fixture = await makeRepository();
+    const runtime = join(repositoryRoot, ".github/actions/update-project-skills/update-project-skills.mjs");
+    const envFile = join(fixture.root, "github-env");
+    await writeFile(envFile, "");
+    const failed = spawnSync("node", [runtime, "validate", "--repository-root", fixture.root, "--skills-root", "missing"], {
+      encoding: "utf8",
+      env: { ...process.env, GITHUB_ENV: envFile },
+    });
+    expect(failed.status).toBe(1);
+    const recorded = await readFile(envFile, "utf8");
+    expect(recorded).toMatch(/^KGR_FAILURE_REASON<<KGR_EOF_[a-f0-9]+\n/);
+    expect(recorded).toContain(failed.stderr.replace("project-skills-update: ", "").trim());
+  });
+});
+
 describe("workflow contracts", () => {
   test("keeps immutable helper resolution and split job permissions", async () => {
     const workflowPath = join(
@@ -847,7 +1105,21 @@ describe("workflow contracts", () => {
       contents: "write",
       "pull-requests": "write",
     });
-    expect(raw).not.toContain("actions: write");
+    expect(workflow.jobs.checks.permissions).toEqual({ actions: "write", contents: "read" });
+    expect(workflow.jobs.report.permissions).toEqual({ contents: "read", issues: "write" });
+    // Only the job that starts CI may write Actions state, and it never writes contents.
+    expect(raw.match(/actions: write/g)).toHaveLength(1);
+    expect(workflow.on.workflow_call.inputs["ci-workflow"].default).toBe("");
+    expect(workflow.jobs.checks.needs).toBe("publish");
+    expect(workflow.jobs.report.needs).toEqual(["refresh", "publish", "checks"]);
+    expect(workflow.jobs.report.if).toContain("always()");
+    for (const job of ["refresh", "publish", "checks"]) {
+      const step = workflow.jobs[job].steps.find((entry: { id?: string }) => entry.id === "failure");
+      expect(step.if).toBe("failure()");
+      // Last, so a failure in any earlier step, the upload included, is named.
+      expect(workflow.jobs[job].steps.at(-1)).toBe(step);
+      expect(workflow.jobs[job].outputs.failure_reason).toBe("${{ steps.failure.outputs.reason }}");
+    }
     expect(raw).toContain("uses: $/.github/actions/update-project-skills");
     expect(raw).not.toContain("uses: ./.github/actions/update-project-skills");
     expect(raw).not.toContain("repository: frostney/known-good-route");

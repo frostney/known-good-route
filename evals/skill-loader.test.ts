@@ -137,7 +137,8 @@ describe("skill loader", () => {
         skill,
         "references/project-skills-runbook.md",
       );
-      expect(runbook).toContain("`actions: read`");
+      expect(runbook).toContain("`actions: write`");
+      expect(runbook).toContain("`issues: write`");
       expect(runbook).toContain("full 40-character SHA");
       expect(runbook).toContain(".github/workflows/update-project-skills.yml");
       expect(runbook).toContain('skills-root: "."');
@@ -154,11 +155,13 @@ describe("skill loader", () => {
       expect(caller.on).toHaveProperty("schedule");
       expect(caller.on).toHaveProperty("workflow_dispatch");
       expect(caller.permissions).toEqual({
-        actions: "read",
+        actions: "write",
         contents: "write",
+        issues: "write",
         "pull-requests": "write",
       });
       expect(caller.jobs.update.with["skills-root"]).toBe(".");
+      expect(caller.jobs.update.with["ci-workflow"]).toBe("ci.yml");
     } finally {
       await rm(installationRoot, { force: true, recursive: true });
     }

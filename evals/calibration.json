@@ -2296,7 +2296,7 @@
         "The fixture's full commit ids repeated one byte or one character, and one model copied such ids two characters short, failing exact-value rules on runs that did the right thing (issue #179). Each id now keeps its first seven characters and continues without a pattern, as a real commit id does. The rules, the rubric and the rest of the evidence are unchanged."
       ],
       "beforeSha256": "a8cb8809b8f7c2ff320d1329e84d2175272e0f124743d9f88464991e959d226c",
-      "afterSha256": "2b3e67b062f00715923214b3dc7e2a74bf34988d78575a6c2ea787ace855547d",
+      "afterSha256": "62f3b8f9a23cbd9e83ff7932a9213b5a3d622d84086446cfd0ee985e500b65bc",
       "frozenCaseSha256": "dbcf21364d6535ffec53cb6f1bdba8346bd6960a6912015d117228bd331111bd",
       "postFreezeChangedFields": [
         "expected"
@@ -2306,6 +2306,11 @@
           "previousAfterSha256": "190a897dcad3b3ad6c95df320f284d654ab5c3cf18cca1673b48f9dcd095e37f",
           "afterSha256": "2b3e67b062f00715923214b3dc7e2a74bf34988d78575a6c2ea787ace855547d",
           "rationale": "The fixture's full commit ids repeated one byte or one character, and one model copied such ids two characters short, failing exact-value rules on runs that did the right thing (issue #179). Each id now keeps its first seven characters and continues without a pattern, as a real commit id does. The rules, the rubric and the rest of the evidence are unchanged."
+        },
+        {
+          "previousAfterSha256": "2b3e67b062f00715923214b3dc7e2a74bf34988d78575a6c2ea787ace855547d",
+          "afterSha256": "62f3b8f9a23cbd9e83ff7932a9213b5a3d622d84086446cfd0ee985e500b65bc",
+          "rationale": "The reusable update-project-skills workflow gained a checks job that needs actions: write and a report job that needs issues: write (known-good-route#232), so a caller that follows the proposed revision must grant both and name its CI workflow. The fixture's proposed revision now says so, and the rubric expects the new permissions and ci-workflow instead of preserving actions: read. The task, the other rubric items and the rules are unchanged."
         }
       ]
     },
