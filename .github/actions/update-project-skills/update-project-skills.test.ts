@@ -1029,6 +1029,26 @@ describe("blocked-refresh report", () => {
     });
   });
 
+  test("the report entrypoint stays green with issues disabled and says which case it is", async () => {
+    const disabled = await ghFixture();
+    const runtime = join(repositoryRoot, ".github/actions/update-project-skills/update-project-skills.mjs");
+    const report = (refresh: string) => spawnSync("node", [runtime, "report", "--branch", branch], {
+      encoding: "utf8",
+      env: {
+        ...process.env, PATH: `${disabled.fakeBin}:${process.env.PATH}`, GH_ISSUES_DISABLED: "1",
+        KGR_REFRESH_RESULT: refresh, KGR_PUBLISH_RESULT: "skipped", KGR_RUN_URL: runUrl,
+      },
+    });
+    const good = report("success");
+    expect(good.status).toBe(0);
+    expect(good.stdout).toContain("Blocked-refresh issue: unavailable");
+    expect(good.stdout).toContain("no blocked-refresh issue to close");
+    expect(good.stdout).not.toContain("failed job above");
+    const blocked = report("failure");
+    expect(blocked.status).toBe(0);
+    expect(blocked.stdout).toContain("the failed job above is the only signal");
+  });
+
   test("the entrypoint records a failure message for the workflow's next step", async () => {
     const fixture = await makeRepository();
     const runtime = join(repositoryRoot, ".github/actions/update-project-skills/update-project-skills.mjs");
