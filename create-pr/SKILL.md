@@ -183,9 +183,9 @@ readiness. Recording a walkthrough does not replace behavior testing.
     only, since GitHub does not evaluate its checks for a required status
     check; a run held as `action_required` (a PR opened or updated with
     `GITHUB_TOKEN`) is approved with the command the wait names. Report the
-    stall when the PR still has no run. Before calling the PR ready, confirm
-    that every required status check context appears among the head's checks
-    and that `mergeStateStatus` is not `BLOCKED`. If expected
+    stall when the PR still has no run. Before marking the PR ready, confirm
+    that every required status check context appears among the head's checks;
+    step 13 confirms the merge state once the PR is ready. If expected
     PR checks have no run, inspect mergeability and resolve an established
     conflict through `/update-pr` before considering a retrigger. An
     unavailable external dependency remains pending or blocked, never a
@@ -198,7 +198,10 @@ readiness. Recording a walkthrough does not replace behavior testing.
     the change introduced is in scope.
 13. Once the PR is missing nothing required by the publication and PR-specific
     phases and all applicable CI is observed green for its exact head, mark it
-    ready for review. Return every affected URL and linked issue, native stack
+    ready for review, then read `mergeStateStatus` again for the exact head:
+    `CLEAN`, `UNSTABLE` or `HAS_HOOKS` confirms it, while `BLOCKED`, `DRAFT`
+    or `UNKNOWN` means a required check or review is still expected, so find
+    it and report the PR as not ready. Return every affected URL and linked issue, native stack
     order when applicable, final states, metadata changes, supplied completion
     evidence, what the publication guard rewrote, and observed readiness and CI
     evidence. Include incomplete walkthrough requirements and actionable

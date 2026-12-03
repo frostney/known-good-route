@@ -26,8 +26,9 @@ Record the repository, PR number or URL, and final head object ID. A PR is
   is not `BEHIND`, which it reports only when the repository requires
   up-to-date branches;
 - every status check context the base branch requires appears among the head's
-  checks and passed, and `mergeStateStatus` is not `BLOCKED` while everything
-  else here holds: a required context GitHub still expects, as when only a
+  checks and passed, and `mergeStateStatus` is `CLEAN`, `UNSTABLE` or
+  `HAS_HOOKS` once the PR is ready for review, not `BLOCKED` or `UNKNOWN`, while
+  everything else here holds: a required context GitHub still expects, as when only a
   `workflow_dispatch` run passed, or a missing required review, keeps the PR
   from ready until it is found and resolved;
 - every intentionally active review automation has a terminal completed verdict
