@@ -25,6 +25,11 @@ Record the repository, PR number or URL, and final head object ID. A PR is
 - GitHub reports the PR mergeable without conflict, and its `mergeStateStatus`
   is not `BEHIND`, which it reports only when the repository requires
   up-to-date branches;
+- every status check context the base branch requires appears among the head's
+  checks and passed, and `mergeStateStatus` is not `BLOCKED` while everything
+  else here holds: a required context GitHub still expects, as when only a
+  `workflow_dispatch` run passed, or a missing required review, keeps the PR
+  from ready until it is found and resolved;
 - every intentionally active review automation has a terminal completed verdict
   explicitly tied to that head, with no newer incomplete or follow-up review;
   CodeRabbit alone is exempt when its adapter reports `bot-skip` or

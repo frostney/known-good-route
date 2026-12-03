@@ -323,9 +323,11 @@ with `GITHUB_TOKEN` gets its `pull_request` runs held as `action_required`, and
 the wait names them as failures; approve each with
 `gh api -X POST repos/OWNER/REPO/actions/runs/RUN_ID/approve` (or "Approve
 workflows to run" in the merge box), which starts the run, then wait again. A
-`satisfied` pull request wait whose census includes `workflow_dispatch` runs
-says so; confirm the required checks with `gh pr checks` or the pull request's
-mergeability before calling the pull request ready. If the pull request still
+`satisfied` pull request wait whose checks include `workflow_dispatch` runs
+says so; confirm that every required context appears among the head's checks
+and that `mergeStateStatus` is not `BLOCKED`
+(`gh pr view N --json statusCheckRollup,mergeStateStatus`) before calling the
+pull request ready. If the pull request still
 has no run, report the stall. `invalidated` means the
 expected head, ref, or saved identity no longer matches, `timed-out` means the
 deadline passed, its reason giving what the wait still waited for and, when its

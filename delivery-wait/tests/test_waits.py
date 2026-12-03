@@ -516,6 +516,25 @@ class WaitCommandsTest(unittest.TestCase):
         self.assertEqual(output["state"], "satisfied")
         self.assertEqual(output["metrics"]["observations"], 1)
 
+    def test_a_named_check_that_came_from_a_dispatched_run_satisfies_with_the_required_check_note(self) -> None:
+        self.write_scenario(pull=pull("b111111111111111111111111111111111111111", [
+            check("ci", "COMPLETED", "SUCCESS", app="github-actions", event="workflow_dispatch", suite_id=701),
+        ]))
+        for check_name, noted in (("ci", True), ("other", False)):
+            with self.subTest(check=check_name):
+                self.write_scenario(pull=pull("b111111111111111111111111111111111111111", [
+                    check("ci", "COMPLETED", "SUCCESS", app="github-actions", event="workflow_dispatch", suite_id=701),
+                    check("other", "COMPLETED", "SUCCESS", app="github-actions", event="pull_request", suite_id=702, workflow=2),
+                ]))
+                _, output = self.run_json(
+                    DELIVERY, "wait", "checks-terminal", "--repo", "owner/repo", "--pr", "7",
+                    "--head", "b111111111111111111111111111111111111111", "--check", check_name,
+                    "--deadline", self.deadline(), "--interval", "0.01",
+                )
+                self.assertEqual(output["state"], "satisfied", output["reason"])
+                self.assertEqual("came from workflow_dispatch" in output["reason"], noted, output["reason"])
+                self.assertEqual("mergeStateStatus is not BLOCKED" in output["reason"], noted, output["reason"])
+
     def test_delivery_inspect_takes_one_snapshot_without_checkpoint(self) -> None:
         self.write_scenario()
         result, output = self.run_json(
@@ -2557,7 +2576,7 @@ class WaitCommandsTest(unittest.TestCase):
         _, output = self.census_wait("--state", str(state))
         self.assertEqual(output["state"], "stalled", output["reason"])
         # Waiting again, at once or after reading the candidates for a while, is
-        # no new stall before GitHub has had time to create the dispatched runs.
+        # no new stall before GitHub has had time to create the reopened pull request's runs.
         _, again = self.census_wait("--state", str(state), deadline=self.short_deadline())
         self.assertEqual(again["state"], "timed-out", again["reason"])
         checkpoint = json.loads(state.read_text())
@@ -2935,8 +2954,8 @@ class WaitCommandsTest(unittest.TestCase):
         result, output = self.census_wait()
         self.assertEqual(output["state"], "satisfied", output["reason"])
         self.assertIn("1 of them came from workflow_dispatch", output["reason"])
-        self.assertIn("does not evaluate for a pull request's required status checks", output["reason"])
-        self.assertIn("gh pr checks", output["reason"])
+        self.assertIn("not evaluated by GitHub for a pull request's required status checks", output["reason"])
+        self.assertIn("mergeStateStatus is not BLOCKED", output["reason"])
 
     def test_a_pull_request_wait_without_a_dispatched_run_adds_no_such_note(self) -> None:
         self.write_scenario(census=[census(workflow_run(101, matrix_jobs(3)))])
@@ -2951,7 +2970,7 @@ class WaitCommandsTest(unittest.TestCase):
         _, output = self.census_wait()
         self.assertEqual(output["state"], "changed", output["reason"])
         self.assertIn("ci: action_required (held for approval", output["reason"])
-        self.assertIn("gh api -X POST repos/OWNER/REPO/actions/runs/303/approve", output["reason"])
+        self.assertIn("gh api -X POST repos/owner/repo/actions/runs/303/approve", output["reason"])
 
     def test_all_workflows_counts_only_the_newest_run_of_a_workflow_and_event(self) -> None:
         # A second event for the same head cancelled run 101; run 102 replaced it.
