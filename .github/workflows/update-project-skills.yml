@@ -94,6 +94,16 @@ jobs:
           normalize-lock-hashes: ${{ inputs.normalize-lock-hashes }}
           artifact-directory: ${{ runner.temp }}/project-skills-update
 
+      - name: Upload immutable refresh artifact
+        id: upload-artifact
+        if: steps.refresh.outputs.changed == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: project-skills-update-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/project-skills-update
+          if-no-files-found: error
+          retention-days: 1
+
       - name: Record why the refresh stopped
         id: failure
         if: failure()
@@ -105,16 +115,6 @@ jobs:
           {
             printf 'reason<<%s\nStep "%s" failed: %s\n%s\n' "$delimiter" "$step" "${KGR_FAILURE_REASON:-no message; open the run log}" "$delimiter"
           } >> "$GITHUB_OUTPUT"
-
-      - name: Upload immutable refresh artifact
-        id: upload-artifact
-        if: steps.refresh.outputs.changed == 'true'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: project-skills-update-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/project-skills-update
-          if-no-files-found: error
-          retention-days: 1
 
   publish:
     if: needs.refresh.outputs.changed == 'true'
@@ -163,6 +163,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
+      - name: Report draft pull request
+        run: |
+          printf 'Draft PR: %s\nHead: %s\n' \
+            "$KGR_PR_URL" \
+            "$KGR_HEAD_SHA"
+        env:
+          KGR_HEAD_SHA: ${{ steps.publish.outputs.head_sha }}
+          KGR_PR_URL: ${{ steps.publish.outputs.pr_url }}
+
       - name: Record why the publish stopped
         id: failure
         if: failure()
@@ -174,15 +183,6 @@ jobs:
           {
             printf 'reason<<%s\nStep "%s" failed: %s\n%s\n' "$delimiter" "$step" "${KGR_FAILURE_REASON:-no message; open the run log}" "$delimiter"
           } >> "$GITHUB_OUTPUT"
-
-      - name: Report draft pull request
-        run: |
-          printf 'Draft PR: %s\nHead: %s\n' \
-            "$KGR_PR_URL" \
-            "$KGR_HEAD_SHA"
-        env:
-          KGR_HEAD_SHA: ${{ steps.publish.outputs.head_sha }}
-          KGR_PR_URL: ${{ steps.publish.outputs.pr_url }}
 
   checks:
     if: inputs.ci-workflow != '' && needs.publish.result == 'success'

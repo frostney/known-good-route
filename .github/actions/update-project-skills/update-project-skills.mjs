@@ -713,20 +713,6 @@ export async function publishProjectSkills(options) {
     git(repositoryRoot, ["diff", "--cached", "--quiet", "--"], {
       allowFailure: true,
     }).status !== 0;
-  if (hasCommit) {
-    git(repositoryRoot, ["config", "user.name", "github-actions[bot]"]);
-    git(repositoryRoot, [
-      "config",
-      "user.email",
-      "41898282+github-actions[bot]@users.noreply.github.com",
-    ]);
-    git(repositoryRoot, ["commit", "--message", options.title]);
-    const pushArguments = branchExists
-      ? ["push", "origin", `HEAD:refs/heads/${options.branch}`]
-      : ["push", "--set-upstream", "origin", options.branch];
-    git(repositoryRoot, pushArguments);
-  }
-
   const existingPullRequests = parseJsonOutput(
     run(
       "gh",
@@ -751,8 +737,30 @@ export async function publishProjectSkills(options) {
       `Expected at most one open PR for ${options.branch}`,
     );
   }
-  let pullRequestUrl;
+  // New generated content has not been reviewed, so a pull request someone
+  // marked ready goes back to draft, before the push: a failure here leaves the
+  // branch as it was, so a rerun still sees new content and tries again. An
+  // unchanged rerun adds no commit and leaves a ready pull request alone.
   let returnedToDraft = false;
+  if (hasCommit && existingPullRequests.length === 1 && existingPullRequests[0].isDraft === false) {
+    run("gh", ["pr", "ready", "--undo", existingPullRequests[0].url], { cwd: repositoryRoot });
+    returnedToDraft = true;
+  }
+  if (hasCommit) {
+    git(repositoryRoot, ["config", "user.name", "github-actions[bot]"]);
+    git(repositoryRoot, [
+      "config",
+      "user.email",
+      "41898282+github-actions[bot]@users.noreply.github.com",
+    ]);
+    git(repositoryRoot, ["commit", "--message", options.title]);
+    const pushArguments = branchExists
+      ? ["push", "origin", `HEAD:refs/heads/${options.branch}`]
+      : ["push", "--set-upstream", "origin", options.branch];
+    git(repositoryRoot, pushArguments);
+  }
+
+  let pullRequestUrl;
   if (existingPullRequests.length === 1) {
     pullRequestUrl = existingPullRequests[0].url;
     run(
@@ -760,12 +768,6 @@ export async function publishProjectSkills(options) {
       ["pr", "edit", pullRequestUrl, "--title", options.title, "--body", options.body],
       { cwd: repositoryRoot },
     );
-    // New generated content has not been reviewed, so a pull request someone
-    // marked ready goes back to draft. An unchanged rerun leaves it alone.
-    if (hasCommit && existingPullRequests[0].isDraft === false) {
-      run("gh", ["pr", "ready", "--undo", pullRequestUrl], { cwd: repositoryRoot });
-      returnedToDraft = true;
-    }
   } else {
     pullRequestUrl = run(
       "gh",
@@ -876,7 +878,7 @@ export async function reportRun(options) {
       "gh",
       [
         "issue", "list", "--state", "open", "--author", "app/github-actions",
-        "--json", "number,title", "--limit", "1000",
+        "--search", `${title} in:title`, "--json", "number,title", "--limit", "1000",
       ],
       { cwd: repositoryRoot },
     ).stdout,

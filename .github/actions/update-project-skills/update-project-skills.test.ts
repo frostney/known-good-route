@@ -176,6 +176,7 @@ async function makePublication(
       'printf \'%s\\036\' "$*" >> "$(dirname "$0")/gh.log"',
       'case "$1 $2" in',
       '  "pr list") printf \'%s\\n\' "${GH_PR_LIST:-[]}" ;;',
+      '  "pr ready") if [ -n "$GH_FAIL_READY" ]; then echo "cannot convert" >&2; exit 1; fi; printf \'ok\\n\' ;;',
       '  "run list") printf \'%s\\n\' "${GH_RUN_LIST:-[]}" ;;',
       '  "issue list") printf \'%s\\n\' "${GH_ISSUE_LIST:-[]}" ;;',
       "  *) printf 'https://example.test/pull/1\\n' ;;",
@@ -768,6 +769,36 @@ describe("project refresh", () => {
     }, { GH_PR_LIST: draftList });
   });
 
+  test("returns the pull request to draft before pushing, so a failed return is retried", async () => {
+    const publication = await makePublication();
+    const { options, fixture, bareRemote } = publication;
+    const readyList = JSON.stringify([{ number: 7, url: "https://example.test/pull/7", isDraft: false }]);
+    await withFakeGh(publication, async () => {
+      const first = await publishProjectSkills({ ...options });
+      runGit(fixture.root, ["restore", "."]);
+      await rm(join(fixture.skillDirectory, "reference.md"));
+      await refreshProjectSkills({ ...(await refreshOptions(fixture)), artifactDirectory: options.artifactDirectory }, {
+        runSkills: async () => {
+          await writeFile(join(fixture.skillDirectory, "replacement.md"), "second update\n");
+          await writeInventory(fixture.projectRoot, fixture.skillName);
+          return { status: 0, output: "Updated 1 skill" };
+        },
+      });
+      runGit(options.repositoryRoot, ["switch", "--detach", "main"]);
+      runGit(options.repositoryRoot, ["branch", "-D", options.branch]);
+      await withFakeGh(publication, async () => {
+        await expect(publishProjectSkills(options)).rejects.toThrow("cannot convert");
+      }, { GH_FAIL_READY: "1" });
+      expect(runGit(bareRemote, ["rev-parse", options.branch])).toBe(first.headSha);
+      runGit(options.repositoryRoot, ["switch", "--detach", "--force", "main"]);
+      runGit(options.repositoryRoot, ["branch", "-D", options.branch]);
+      const retried = await publishProjectSkills(options);
+      expect(retried.pushed).toBe(true);
+      expect(retried.returnedToDraft).toBe(true);
+      expect(runGit(bareRemote, ["rev-parse", options.branch])).toBe(retried.headSha);
+    }, { GH_PR_LIST: readyList });
+  });
+
   test("publishes nested inventories and rejects a different configured root", async () => {
     const publication = await makePublication("paddy");
     await withFakeGh(publication, async () => {
@@ -1057,6 +1088,8 @@ describe("workflow contracts", () => {
     for (const job of ["refresh", "publish", "checks"]) {
       const step = workflow.jobs[job].steps.find((entry: { id?: string }) => entry.id === "failure");
       expect(step.if).toBe("failure()");
+      // Last, so a failure in any earlier step, the upload included, is named.
+      expect(workflow.jobs[job].steps.at(-1)).toBe(step);
       expect(workflow.jobs[job].outputs.failure_reason).toBe("${{ steps.failure.outputs.reason }}");
     }
     expect(raw).toContain("uses: $/.github/actions/update-project-skills");
