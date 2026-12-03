@@ -824,8 +824,42 @@ export async function dispatchCi(options) {
   );
   if (!Array.isArray(existing)) throw new Error("gh run list returned no list");
   if (existing.length > 0) return { dispatched: false, reason: "head already has a dispatched run" };
+  // GitHub's run listing filtered by a commit can leave out finished runs for an
+  // hour while the commit's check suites still name them, so ask the suites too.
+  if (hasDispatchedRunInSuites(options, workflow, repositoryRoot)) {
+    return { dispatched: false, reason: "head already has a dispatched run" };
+  }
   run("gh", ["workflow", "run", workflow, "--ref", options.branch], { cwd: repositoryRoot });
   return { dispatched: true };
+}
+
+function hasDispatchedRunInSuites(options, workflow, repositoryRoot) {
+  const repository = options.repository ?? process.env.GH_REPO;
+  if (!repository) throw new Error("dispatch-ci needs the repository, as GH_REPO");
+  const suites = parseJsonOutput(
+    run(
+      "gh",
+      ["api", `repos/${repository}/commits/${options.headSha}/check-suites?per_page=100`],
+      { cwd: repositoryRoot },
+    ).stdout,
+    "gh api check-suites",
+  );
+  for (const suite of suites.check_suites ?? []) {
+    if (suite.app?.slug !== "github-actions") continue;
+    const runs = parseJsonOutput(
+      run(
+        "gh",
+        ["api", `repos/${repository}/actions/runs?check_suite_id=${suite.id}`],
+        { cwd: repositoryRoot },
+      ).stdout,
+      "gh api runs",
+    );
+    for (const entry of runs.workflow_runs ?? []) {
+      const path = String(entry.path ?? "").split("@")[0];
+      if (entry.event === "workflow_dispatch" && path.endsWith(`/${workflow}`)) return true;
+    }
+  }
+  return false;
 }
 
 const BLOCKED_TITLE_PREFIX = "Project Agent Skills refresh is blocked";

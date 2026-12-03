@@ -946,6 +946,10 @@ describe("CI dispatch and blocked-refresh report", () => {
         'printf \'%s\\036\' "$*" >> "$(dirname "$0")/gh.log"',
         'case "$1 $2" in',
         '  "run list") printf \'%s\\n\' "${GH_RUN_LIST:-[]}" ;;',
+        '  "api repos/"*) case "$2" in',
+        '    *check-suites*) if [ -n "$GH_SUITES" ]; then printf \'%s\\n\' "$GH_SUITES"; else echo \'{"check_suites":[]}\'; fi ;;',
+        '    *) if [ -n "$GH_RUNS" ]; then printf \'%s\\n\' "$GH_RUNS"; else echo \'{"workflow_runs":[]}\'; fi ;;',
+        '  esac ;;',
         '  "issue list") printf \'%s\\n\' "${GH_ISSUE_LIST:-[]}" ;;',
         "  *) printf 'https://example.test/x\\n' ;;",
         "esac",
@@ -961,23 +965,47 @@ describe("CI dispatch and blocked-refresh report", () => {
 
   test("starts the CI workflow on the branch head once", async () => {
     const gh = await ghFixture();
-    await withFakeGh(gh, async () => {
-      expect(await dispatchCi({ branch, headSha, workflow: "" })).toEqual({ dispatched: false, reason: "no ci-workflow input" });
+        await withFakeGh(gh, async () => {
+      expect(await dispatchCi({ repository: "o/r", branch, headSha, workflow: "" })).toEqual({ dispatched: false, reason: "no ci-workflow input" });
       expect(await ghCalls(gh)).toEqual([]);
-      await expect(dispatchCi({ branch, headSha, workflow: "../ci.yml" })).rejects.toThrow("ci-workflow must be a workflow file name");
+      await expect(dispatchCi({ repository: "o/r", branch, headSha, workflow: "../ci.yml" })).rejects.toThrow("ci-workflow must be a workflow file name");
       await expect(dispatchCi({ branch, headSha: "abc", workflow: "ci.yml" })).rejects.toThrow("exact head SHA");
-      expect((await dispatchCi({ branch, headSha, workflow: "ci.yml" })).dispatched).toBe(true);
+      expect((await dispatchCi({ repository: "o/r", branch, headSha, workflow: "ci.yml" })).dispatched).toBe(true);
       expect(await ghCalls(gh)).toEqual([
         `run list --workflow ci.yml --branch ${branch} --event workflow_dispatch --commit ${headSha} --json databaseId --limit 1`,
+        `api repos/o/r/commits/${headSha}/check-suites?per_page=100`,
         `workflow run ci.yml --ref ${branch}`,
       ]);
     });
     const again = await ghFixture();
     await withFakeGh(again, async () => {
-      const result = await dispatchCi({ branch, headSha, workflow: "ci.yml" });
+      const result = await dispatchCi({ repository: "o/r", branch, headSha, workflow: "ci.yml" });
       expect(result).toEqual({ dispatched: false, reason: "head already has a dispatched run" });
       expect((await ghCalls(again)).some((call) => call.startsWith("workflow run"))).toBe(false);
     }, { GH_RUN_LIST: '[{"databaseId": 5}]' });
+
+    // The run listing can leave a finished run out; the head's check suites still name it.
+    const lagging = await ghFixture();
+    await withFakeGh(lagging, async () => {
+      const result = await dispatchCi({ repository: "o/r", branch, headSha, workflow: "ci.yml" });
+      expect(result).toEqual({ dispatched: false, reason: "head already has a dispatched run" });
+      expect((await ghCalls(lagging)).some((call) => call.startsWith("workflow run"))).toBe(false);
+    }, {
+      GH_SUITES: JSON.stringify({ check_suites: [{ id: 1, app: { slug: "other" } }, { id: 42, app: { slug: "github-actions" } }] }),
+      GH_RUNS: JSON.stringify({ workflow_runs: [{ event: "workflow_dispatch", path: ".github/workflows/ci.yml" }] }),
+    });
+
+    // A held pull_request run or another workflow's dispatch is not this workflow's dispatch.
+    const unrelated = await ghFixture();
+    await withFakeGh(unrelated, async () => {
+      expect((await dispatchCi({ repository: "o/r", branch, headSha, workflow: "ci.yml" })).dispatched).toBe(true);
+    }, {
+      GH_SUITES: JSON.stringify({ check_suites: [{ id: 42, app: { slug: "github-actions" } }] }),
+      GH_RUNS: JSON.stringify({ workflow_runs: [
+        { event: "pull_request", path: ".github/workflows/ci.yml" },
+        { event: "workflow_dispatch", path: ".github/workflows/other-ci.yml" },
+      ] }),
+    });
   });
 
   test("opens, updates and closes one issue per refresh branch", async () => {
