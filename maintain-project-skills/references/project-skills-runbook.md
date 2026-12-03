@@ -148,8 +148,12 @@ already select it.
   collateral files.
 - Publish permission failure: inspect the thin caller for `actions: read`,
   `contents: write`, `issues: write`, and `pull-requests: write`; then check
-  repository Actions policy and whether Actions may create pull requests. Do not
-  broaden the read-only refresh job.
+  repository Actions policy and whether Actions may create pull requests
+  (`gh api repos/<owner>/<repo>/actions/permissions/workflow --jq .can_approve_pull_request_reviews`
+  must print `true`; the publish job otherwise fails with "GitHub Actions is not
+  permitted to create or approve pull requests"). Turning it on is a repository
+  setting, so it belongs to the repository's owner. Do not broaden the
+  read-only refresh job.
 - Blocked-refresh issue: a run that fails opens one issue in the consumer,
   titled `Project Agent Skills refresh is blocked (<pr-branch>)`, with the
   failing job's message and the fix; a later run that finishes closes it. A

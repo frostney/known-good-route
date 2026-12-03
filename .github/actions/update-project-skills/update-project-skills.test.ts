@@ -1018,6 +1018,9 @@ describe("blocked-refresh report", () => {
     expect(unverified).toContain("No skill is known to be deleted");
     expect(unverified).not.toContain("/known-good-route:maintain-project-skills");
     expect(blockedFix({ job: "publish", reason: "Existing PR branch contains files outside" })).toContain("Diagnose a failed run");
+    const noPullRequests = blockedFix({ job: "publish", reason: "pull request create failed: GraphQL: GitHub Actions is not permitted to create or approve pull requests (createPullRequest)" });
+    expect(noPullRequests).toContain("Allow GitHub Actions to create and approve pull requests");
+    expect(noPullRequests).toContain("can_approve_pull_request_reviews=true");
   });
 
   test("keeps a fence in a failure message from ending the issue's code block", async () => {
