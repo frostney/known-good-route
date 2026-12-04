@@ -115,20 +115,30 @@ def parse_deadline(value: str, now: float | None = None) -> float:
         if seconds <= 0:
             raise WaitError(f"--deadline must be a duration longer than zero: {value}")
         deadline = (time.time() if now is None else now) + seconds
-        try:
-            if not math.isfinite(deadline):
-                raise OverflowError
-            datetime.fromtimestamp(deadline, timezone.utc)
-        except (OverflowError, OSError, ValueError):
-            raise WaitError(f"--deadline is a duration too long to name a time: {value}") from None
+        if not representable(deadline):
+            raise WaitError(f"--deadline is a duration too long to name a time: {value}")
         return deadline
     try:
-        return parse_time(text)
+        deadline = parse_time(text)
     except WaitError as error:
         raise WaitError(
             "--deadline must be an absolute ISO 8601 time with a timezone, such as 2026-12-04T12:00:00Z, "
             f"or a duration from now, such as 45m, 2h or 1h30m: {value}"
         ) from error
+    if not representable(deadline):
+        raise WaitError(f"--deadline is too late to name as a timestamp: {value}")
+    return deadline
+
+
+def representable(moment: float) -> bool:
+    """Whether MOMENT, in seconds since the epoch, converts back to a time."""
+    try:
+        if not math.isfinite(moment):
+            return False
+        datetime.fromtimestamp(moment, timezone.utc)
+    except (OverflowError, OSError, ValueError):
+        return False
+    return True
 
 
 DEADLINE_HELP = "absolute ISO 8601 time with a timezone, such as 2026-12-04T12:00:00Z, or a duration from now, such as 45m, 2h or 1h30m"
@@ -468,7 +478,9 @@ class StateLock:
         self.until = until
         self.descriptor: int | None = None
         self.stopped = False
-        # The holder this process last waited on, named when a signal stops it.
+        # Whether this process waited for another holder, and the holder it
+        # last waited on, named when the deadline or a signal ends the wait.
+        self.queued = False
         self.waited_on: int | None = None
 
     @staticmethod
@@ -508,6 +520,7 @@ class StateLock:
         wait, so a queued wait cannot take the checkpoint after either.
         """
         assert self.path is not None
+        self.queued = True
         self.waited_on = pid
         if self.until is None or self.stopped or time.time() >= self.until:
             raise LockHeld(pid, self.path, cancelled=self.stopped)
@@ -541,9 +554,12 @@ class StateLock:
         finally:
             for number, handler in previous.items():
                 signal.signal(number, handler)
-        if self.stopped:
+        # A wait that queued and got the checkpoint only after its deadline,
+        # such as after the scheduler paused it, gives it straight back.
+        late = self.queued and self.until is not None and time.time() >= self.until
+        if self.stopped or late:
             self.__exit__()
-            raise LockHeld(self.waited_on, self.path, cancelled=True)
+            raise LockHeld(self.waited_on, self.path, cancelled=self.stopped)
         return self
 
     def _open(self) -> tuple[int, bool]:
@@ -575,14 +591,6 @@ class StateLock:
                         found = ""
                     self._held(self._holder(found))
                     continue
-                # The holder before removed the file as it let go: this
-                # descriptor locks a file nobody else opens any more.
-                if not self._current(descriptor):
-                    fcntl.flock(descriptor, fcntl.LOCK_UN)
-                    os.close(descriptor)
-                    descriptor = -1
-                    descriptor, created = self._open()
-                    continue
                 # A helper from before the flock writes its process id into
                 # the file after creating it and holds no flock; while that
                 # process lives, it holds the checkpoint. A file a flock holder
@@ -596,6 +604,16 @@ class StateLock:
                 if earlier is not None and earlier != os.getpid() and self._process_exists(earlier):
                     fcntl.flock(descriptor, fcntl.LOCK_UN)
                     self._held(earlier)
+                    continue
+                # The holder before removed the file as it let go, an older
+                # helper included, which may have done so during the checks
+                # above: this descriptor locks a file nobody else opens any
+                # more. Checked last, so nothing can remove it after.
+                if not self._current(descriptor):
+                    fcntl.flock(descriptor, fcntl.LOCK_UN)
+                    os.close(descriptor)
+                    descriptor = -1
+                    descriptor, created = self._open()
                     continue
                 break
             os.ftruncate(descriptor, 0)
@@ -650,10 +668,12 @@ class StateLock:
         if self.descriptor is not None:
             import fcntl
 
-            try:
-                self.path.unlink()
-            except FileNotFoundError:
-                pass
+            # Only the file this process locked: never a successor's.
+            if self._current(self.descriptor):
+                try:
+                    self.path.unlink()
+                except FileNotFoundError:
+                    pass
             fcntl.flock(self.descriptor, fcntl.LOCK_UN)
             os.close(self.descriptor)
             self.descriptor = None

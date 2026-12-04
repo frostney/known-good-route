@@ -1345,7 +1345,9 @@ class WaitCommandsTest(unittest.TestCase):
 
     def test_a_deadline_that_is_neither_a_time_nor_a_duration_names_both_forms(self) -> None:
         self.write_scenario()
-        for value in ("soon", "45", "0m", "2026-12-04T12:00:00", "9" * 400 + "s", "999999999999d"):
+        for value in (
+            "soon", "45", "0m", "2026-12-04T12:00:00", "9" * 400 + "s", "999999999999d", "9999-12-31T23:59:59.999999Z",
+        ):
             with self.subTest(value=value):
                 result, output = self.run_json(
                     DELIVERY, "wait", "checks-terminal", "--repo", "owner/repo", "--pr", "7",
@@ -1457,6 +1459,67 @@ class WaitCommandsTest(unittest.TestCase):
                 with StateLock(state, until=until):
                     self.fail("took the checkpoint after the deadline")
         self.assertFalse(raised.exception.cancelled)
+
+    def test_a_queued_wait_paused_past_its_deadline_gives_the_checkpoint_back(self) -> None:
+        import kgr_github
+        from kgr_github import LockHeld, StateLock
+
+        state = self.directory / "wait.json"
+        holder = self.hold_checkpoint(state)
+        # The first poll ends a second in, well before the deadline.
+        until = time.time() + 3
+        current = StateLock._current
+        sleep = time.sleep
+        taken: list[bool] = []
+
+        def release(_seconds: float) -> None:
+            holder.kill()
+            holder.wait()
+
+        def paused(lock: StateLock, descriptor: int) -> bool:
+            # The scheduler pauses this process past its deadline just before it takes the checkpoint.
+            if not taken:
+                taken.append(time.time() < until)
+                sleep(max(0.0, until - time.time()) + 0.05)
+            return current(lock, descriptor)
+
+        with unittest.mock.patch.object(kgr_github.time, "sleep", release), \
+                unittest.mock.patch.object(StateLock, "_current", paused):
+            with self.assertRaises(LockHeld) as raised:
+                with StateLock(state, until=until):
+                    self.fail("took the checkpoint after the deadline")
+        self.assertEqual(taken, [True], "the lock was not reached before the deadline")
+        self.assertFalse(raised.exception.cancelled)
+        self.assertEqual(raised.exception.pid, holder.pid)
+        self.assertFalse(Path(f"{state}.lock").exists())
+        with StateLock(state):
+            pass
+
+    def test_an_older_helper_that_hands_over_during_the_checks_admits_no_second_holder(self) -> None:
+        from kgr_github import LockHeld, StateLock
+
+        state = self.directory / "wait.json"
+        lock = Path(f"{state}.lock")
+        older = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(3600)"])
+        self.addCleanup(lambda: (older.kill(), older.wait()))
+        lock.write_text(f"{older.pid}:1\n")
+        successor: list[subprocess.Popen[str]] = []
+        process_exists = StateLock._process_exists
+
+        def handed_over(pid: int) -> bool:
+            # The older helper removes its file and ends; another wait takes the new one.
+            if pid == older.pid and not successor:
+                lock.unlink()
+                successor.append(self.hold_checkpoint(state))
+                return False
+            return process_exists(pid)
+
+        with unittest.mock.patch.object(StateLock, "_process_exists", staticmethod(handed_over)):
+            with self.assertRaises(LockHeld) as raised:
+                with StateLock(state, until=time.time() + 1):
+                    self.fail("held a lock file nobody else opens while the successor held the new one")
+        self.assertEqual(raised.exception.pid, successor[0].pid)
+        self.assertTrue(lock.read_text().startswith(f"flock {successor[0].pid}:"))
 
     def test_a_signal_while_queued_cancels_the_wait_for_the_checkpoint(self) -> None:
         state = self.directory / "wait.json"
