@@ -1022,6 +1022,10 @@ describe("blocked-refresh report", () => {
     expect(noPullRequests).toContain("Allow GitHub Actions to create and approve pull requests");
     expect(noPullRequests).toContain("can_approve_pull_request_reviews=true");
     expect(blockedFix({ job: "refresh", reason: "Other bot is not permitted to create or approve pull requests" })).not.toContain("Allow GitHub Actions");
+    const noAppToken = blockedFix({ job: "publish", reason: 'Step "app-token" failed: no message; open the run log' });
+    expect(noAppToken).toContain("App is installed on this repository");
+    expect(noAppToken).toContain("**Pull requests**");
+    expect(blockedFix({ job: "publish", reason: 'Step "publish" failed: app-token' })).not.toContain("App is installed");
   });
 
   test("keeps a fence in a failure message from ending the issue's code block", async () => {
@@ -1102,6 +1106,30 @@ describe("workflow contracts", () => {
       expect(workflow.jobs[job].steps.at(-1)).toBe(step);
       expect(workflow.jobs[job].outputs.failure_reason).toBe("${{ steps.failure.outputs.reason }}");
     }
+    // The publish job pushes and opens the pull request with a GitHub App's
+    // token when the caller gives one, so the pull request's runs are not held.
+    expect(workflow.on.workflow_call.inputs["app-id"]).toMatchObject({ required: false, type: "string", default: "" });
+    expect(workflow.on.workflow_call.secrets["app-private-key"].required).toBe(false);
+    const publishSteps = workflow.jobs.publish.steps;
+    const stepIndex = (id: string) => publishSteps.findIndex((entry: { id?: string }) => entry.id === id);
+    const tokenStep = publishSteps[stepIndex("app-token")];
+    expect(tokenStep.uses).toMatch(/^actions\/create-github-app-token@[0-9a-f]{40}$/);
+    expect(tokenStep.if).toBe("steps.choose-token.outputs.app == 'true'");
+    expect(tokenStep.with).toEqual({
+      "client-id": "${{ inputs.app-id }}",
+      "private-key": "${{ secrets.app-private-key }}",
+      "permission-contents": "write",
+      "permission-pull-requests": "write",
+    });
+    expect(stepIndex("choose-token")).toBeLessThan(stepIndex("app-token"));
+    expect(stepIndex("app-token")).toBeLessThan(stepIndex("check-out-base"));
+    const publishToken = "${{ steps.app-token.outputs.token || github.token }}";
+    expect(publishSteps[stepIndex("check-out-base")].with.token).toBe(publishToken);
+    expect(publishSteps[stepIndex("publish")].env.GH_TOKEN).toBe(publishToken);
+    // The refresh and report jobs never see the App's key.
+    for (const job of ["refresh", "report"]) {
+      expect(JSON.stringify(workflow.jobs[job])).not.toContain("app-private-key");
+    }
     expect(raw).toContain("uses: $/.github/actions/update-project-skills");
     expect(raw).not.toContain("uses: ./.github/actions/update-project-skills");
     expect(raw).not.toContain("repository: frostney/known-good-route");
@@ -1137,6 +1165,51 @@ describe("workflow contracts", () => {
     expect(runtime).not.toMatch(/\["push",\s*"--force/);
 
 
+  });
+
+  test("publishes with the App token only when both App credentials are given", async () => {
+    const workflow = parse(await readFile(join(repositoryRoot, ".github/workflows/update-project-skills.yml"), "utf8"));
+    const step = workflow.jobs.publish.steps.find((entry: { id?: string }) => entry.id === "choose-token");
+    const directory = await realpath(await mkdtemp(join(tmpdir(), "kgr-skills-token-test-")));
+    temporaryDirectories.push(directory);
+    const choose = async (appId: string, keyGiven: string) => {
+      const output = join(directory, `output-${appId}-${keyGiven}`);
+      const environment = join(directory, `env-${appId}-${keyGiven}`);
+      await writeFile(output, "");
+      await writeFile(environment, "");
+      const result = spawnSync("bash", ["-e", "-c", step.run], {
+        encoding: "utf8",
+        env: { PATH: process.env.PATH, KGR_APP_ID: appId, KGR_APP_KEY_GIVEN: keyGiven, GITHUB_OUTPUT: output, GITHUB_ENV: environment },
+      });
+      return { status: result.status, stdout: result.stdout, output: await readFile(output, "utf8"), environment: await readFile(environment, "utf8") };
+    };
+    expect(step.env).toEqual({ KGR_APP_ID: "${{ inputs.app-id }}", KGR_APP_KEY_GIVEN: "${{ secrets.app-private-key != '' }}" });
+    const both = await choose("6047283", "true");
+    expect(both).toMatchObject({ status: 0, output: "app=true\n", environment: "" });
+    const neither = await choose("", "false");
+    expect(neither).toMatchObject({ status: 0, output: "app=false\n", environment: "" });
+    expect(neither.stdout).toContain("::warning title=Refresh pull request runs will be held::");
+    for (const [appId, keyGiven] of [["6047283", "false"], ["", "true"]]) {
+      const one = await choose(appId, keyGiven);
+      expect(one.status).toBe(1);
+      expect(one.output).toBe("");
+      expect(one.environment).toBe(
+        "KGR_FAILURE_REASON=app-id and app-private-key must be given together: the caller passed only one of them. Pass both from the caller's with and secrets blocks, or neither.\n",
+      );
+    }
+  });
+
+  test("passes the App ID in every caller example the runbook gives", async () => {
+    const runbook = await readFile(join(repositoryRoot, "maintain-project-skills/references/project-skills-runbook.md"), "utf8");
+    // A caller that passes the key without the ID fails its publish job.
+    const examples = [...runbook.matchAll(/```yaml\n([\s\S]*?)```/g)]
+      .map((match) => match[1])
+      .filter((block) => block.includes("pr-branch:"));
+    expect(examples.length).toBeGreaterThanOrEqual(2);
+    for (const block of examples) {
+      expect(block).toContain("app-id: ${{ vars.SKILLS_APP_ID }}");
+    }
+    expect(runbook).toContain("app-private-key: ${{ secrets.SKILLS_APP_PRIVATE_KEY }}");
   });
 
   test("exposes a read-only AGENTS.md skills block check through the same helper", async () => {
