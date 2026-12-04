@@ -1521,6 +1521,30 @@ class WaitCommandsTest(unittest.TestCase):
         self.assertEqual(raised.exception.pid, successor[0].pid)
         self.assertTrue(lock.read_text().startswith(f"flock {successor[0].pid}:"))
 
+    def test_the_windows_lock_takes_a_checkpoint_its_holder_lets_go_between_create_and_read(self) -> None:
+        from kgr_github import StateLock
+
+        state = self.directory / "wait.json"
+        lock_path = Path(f"{state}.lock")
+        lock_path.write_text(f"{os.getpid()}:1\n")
+        read_text = Path.read_text
+        reads: list[Path] = []
+
+        def released(path: Path, *args: Any, **kwargs: Any) -> str:
+            # The holder removes its file after this process's create failed and before it reads.
+            if path == lock_path and not reads:
+                reads.append(path)
+                path.unlink()
+            return read_text(path, *args, **kwargs)
+
+        lock = StateLock(state, until=time.time() + 30)
+        with unittest.mock.patch.object(Path, "read_text", released):
+            lock._enter_exclusive()
+        self.assertEqual(reads, [lock_path])
+        self.assertEqual(lock_path.read_text().strip(), lock.owner)
+        lock.__exit__()
+        self.assertFalse(lock_path.exists())
+
     def test_a_signal_while_queued_cancels_the_wait_for_the_checkpoint(self) -> None:
         state = self.directory / "wait.json"
         state.write_text(json.dumps({"schemaVersion": 1, "kind": "checks-terminal", "identity": {"head": "b"}, "observation": {"seen": 1}}))

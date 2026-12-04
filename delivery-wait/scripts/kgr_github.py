@@ -648,8 +648,12 @@ class StateLock:
             except FileExistsError as error:
                 try:
                     existing = self.path.read_text().strip()
+                except FileNotFoundError:
+                    # The holder removed it as it let go: try again.
+                    continue
+                try:
                     pid = int(existing.split(":", 1)[0])
-                except (OSError, ValueError):
+                except ValueError:
                     raise WaitError(
                         f"checkpoint lock is unreadable: {self.path}"
                     ) from error
