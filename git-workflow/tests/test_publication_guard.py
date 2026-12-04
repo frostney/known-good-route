@@ -13,6 +13,7 @@ import textwrap
 import threading
 import time
 import unittest
+from unittest import mock
 
 HELPER = Path(__file__).resolve().parents[1] / "scripts/publication_guard.py"
 PRIVATE = "example-private/secret-repo"
@@ -929,6 +930,42 @@ class PublicationGuardTests(unittest.TestCase):
         self.stage({"notes.md": fixed + f"Also /Users/{USER}/new.txt\n"})
         self.guard("staged")
         self.assertEqual(self.staged("notes.md"), fixed + "Also ~/new.txt\n")
+
+
+class MissingGhTests(unittest.TestCase):
+    """While `brew upgrade` relinks gh, gh is missing from PATH for a few seconds."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.bin = Path(directory.name)
+        path = mock.patch.dict(os.environ, {"PATH": str(self.bin)})
+        path.start()
+        self.addCleanup(path.stop)
+
+    def link_gh(self, _seconds):
+        gh = self.bin / "gh"
+        gh.write_text("#!/bin/sh\necho '{\"ok\": true}'\n")
+        gh.chmod(0o755)
+
+    def test_gh_relinked_during_the_call_is_used(self):
+        with mock.patch.object(publication_guard.time, "sleep", side_effect=self.link_gh) as sleep:
+            self.assertEqual(publication_guard.gh_api("rate_limit").stdout.strip(), b'{"ok": true}')
+        sleep.assert_called_once_with(publication_guard.MISSING_POLL)
+
+    def test_absent_gh_fails_after_the_grace(self):
+        with mock.patch.multiple(publication_guard, MISSING_GRACE=0.3, MISSING_POLL=0.05):
+            started = time.monotonic()
+            with self.assertRaisesRegex(publication_guard.GuardError, r"gh is not installed or not on PATH: still missing after 0.3s"):
+                publication_guard.gh_api("rate_limit")
+        self.assertTrue(0.3 <= time.monotonic() - started < 5)
+
+    def test_missing_working_directory_fails_at_once(self):
+        self.link_gh(0)
+        with mock.patch.object(publication_guard.time, "sleep", side_effect=AssertionError("no wait expected")):
+            with self.assertRaisesRegex(publication_guard.GuardError, "gh could not run"):
+                publication_guard.run(["gh"], cwd=self.bin / "gone")
+
 
 if __name__ == "__main__":
     unittest.main()

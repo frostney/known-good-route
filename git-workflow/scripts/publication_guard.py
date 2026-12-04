@@ -34,6 +34,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -126,6 +127,12 @@ DEFAULT_KEEP = (
     r"\b\d+(?:[.,]\d+)?\s?(?:per|/)\s?(?:hour|minute|second|day|h|min|s)\b",
 )
 
+# Homebrew unlinks a formula's old version before it links the new one, so
+# while `brew upgrade` replaces gh, gh is missing from PATH for a few seconds.
+# A program still missing after MISSING_GRACE seconds is taken to be absent.
+MISSING_GRACE = 60
+MISSING_POLL = 1
+
 
 class GuardError(RuntimeError):
     pass
@@ -138,11 +145,39 @@ class Parser(argparse.ArgumentParser):
         raise GuardError(f"{self.prog}: {message}")
 
 
+def run_present(command, **options):
+    """subprocess.run(COMMAND), waiting up to MISSING_GRACE seconds while its program is missing from PATH.
+
+    Raises FileNotFoundError once that time has passed, or when a second
+    start in a row fails with the program on PATH: something else is
+    missing, such as the working directory or a script's interpreter.
+    """
+    give_up = time.monotonic() + MISSING_GRACE
+    found = False
+    while True:
+        try:
+            return subprocess.run(command, **options)
+        except FileNotFoundError:
+            if shutil.which(command[0]) is not None:
+                # It may have been linked just after the failed start.
+                if found:
+                    raise
+                found = True
+                continue
+            found = False
+            left = give_up - time.monotonic()
+            if left <= 0:
+                raise
+            time.sleep(min(MISSING_POLL, left))
+
+
 def run(args, *, data=None, cwd=None, check=True):
     try:
-        result = subprocess.run(args, input=data, cwd=cwd, capture_output=True)
+        result = run_present(args, input=data, cwd=cwd, capture_output=True)
     except FileNotFoundError as error:
-        raise GuardError(f"{args[0]} is not installed or not on PATH") from error
+        if shutil.which(args[0]) is not None:
+            raise GuardError(f"{args[0]} could not run: {error}") from error
+        raise GuardError(f"{args[0]} is not installed or not on PATH: still missing after {MISSING_GRACE}s") from error
     if check and result.returncode:
         raise GuardError(f"{' '.join(args[:3])} failed: {result.stderr.decode(errors='replace').strip()}")
     return result
@@ -1187,7 +1222,7 @@ def main(argv=None):
         print(f"Error: publication guard: {refusal}; nothing was run", file=sys.stderr)
         return 3
     try:
-        code = subprocess.run(publish).returncode
+        code = run_present(publish).returncode
     except OSError as error:
         print(f"Error: publication guard: cannot run {publish[0]}: {error}", file=sys.stderr)
         return 127
