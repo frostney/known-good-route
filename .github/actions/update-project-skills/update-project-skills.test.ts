@@ -1199,6 +1199,19 @@ describe("workflow contracts", () => {
     }
   });
 
+  test("passes the App ID in every caller example the runbook gives", async () => {
+    const runbook = await readFile(join(repositoryRoot, "maintain-project-skills/references/project-skills-runbook.md"), "utf8");
+    // A caller that passes the key without the ID fails its publish job.
+    const examples = [...runbook.matchAll(/```yaml\n([\s\S]*?)```/g)]
+      .map((match) => match[1])
+      .filter((block) => block.includes("pr-branch:"));
+    expect(examples.length).toBeGreaterThanOrEqual(2);
+    for (const block of examples) {
+      expect(block).toContain("app-id: ${{ vars.SKILLS_APP_ID }}");
+    }
+    expect(runbook).toContain("app-private-key: ${{ secrets.SKILLS_APP_PRIVATE_KEY }}");
+  });
+
   test("exposes a read-only AGENTS.md skills block check through the same helper", async () => {
     const raw = await readFile(join(repositoryRoot, ".github/workflows/verify-agents-block.yml"), "utf8");
     const workflow = parse(raw);

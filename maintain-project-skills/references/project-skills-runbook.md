@@ -85,6 +85,7 @@ only the relevant `with` block:
       normalize-lock-hashes: true
       pr-branch: "automation/update-paddy-agent-skills"
       pr-title: "chore(paddy): refresh project Agent Skills"
+      app-id: ${{ vars.SKILLS_APP_ID }}
 ```
 
 To fail a consumer's CI when its `AGENTS.md` skills block no longer matches
