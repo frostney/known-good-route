@@ -169,7 +169,7 @@ CodeRabbit command or work out a CodeRabbit wait yourself.
 - `status --repo <owner/repo> --pr <n> --head <n>=<sha> --json` reads each
   head's state without posting, and names the run that holds the trigger
   lock. Repeat `--pr` and `--head` for several pull requests.
-- `run --repo <owner/repo> --pr <n> --head <sha> --deadline <RFC 3339>
+- `run --repo <owner/repo> --pr <n> --head <sha> --deadline <RFC 3339 or duration>
   [--interval <seconds>] --json` takes the trigger lock, posts any trigger
   the head needs, and waits until the head reaches a final state or the
   deadline.
