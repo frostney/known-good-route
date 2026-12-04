@@ -35,6 +35,7 @@ PROCESS_GUARD = 120
 STARTUP_ROOM = 5
 REVIEW = ROOT / "address-feedback" / "scripts" / "review_wait.py"
 sys.path.insert(0, str(DELIVERY.parent))
+import kgr_github  # noqa: E402
 from kgr_github import FOLLOW_UP_RETRY, HEAD_GRACE  # noqa: E402
 
 
@@ -4021,6 +4022,112 @@ class WaitCommandsTest(unittest.TestCase):
         self.assertEqual(output["metrics"]["observations"], 1)
         self.assertEqual(output["reason"].count("check Review: failure"), 1)
         self.assertNotIn("Preview", output["reason"])
+
+
+class MissingGhTests(unittest.TestCase):
+    """While `brew upgrade` relinks gh, gh is missing from PATH for a few seconds."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.bin = Path(directory.name)
+        path = unittest.mock.patch.dict(os.environ, {"PATH": str(self.bin)})
+        path.start()
+        self.addCleanup(path.stop)
+
+    def link_gh(self, _seconds):
+        gh = self.bin / "gh"
+        gh.write_text("#!/bin/sh\necho '{\"ok\": true}'\n")
+        gh.chmod(0o755)
+
+    def link_broken_gh(self):
+        # On PATH, but its interpreter is missing: a failure no wait mends.
+        gh = self.bin / "gh"
+        gh.write_text("#!/nonexistent/sh\n")
+        gh.chmod(0o755)
+
+    def gh(self):
+        return kgr_github.Gh(kgr_github.Metrics(time.monotonic()))
+
+    def test_gh_relinked_during_the_call_is_used(self):
+        with unittest.mock.patch.object(kgr_github.time, "sleep", side_effect=self.link_gh) as sleep:
+            self.assertEqual(self.gh().run(["api", "rate_limit"]), {"ok": True})
+        sleep.assert_called_once_with(kgr_github.MISSING_POLL)
+
+    def test_absent_gh_fails_after_the_grace(self):
+        with unittest.mock.patch.multiple(kgr_github, MISSING_GRACE=0.3, MISSING_POLL=0.05):
+            started = time.monotonic()
+            with self.assertRaisesRegex(kgr_github.WaitError, r"gh is not installed or not on PATH: still missing after 0.3s"):
+                self.gh().run(["api", "rate_limit"])
+        self.assertTrue(0.3 <= time.monotonic() - started < 5)
+
+    def test_gh_on_path_that_cannot_start_fails_at_once(self):
+        self.link_broken_gh()
+        with unittest.mock.patch.object(kgr_github.time, "sleep", side_effect=AssertionError("no wait expected")):
+            with self.assertRaisesRegex(kgr_github.WaitError, "gh could not run"):
+                self.gh().run(["api", "rate_limit"])
+
+    def test_a_stop_during_the_look_keeps_a_relinked_gh_from_starting(self):
+        gh = self.gh()
+        stopped = []
+        gh.halt = lambda: bool(stopped)
+
+        def stop_while_relinking(seconds):
+            self.link_gh(seconds)
+            stopped.append(True)
+
+        with unittest.mock.patch.object(kgr_github.time, "sleep", side_effect=stop_while_relinking), \
+                unittest.mock.patch.object(kgr_github.subprocess, "run", wraps=kgr_github.subprocess.run) as run:
+            with self.assertRaisesRegex(kgr_github.TransientError, "gh is not on PATH"):
+                gh.run(["api", "rate_limit"])
+        self.assertEqual(run.call_count, 1)
+
+    def test_a_stop_as_gh_is_relinked_keeps_it_from_starting(self):
+        gh = self.gh()
+        stopped = []
+        gh.halt = lambda: bool(stopped)
+        run = kgr_github.subprocess.run
+        starts = []
+
+        def missing_then_stopped(*args, **kwargs):
+            starts.append(args)
+            if len(starts) == 1:
+                # gh is linked again and the stop arrives before the look goes on.
+                self.link_gh(0)
+                stopped.append(True)
+                raise FileNotFoundError("gh")
+            return run(*args, **kwargs)
+
+        with unittest.mock.patch.object(kgr_github.subprocess, "run", side_effect=missing_then_stopped):
+            with self.assertRaisesRegex(kgr_github.TransientError, "gh is not on PATH"):
+                gh.run(["api", "rate_limit"])
+        self.assertEqual(len(starts), 1)
+
+    def test_wait_deadline_ends_the_look_for_a_missing_gh(self):
+        gh = self.gh()
+        started = time.monotonic()
+        result = kgr_github.wait_for_transition(
+            kind="checks-terminal", identity={}, observe=lambda: gh.run(["api", "rate_limit"]),
+            classify=lambda _observation: ("satisfied", "read"), state_path=None,
+            deadline=time.time() + 0.5, interval=0.1, metrics=gh.metrics, limits=gh,
+        )
+        self.assertEqual(result["state"], "timed-out")
+        self.assertIn("gh is not on PATH", result["reason"])
+        self.assertLess(time.monotonic() - started, 5)
+        self.assertIsNone(gh.halt)
+
+    def test_a_wait_with_no_gh_ends_at_its_deadline(self):
+        started = time.monotonic()
+        completed = subprocess.run(
+            [sys.executable, str(DELIVERY), "wait", "checks-terminal", "--repo", "example-org/app",
+             "--head", "3f786850e387550fdab836ed7e6dc881de23001b", "--all-workflows", "--deadline", "2s",
+             "--state", str(self.bin / "state.json"), "--json"],
+            capture_output=True, text=True, timeout=PROCESS_GUARD,
+        )
+        output = json.loads(completed.stdout)
+        self.assertEqual((completed.returncode, output["state"]), (0, "timed-out"))
+        self.assertIn("gh is not on PATH", output["reason"])
+        self.assertLess(time.monotonic() - started, 30)
 
 
 if __name__ == "__main__":

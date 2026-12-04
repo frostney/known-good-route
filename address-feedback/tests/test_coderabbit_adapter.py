@@ -17,6 +17,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from typing import Any, Callable
@@ -2706,6 +2707,21 @@ class GitHubHoldTest(unittest.TestCase):
         self.assertEqual(state, "pending")
         self.assertIn("allows no read before", reason)
         self.assertEqual(clock[0], 1_100.0)
+
+
+class MissingGhTest(unittest.TestCase):
+    def test_a_run_with_no_gh_ends_at_its_deadline(self) -> None:
+        # While `brew upgrade` relinks gh, gh is missing from PATH; a run looks for it only until its deadline.
+        with tempfile.TemporaryDirectory() as empty:
+            started = time.monotonic()
+            completed = subprocess.run(
+                [sys.executable, str(MODULE_PATH), "run", "--repo", "example-org/app", "--pr", "7",
+                 "--head", "3f786850e387550fdab836ed7e6dc881de23001b", "--deadline", "2s", "--json"],
+                env=dict(os.environ, PATH=empty), capture_output=True, text=True, timeout=120,
+            )
+        output = json.loads(completed.stdout)
+        self.assertEqual((completed.returncode, output["state"], output["reason"]), (2, "operational-error", "gh is not on PATH"))
+        self.assertLess(time.monotonic() - started, 30)
 
 
 if __name__ == "__main__":

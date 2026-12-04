@@ -9,6 +9,7 @@ import json
 import math
 import os
 import re
+import shutil
 import signal
 import subprocess
 import tempfile
@@ -61,6 +62,11 @@ CORE_SHARE = 0.25
 SECONDARY_BACKOFF = 60
 # A retry for a follow-up read that is already due waits this long first.
 FOLLOW_UP_RETRY = 5
+# Homebrew unlinks a formula's old version before it links the new one, so
+# while `brew upgrade` replaces gh, gh is missing from PATH for a few seconds.
+# A program still missing after MISSING_GRACE seconds is taken to be absent.
+MISSING_GRACE = 60
+MISSING_POLL = 1
 NEXT_LINK = re.compile(r'<([^>]+)>\s*;\s*rel="next"')
 # A commit's full object ID: SHA-1, or SHA-256 in a repository that uses it.
 FULL_SHA = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
@@ -186,6 +192,40 @@ def parse_included(stdout: str) -> tuple[int | None, dict[str, str], str]:
     return int(match.group(1)), headers, ""
 
 
+def run_present(
+    command: list[str], halt: Callable[[], bool] | None = None, **options: Any
+) -> subprocess.CompletedProcess[str]:
+    """subprocess.run(COMMAND), waiting up to MISSING_GRACE seconds while its program is missing from PATH.
+
+    Raises FileNotFoundError once that time has passed, or when a second
+    start in a row fails with the program on PATH: something else is
+    missing, such as the working directory or a script's interpreter.
+    HALT, checked before each look again, gives up early, even when the
+    program is back.
+    """
+    give_up = time.monotonic() + MISSING_GRACE
+    found = False
+    while True:
+        try:
+            return subprocess.run(command, **options)
+        except FileNotFoundError:
+            if halt is not None and halt():
+                raise
+            if shutil.which(command[0]) is not None:
+                # It may have been linked just after the failed start.
+                if found:
+                    raise
+                found = True
+                continue
+            found = False
+            left = give_up - time.monotonic()
+            if left <= 0:
+                raise
+            time.sleep(min(MISSING_POLL, left))
+            if halt is not None and halt():
+                raise
+
+
 class Gh:
     """`gh` calls that spend as little of the account's REST core budget as they can.
 
@@ -193,7 +233,9 @@ class Gh:
     304 Not Modified, which its primary rate limit does not count. Each REST
     answer reports the core budget left, which `pace` uses to slow a wait down.
     A wait sets `reserve`: with less than that left, a REST read raises
-    RateLimited without asking GitHub.
+    RateLimited without asking GitHub. A command with a deadline sets `halt`
+    to end a look for a missing gh at that deadline, and a wait also on a
+    signal.
     """
 
     def __init__(self, metrics: Metrics, timeout: int = 30, reserve: int | None = None) -> None:
@@ -209,12 +251,14 @@ class Gh:
         self.retry_at: float | None = None  # From a Retry-After header.
         self.spent = 0  # REST requests GitHub counted against the core budget
         self.paced_spent = 0
+        self.halt: Callable[[], bool] | None = None
 
     def call(self, args: list[str], stdin: str | None = None) -> subprocess.CompletedProcess[str]:
         self.metrics.api_requests += 1
         try:
-            return subprocess.run(
+            return run_present(
                 ["gh", *args],
+                halt=self.halt,
                 input=stdin,
                 text=True,
                 capture_output=True,
@@ -222,7 +266,12 @@ class Gh:
                 check=False,
             )
         except FileNotFoundError as error:
-            raise WaitError("gh is not installed or not on PATH") from error
+            if self.halt is not None and self.halt():
+                # The caller ends on its own terms: cancelled or at its deadline.
+                raise TransientError("gh is not on PATH") from error
+            if shutil.which("gh") is not None:
+                raise WaitError(f"gh could not run: {error}") from error
+            raise WaitError(f"gh is not installed or not on PATH: still missing after {MISSING_GRACE}s") from error
         except subprocess.TimeoutExpired as error:
             raise TransientError(f"gh request timed out after {self.timeout}s") from error
 
@@ -968,6 +1017,9 @@ def wait_for_transition(
     previous_handlers = {
         number: signal.signal(number, stop) for number in (signal.SIGINT, signal.SIGTERM)
     }
+    outer_halt = limits.halt if isinstance(limits, Gh) else None
+    if isinstance(limits, Gh):
+        limits.halt = lambda: stopped or time.time() >= deadline or (outer_halt is not None and outer_halt())
     try:
         prior = load_state(state_path)
         if prior and (
@@ -1141,6 +1193,8 @@ def wait_for_transition(
             prior = checkpoint
             nap(min(delay, max(0.0, deadline - time.time())))
     finally:
+        if isinstance(limits, Gh):
+            limits.halt = outer_halt
         for number, handler in previous_handlers.items():
             signal.signal(number, handler)
 

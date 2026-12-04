@@ -1896,6 +1896,7 @@ def main() -> int:
                     return {"terminal": classify(value)[0] != "waiting"}
                 deadline = parse_deadline(args.deadline)
                 args.interval = positive_interval(args.interval)
+                gh.halt = lambda: time.time() >= deadline
                 # A checkpoint another wait holds is waited for until this
                 # wait's deadline, rather than refused.
                 try:
