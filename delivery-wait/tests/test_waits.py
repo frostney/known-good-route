@@ -4067,6 +4067,21 @@ class MissingGhTests(unittest.TestCase):
             with self.assertRaisesRegex(kgr_github.WaitError, "gh could not run"):
                 self.gh().run(["api", "rate_limit"])
 
+    def test_a_stop_during_the_look_keeps_a_relinked_gh_from_starting(self):
+        gh = self.gh()
+        stopped = []
+        gh.halt = lambda: bool(stopped)
+
+        def stop_while_relinking(seconds):
+            self.link_gh(seconds)
+            stopped.append(True)
+
+        with unittest.mock.patch.object(kgr_github.time, "sleep", side_effect=stop_while_relinking), \
+                unittest.mock.patch.object(kgr_github.subprocess, "run", wraps=kgr_github.subprocess.run) as run:
+            with self.assertRaisesRegex(kgr_github.TransientError, "gh is not on PATH"):
+                gh.run(["api", "rate_limit"])
+        self.assertEqual(run.call_count, 1)
+
     def test_wait_deadline_ends_the_look_for_a_missing_gh(self):
         gh = self.gh()
         started = time.monotonic()
@@ -4079,6 +4094,19 @@ class MissingGhTests(unittest.TestCase):
         self.assertIn("gh is not on PATH", result["reason"])
         self.assertLess(time.monotonic() - started, 5)
         self.assertIsNone(gh.halt)
+
+    def test_a_wait_with_no_gh_ends_at_its_deadline(self):
+        started = time.monotonic()
+        completed = subprocess.run(
+            [sys.executable, str(DELIVERY), "wait", "checks-terminal", "--repo", "example-org/app",
+             "--head", "3f786850e387550fdab836ed7e6dc881de23001b", "--all-workflows", "--deadline", "2s",
+             "--state", str(self.bin / "state.json"), "--json"],
+            capture_output=True, text=True, timeout=PROCESS_GUARD,
+        )
+        output = json.loads(completed.stdout)
+        self.assertEqual((completed.returncode, output["state"]), (0, "timed-out"))
+        self.assertIn("gh is not on PATH", output["reason"])
+        self.assertLess(time.monotonic() - started, 30)
 
 
 if __name__ == "__main__":
