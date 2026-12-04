@@ -902,6 +902,20 @@ POSITIVE_NUMBER = re.compile(r"[1-9][0-9]*")
 ATOI_NUMBER = re.compile(r"[+-]?[0-9]+")
 
 
+def check_gh_stack(program):
+    """Refuse PROGRAM unless `PROGRAM stack --version` names the gh-stack extension."""
+    try:
+        version = run_present([program, "stack", "--version"], capture_output=True, text=True)
+    except FileNotFoundError:
+        if shutil.which(program) is None:
+            raise GuardError(f"{program} is not installed, or still missing from PATH after {MISSING_GRACE}s") from None
+        version = None
+    except OSError:
+        version = None
+    if version is None or version.returncode or not GH_STACK_IDENTITY.fullmatch(version.stdout.strip()):
+        raise GuardError("command is not the gh-stack extension")
+
+
 def validate_native_command(command, admission):
     if len(command) < 3 or Path(command[0]).name != "gh" or command[1] != "stack":
         raise GuardError("run requires an explicit native gh stack command")
@@ -978,12 +992,7 @@ def main(argv=None):
         raise GuardError("prepare does not execute a command")
     if args.operation == "run":
         validate_native_command(command, admission)
-        try:
-            version = run_present([command[0], "stack", "--version"], capture_output=True, text=True)
-        except OSError:
-            version = None
-        if version is None or version.returncode or not GH_STACK_IDENTITY.fullmatch(version.stdout.strip()):
-            raise GuardError("command is not the gh-stack extension")
+        check_gh_stack(command[0])
     prepared = prepare(admission)
     if args.operation == "prepare":
         print(json.dumps(prepared))

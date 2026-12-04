@@ -4082,6 +4082,27 @@ class MissingGhTests(unittest.TestCase):
                 gh.run(["api", "rate_limit"])
         self.assertEqual(run.call_count, 1)
 
+    def test_a_stop_as_gh_is_relinked_keeps_it_from_starting(self):
+        gh = self.gh()
+        stopped = []
+        gh.halt = lambda: bool(stopped)
+        run = kgr_github.subprocess.run
+        starts = []
+
+        def missing_then_stopped(*args, **kwargs):
+            starts.append(args)
+            if len(starts) == 1:
+                # gh is linked again and the stop arrives before the look goes on.
+                self.link_gh(0)
+                stopped.append(True)
+                raise FileNotFoundError("gh")
+            return run(*args, **kwargs)
+
+        with unittest.mock.patch.object(kgr_github.subprocess, "run", side_effect=missing_then_stopped):
+            with self.assertRaisesRegex(kgr_github.TransientError, "gh is not on PATH"):
+                gh.run(["api", "rate_limit"])
+        self.assertEqual(len(starts), 1)
+
     def test_wait_deadline_ends_the_look_for_a_missing_gh(self):
         gh = self.gh()
         started = time.monotonic()

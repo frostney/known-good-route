@@ -433,6 +433,12 @@ class RewriteTests(unittest.TestCase):
                 guard.github_api("github.com", "repos/example-org/app/pulls")
         self.assertTrue(0.3 <= time.monotonic() - started < 5)
 
+    def test_a_missing_gh_is_named_rather_than_taken_for_another_command(self):
+        with tempfile.TemporaryDirectory() as empty, mock.patch.dict(os.environ, {"PATH": empty}), \
+                mock.patch.multiple(guard, MISSING_GRACE=0.3, MISSING_POLL=0.05):
+            with self.assertRaisesRegex(guard.GuardError, "gh is not installed, or still missing from PATH after 0.3s"):
+                guard.check_gh_stack("gh")
+
     def test_gh_on_path_that_cannot_start_refuses_at_once(self):
         with tempfile.TemporaryDirectory() as directory, mock.patch.dict(os.environ, {"PATH": directory}):
             gh = Path(directory) / "gh"

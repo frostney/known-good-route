@@ -1,5 +1,6 @@
 import codecs
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -959,6 +960,12 @@ class MissingGhTests(unittest.TestCase):
             with self.assertRaisesRegex(publication_guard.GuardError, r"gh is not installed or not on PATH: still missing after 0.3s"):
                 publication_guard.gh_api("rate_limit")
         self.assertTrue(0.3 <= time.monotonic() - started < 5)
+
+    def test_a_missing_publish_command_is_named(self):
+        with mock.patch.multiple(publication_guard, MISSING_GRACE=0.3, MISSING_POLL=0.05), \
+                mock.patch.object(publication_guard.sys, "stderr", new_callable=io.StringIO) as stderr:
+            self.assertEqual(publication_guard.publish_status(["gh", "pr", "create"]), 127)
+        self.assertIn("cannot run gh: not installed or not on PATH: still missing after 0.3s", stderr.getvalue())
 
     def test_missing_working_directory_fails_at_once(self):
         self.link_gh(0)

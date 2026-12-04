@@ -1203,6 +1203,17 @@ def publish_refusal(args, report):
     return None
 
 
+def publish_status(publish):
+    """Run the PUBLISH command: its exit status, or 127 when it cannot start."""
+    try:
+        return run_present(publish).returncode
+    except OSError as error:
+        if isinstance(error, FileNotFoundError) and shutil.which(publish[0]) is None:
+            error = f"not installed or not on PATH: still missing after {MISSING_GRACE}s"
+        print(f"Error: publication guard: cannot run {publish[0]}: {error}", file=sys.stderr)
+        return 127
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     # Everything after -- is the command that publishes, run only after a clean check.
@@ -1221,11 +1232,7 @@ def main(argv=None):
     if refusal:
         print(f"Error: publication guard: {refusal}; nothing was run", file=sys.stderr)
         return 3
-    try:
-        code = run_present(publish).returncode
-    except OSError as error:
-        print(f"Error: publication guard: cannot run {publish[0]}: {error}", file=sys.stderr)
-        return 127
+    code = publish_status(publish)
     if code < 0:
         # Ends the guard by the same signal, so the caller sees what ended the command.
         try:

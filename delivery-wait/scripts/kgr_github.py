@@ -209,6 +209,8 @@ def run_present(
         try:
             return subprocess.run(command, **options)
         except FileNotFoundError:
+            if halt is not None and halt():
+                raise
             if shutil.which(command[0]) is not None:
                 # It may have been linked just after the failed start.
                 if found:
@@ -217,7 +219,7 @@ def run_present(
                 continue
             found = False
             left = give_up - time.monotonic()
-            if left <= 0 or (halt is not None and halt()):
+            if left <= 0:
                 raise
             time.sleep(min(MISSING_POLL, left))
             if halt is not None and halt():
