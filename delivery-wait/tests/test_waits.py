@@ -1345,7 +1345,7 @@ class WaitCommandsTest(unittest.TestCase):
 
     def test_a_deadline_that_is_neither_a_time_nor_a_duration_names_both_forms(self) -> None:
         self.write_scenario()
-        for value in ("soon", "45", "0m", "2026-12-04T12:00:00"):
+        for value in ("soon", "45", "0m", "2026-12-04T12:00:00", "9" * 400 + "s", "999999999999d"):
             with self.subTest(value=value):
                 result, output = self.run_json(
                     DELIVERY, "wait", "checks-terminal", "--repo", "owner/repo", "--pr", "7",
@@ -1357,6 +1357,11 @@ class WaitCommandsTest(unittest.TestCase):
         self.assertIn("1h30m", subprocess.run(
             [sys.executable, str(DELIVERY), "wait", "checks-terminal", "--help"], text=True, capture_output=True,
         ).stdout)
+
+    def test_wake_at_rejects_a_duration_too_long_to_name_a_time(self) -> None:
+        result, output = self.run_json(DELIVERY, "wait", "wake-at", "--deadline", "9" * 400 + "s")
+        self.assertEqual((result.returncode, output["state"]), (2, "operational-error"))
+        self.assertIn("too long", output["reason"])
 
     def test_wake_at_takes_a_duration(self) -> None:
         started = time.monotonic()
@@ -1412,6 +1417,79 @@ class WaitCommandsTest(unittest.TestCase):
         output = self.checks_wait(state, "0.5s")
         self.assertEqual(output["state"], "timed-out")
         self.assertIn(f"process {os.getpid()}", output["reason"])
+
+    def test_an_empty_lock_file_an_older_helper_just_created_is_held(self) -> None:
+        # An older helper creates its lock file, then writes its process id.
+        self.write_scenario()
+        state = self.directory / "wait.json"
+        Path(f"{state}.lock").write_text("")
+        output = self.checks_wait(state, "0.5s")
+        self.assertEqual(output["state"], "timed-out")
+        self.assertEqual(output["metrics"]["observations"], 0)
+        self.assertEqual(Path(f"{state}.lock").read_text(), "")
+
+    def test_an_empty_lock_file_left_long_ago_does_not_block(self) -> None:
+        self.write_scenario()
+        state = self.directory / "wait.json"
+        lock = Path(f"{state}.lock")
+        lock.write_text("")
+        past = time.time() - 60
+        os.utime(lock, (past, past))
+        self.assertEqual(self.checks_wait(state, "30s")["state"], "satisfied")
+
+    def test_a_queued_wait_never_takes_the_checkpoint_after_its_deadline(self) -> None:
+        import kgr_github
+        from kgr_github import LockHeld, StateLock
+
+        state = self.directory / "wait.json"
+        holder = self.hold_checkpoint(state)
+        sleep = time.sleep
+        until = time.time() + 0.5
+
+        def oversleep(_seconds: float) -> None:
+            # The holder lets go while this process sleeps past its deadline.
+            holder.kill()
+            holder.wait()
+            sleep(max(0.0, until - time.time()) + 0.05)
+
+        with unittest.mock.patch.object(kgr_github.time, "sleep", oversleep):
+            with self.assertRaises(LockHeld) as raised:
+                with StateLock(state, until=until):
+                    self.fail("took the checkpoint after the deadline")
+        self.assertFalse(raised.exception.cancelled)
+
+    def test_a_signal_while_queued_cancels_the_wait_for_the_checkpoint(self) -> None:
+        state = self.directory / "wait.json"
+        state.write_text(json.dumps({"schemaVersion": 1, "kind": "checks-terminal", "identity": {"head": "b"}, "observation": {"seen": 1}}))
+        checkpoint = state.read_text()
+        holder = self.hold_checkpoint(state)
+        # The queued process signals itself once it is waiting, so the signal
+        # cannot arrive before the lock's handler is in place.
+        result = subprocess.run(
+            [sys.executable, "-c", (
+                "import json, os, pathlib, signal, sys, threading, time\n"
+                f"sys.path.insert(0, {str(DELIVERY.parent)!r})\n"
+                "from kgr_github import LockHeld, Metrics, StateLock, held_result\n"
+                f"state = pathlib.Path({str(state)!r})\n"
+                "previous = signal.getsignal(signal.SIGTERM)\n"
+                "threading.Timer(0.3, lambda: os.kill(os.getpid(), signal.SIGTERM)).start()\n"
+                "try:\n"
+                "    with StateLock(state, until=time.time() + 30):\n"
+                "        print(json.dumps({'took': True}))\n"
+                "except LockHeld as error:\n"
+                "    print(json.dumps({'cancelled': error.cancelled, 'pid': error.pid,\n"
+                "        'restored': signal.getsignal(signal.SIGTERM) is previous,\n"
+                "        'result': held_result('checks-terminal', {'head': 'b'}, Metrics(time.monotonic()), error, state)}))\n"
+            )],
+            text=True, capture_output=True, env=self.environment, timeout=PROCESS_GUARD,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        output = json.loads(result.stdout)
+        self.assertEqual((output["cancelled"], output["pid"], output["restored"]), (True, holder.pid, True))
+        self.assertEqual(output["result"]["state"], "cancelled")
+        self.assertEqual(output["result"]["observation"], {"seen": 1})
+        self.assertIn(f"process {holder.pid}", output["result"]["reason"])
+        self.assertEqual(state.read_text(), checkpoint)
 
     def test_a_mutation_on_a_held_checkpoint_still_refuses_at_once(self) -> None:
         from kgr_github import LockHeld, StateLock
