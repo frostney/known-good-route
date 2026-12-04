@@ -825,6 +825,13 @@ export function blockedFix(failure) {
       `See [Diagnose a failed run](${RUNBOOK_URL}#diagnose-a-failed-run).`,
     ].join("\n\n");
   }
+  if (failure.job === "publish" && /^Step "app-token" failed/.test(reason)) {
+    return [
+      "The publish job could not get a token for the GitHub App the caller names, so it pushed nothing and opened no pull request.",
+      "Check that the App is installed on this repository with **Contents** and **Pull requests** set to read and write, and that the caller's `app-id` and `app-private-key` are that App's ID and a current private key (the step's log names GitHub's answer). Then run the workflow again from the Actions tab.",
+      `See [Diagnose a failed run](${RUNBOOK_URL}#diagnose-a-failed-run).`,
+    ].join("\n\n");
+  }
   return [
     "Read the failing step's log in the run linked above, then follow the matching branch of the runbook under "
       + `[Diagnose a failed run](${RUNBOOK_URL}#diagnose-a-failed-run).`,

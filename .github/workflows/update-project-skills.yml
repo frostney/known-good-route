@@ -41,6 +41,19 @@ on:
           Updates the project-owned Agent Skills inventory from its recorded
           upstream sources and regenerates the AGENTS.md skills block from the
           installed skills. The generated files remain owned by the skills CLI.
+      app-id:
+        description: >-
+          Client ID or numeric App ID of a GitHub App installed on the repository
+          with contents and pull requests write access. With app-private-key, the
+          publish job pushes and opens the pull request as that App, so its
+          pull_request runs start without approval.
+        required: false
+        type: string
+        default: ""
+    secrets:
+      app-private-key:
+        description: Private key of the GitHub App that app-id names.
+        required: false
 
 permissions:
   contents: read
@@ -120,12 +133,44 @@ jobs:
       pr_url: ${{ steps.publish.outputs.pr_url }}
       failure_reason: ${{ steps.failure.outputs.reason }}
     steps:
+      # GitHub holds the pull_request runs of a push or pull request made with
+      # the workflow's own token until someone approves them; an App's token
+      # starts them as a person's push does.
+      - name: Choose the publishing token
+        id: choose-token
+        env:
+          KGR_APP_ID: ${{ inputs.app-id }}
+          KGR_APP_KEY_GIVEN: ${{ secrets.app-private-key != '' }}
+        run: |
+          if [ -n "$KGR_APP_ID" ] && [ "$KGR_APP_KEY_GIVEN" = true ]; then
+            echo "app=true" >> "$GITHUB_OUTPUT"
+          elif [ -z "$KGR_APP_ID" ] && [ "$KGR_APP_KEY_GIVEN" != true ]; then
+            echo "app=false" >> "$GITHUB_OUTPUT"
+            echo "::warning title=Refresh pull request runs will be held::No app-id and app-private-key were given, so the publish job pushes with the workflow's own token, and GitHub holds the pull request's pull_request runs until someone approves them. Pass a GitHub App's ID and private key to start them at once."
+          else
+            reason="app-id and app-private-key must be given together: the caller passed only one of them. Pass both from the caller's with and secrets blocks, or neither."
+            echo "KGR_FAILURE_REASON=$reason" >> "$GITHUB_ENV"
+            echo "::error::$reason"
+            exit 1
+          fi
+
+      - name: Create the App token
+        id: app-token
+        if: steps.choose-token.outputs.app == 'true'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ inputs.app-id }}
+          private-key: ${{ secrets.app-private-key }}
+          permission-contents: write
+          permission-pull-requests: write
+
       - name: Check out exact refresh base
         id: check-out-base
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           fetch-depth: 0
           ref: ${{ needs.refresh.outputs.source_sha }}
+          token: ${{ steps.app-token.outputs.token || github.token }}
 
       - name: Set up Node
         id: set-up-node
@@ -152,7 +197,7 @@ jobs:
           pr-title: ${{ inputs.pr-title }}
           pr-body: ${{ inputs.pr-body }}
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
 
       - name: Report draft pull request
         run: |
