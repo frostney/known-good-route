@@ -1302,6 +1302,150 @@ class WaitCommandsTest(unittest.TestCase):
         self.assertEqual(output["state"], "satisfied")
         self.assertFalse(Path(f"{state}.lock").exists())
 
+    def hold_checkpoint(self, state: Path, seconds: float | None = None) -> subprocess.Popen[str]:
+        """Start a process that holds STATE's checkpoint, for SECONDS or until killed."""
+        ready = self.directory / f"held-{time.time_ns()}"
+        holder = subprocess.Popen(
+            [sys.executable, "-c", (
+                "import pathlib, sys, time\n"
+                f"sys.path.insert(0, {str(DELIVERY.parent)!r})\n"
+                "from kgr_github import StateLock\n"
+                f"with StateLock(pathlib.Path({str(state)!r})):\n"
+                f"    pathlib.Path({str(ready)!r}).write_text('held')\n"
+                f"    time.sleep({seconds if seconds is not None else 3600})\n"
+            )],
+            text=True, env=self.environment,
+        )
+        self.addCleanup(lambda: (holder.kill(), holder.wait()))
+        limit = time.monotonic() + PROCESS_GUARD
+        while not ready.exists():
+            self.assertIsNone(holder.poll(), "the holder ended before it held the checkpoint")
+            self.assertLess(time.monotonic(), limit, "the holder never held the checkpoint")
+            time.sleep(0.02)
+        return holder
+
+    def checks_wait(self, state: Path, deadline: str) -> dict:
+        _, output = self.run_json(
+            DELIVERY, "wait", "checks-terminal", "--repo", "owner/repo", "--pr", "7",
+            "--head", "b111111111111111111111111111111111111111", "--check", "CI", "--deadline", deadline,
+            "--interval", "0.01", "--state", str(state),
+        )
+        return output
+
+    def test_a_duration_deadline_counts_from_now(self) -> None:
+        self.write_scenario()
+        for duration in ("45m", "2h", "1h30m", "90s"):
+            with self.subTest(duration=duration):
+                self.assertEqual(self.checks_wait(self.directory / "wait.json", duration)["state"], "satisfied")
+        self.write_scenario(pull=pull("b111111111111111111111111111111111111111", [check("CI", "IN_PROGRESS", None)]))
+        started = time.monotonic()
+        output = self.checks_wait(self.directory / "pending.json", "0.3s")
+        self.assertEqual(output["state"], "timed-out")
+        self.assertGreaterEqual(time.monotonic() - started, 0.3)
+
+    def test_a_deadline_that_is_neither_a_time_nor_a_duration_names_both_forms(self) -> None:
+        self.write_scenario()
+        for value in ("soon", "45", "0m", "2026-12-04T12:00:00"):
+            with self.subTest(value=value):
+                result, output = self.run_json(
+                    DELIVERY, "wait", "checks-terminal", "--repo", "owner/repo", "--pr", "7",
+                    "--head", "b111111111111111111111111111111111111111", "--check", "CI", "--deadline", value,
+                    "--interval", "0.01",
+                )
+                self.assertEqual((result.returncode, output["state"]), (2, "operational-error"))
+                self.assertIn(value, output["reason"])
+        self.assertIn("1h30m", subprocess.run(
+            [sys.executable, str(DELIVERY), "wait", "checks-terminal", "--help"], text=True, capture_output=True,
+        ).stdout)
+
+    def test_wake_at_takes_a_duration(self) -> None:
+        started = time.monotonic()
+        _, output = self.run_json(DELIVERY, "wait", "wake-at", "--deadline", "0.5s", "--interval", "0.05")
+        self.assertEqual(output["state"], "satisfied")
+        self.assertGreaterEqual(time.monotonic() - started, 0.5)
+
+    def test_a_second_wait_on_a_held_checkpoint_waits_for_it(self) -> None:
+        self.write_scenario()
+        state = self.directory / "wait.json"
+        holder = self.hold_checkpoint(state, seconds=1)
+        output = self.checks_wait(state, self.deadline())
+        self.assertEqual(output["state"], "satisfied")
+        self.assertIsNotNone(holder.poll(), "the second wait finished while the first still held the checkpoint")
+        self.assertFalse(Path(f"{state}.lock").exists())
+
+    def test_a_checkpoint_held_past_the_deadline_reports_the_holder_and_its_last_reason(self) -> None:
+        self.write_scenario(pull=pull("b111111111111111111111111111111111111111", [check("CI", "IN_PROGRESS", None)]))
+        state = self.directory / "wait.json"
+        first = self.checks_wait(state, "0.3s")
+        self.assertEqual(first["state"], "timed-out")
+        waiting_for = json.loads(state.read_text())["reason"]
+        holder = self.hold_checkpoint(state)
+        started = time.monotonic()
+        output = self.checks_wait(state, "1s")
+        self.assertGreaterEqual(time.monotonic() - started, 1)
+        self.assertEqual(output["state"], "timed-out")
+        self.assertIn(f"another wait, process {holder.pid}, held this checkpoint", output["reason"])
+        self.assertIn(waiting_for, output["reason"])
+        self.assertEqual(output["observation"], first["observation"])
+        self.assertEqual(output["metrics"]["observations"], 0)
+
+    def test_a_killed_holder_leaves_the_checkpoint_free(self) -> None:
+        self.write_scenario()
+        state = self.directory / "wait.json"
+        holder = self.hold_checkpoint(state)
+        holder.kill()
+        holder.wait()
+        self.assertTrue(Path(f"{state}.lock").exists())
+        self.assertEqual(self.checks_wait(state, "30s")["state"], "satisfied")
+
+    def test_a_lock_file_naming_a_live_process_without_its_lock_does_not_block(self) -> None:
+        # A later process can reuse a dead holder's id; only the held lock counts.
+        self.write_scenario()
+        state = self.directory / "wait.json"
+        Path(f"{state}.lock").write_text(f"flock {os.getpid()}:1\n")
+        self.assertEqual(self.checks_wait(state, "30s")["state"], "satisfied")
+
+    def test_a_lock_file_from_a_helper_before_the_flock_is_honored_while_its_process_lives(self) -> None:
+        self.write_scenario()
+        state = self.directory / "wait.json"
+        Path(f"{state}.lock").write_text(f"{os.getpid()}:1\n")
+        output = self.checks_wait(state, "0.5s")
+        self.assertEqual(output["state"], "timed-out")
+        self.assertIn(f"process {os.getpid()}", output["reason"])
+
+    def test_a_mutation_on_a_held_checkpoint_still_refuses_at_once(self) -> None:
+        from kgr_github import LockHeld, StateLock
+
+        state = self.directory / "wait.json"
+        holder = self.hold_checkpoint(state)
+        with self.assertRaises(LockHeld) as raised:
+            with StateLock(state):
+                pass
+        self.assertEqual(raised.exception.pid, holder.pid)
+        self.assertIn("already owned", str(raised.exception))
+
+    def test_a_review_wait_on_a_held_checkpoint_waits_and_takes_a_duration(self) -> None:
+        self.write_scenario()
+        state = self.directory / "review.json"
+        holder = self.hold_checkpoint(state, seconds=1)
+        _, output = self.run_json(
+            REVIEW, "wait", "--repo", "owner/repo", "--pr", "7", "--head", "b111111111111111111111111111111111111111",
+            "--policy", str(self.policy), "--interval", "0.01", "--state", str(state), "--deadline", "1m",
+        )
+        self.assertEqual(output["state"], "satisfied")
+        self.assertIsNotNone(holder.poll())
+
+    def test_a_review_wait_on_a_checkpoint_held_past_its_deadline_times_out(self) -> None:
+        self.write_scenario()
+        state = self.directory / "review.json"
+        holder = self.hold_checkpoint(state)
+        _, output = self.run_json(
+            REVIEW, "wait", "--repo", "owner/repo", "--pr", "7", "--head", "b111111111111111111111111111111111111111",
+            "--policy", str(self.policy), "--interval", "0.01", "--state", str(state), "--deadline", "0.5s",
+        )
+        self.assertEqual(output["state"], "timed-out")
+        self.assertIn(f"process {holder.pid}", output["reason"])
+
     def test_review_convergence_uses_policy_and_thread_state(self) -> None:
         self.write_scenario()
         _, output = self.run_json(

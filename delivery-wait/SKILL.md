@@ -33,9 +33,12 @@ longer. These rules keep a wait armed for as long as the transition needs:
   so the exit status the host reports is the helper's own. A host notice that
   the command finished says only that it ended; the result envelope says what
   happened.
-- Keep one running wait per state file. Never detach a wait from the host, for
-  example with `setsid`, `nohup` or `&`: a detached process cannot resume the
-  session.
+- Keep one running wait per state file. A second wait on a state file another
+  wait holds waits for it until its own deadline, then returns `timed-out`
+  (`pending` for a stack) with the holder's process and what it last waited
+  for, having observed nothing itself; the holder reports its own result.
+  Never detach a wait from the host, for example with `setsid`, `nohup` or
+  `&`: a detached process cannot resume the session.
 - Leave pacing to the helper. It keeps its own use of the account's shared
   REST budget low, as [GitHub budget](#github-budget) describes, so do not
   poll the same state beside it with `gh run list`, `gh api` or `gh pr checks`
@@ -96,8 +99,10 @@ launching an untracked process or claiming the check ran.
 
 ## Inputs
 
-The caller supplies the repository, expected identity, absolute deadline, and
-an optional state path. The command reconciles any saved state with fresh
+The caller supplies the repository, expected identity, deadline, and an
+optional state path. `--deadline` takes an absolute ISO 8601 time with a
+timezone, such as `2026-12-04T12:00:00Z`, or a duration from now, such as
+`45m`, `2h` or `1h30m`; every wait requires one. The command reconciles any saved state with fresh
 GitHub state, waits while nothing relevant changes, and exits with one result.
 Use `--json` from workflow skills; human output is for direct terminal use.
 Skills default state files beneath `.agent/waits/`, which the consuming
@@ -114,10 +119,10 @@ without `python3 -I`:
 ```sh
 python3 scripts/delivery_wait.py wait checks-terminal --repo <owner/repo> \
   --pr <number> --head <sha> --all-workflows \
-  --deadline <ISO 8601> --json
+  --deadline <ISO 8601 or duration> --json
 ```
 
-`wait <kind> --repo <owner/repo> --deadline <ISO 8601> [--interval <seconds>]
+`wait <kind> --repo <owner/repo> --deadline <ISO 8601 or duration> [--interval <seconds>]
 [--state <path>] [--json]` runs a wait; `inspect <kind>` takes the
 same identity flags without `--deadline`, `--interval`, or `--state`. Every
 `<sha>` is a commit's full SHA: GitHub lists runs only by it, and a short SHA
