@@ -664,7 +664,13 @@ contracts, not end-to-end validation of every skill or production environment.
 
 ## Compare baseline and candidate
 
-Use the same runner, cases, CLI versions, model IDs, and effort for both trees:
+Use `bun run eval:compare` to run a base-and-head comparison on subscription
+usage and write both a structured JSON report and a pull-request eval gate
+record (`<output>.pr.md`). See [instruction eval gate](../docs/instruction-eval-gate.md)
+for the seeded `--case-set instruction-gate` suite, consumer instruction-overlay
+flags, and the reusable CI check (`.github/workflows/check-instruction-eval.yml`).
+
+For manual two-tree runs, use the same runner, cases, CLI versions, model IDs, and effort for both trees:
 
 ```bash
 bun run eval -- --skills-root /path/to/baseline --output .eval-results/baseline.json

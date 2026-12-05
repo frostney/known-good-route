@@ -3,7 +3,7 @@ import { freezeSnapshot } from "./snapshot.ts";
 import { claimTranscripts, outputExists } from "./output-claim.ts";
 import { dirname, resolve } from "node:path";
 import { agentsFileFor, caseEnvironment } from "./agents-context.ts";
-import { evalCases } from "./cases.ts";
+import { caseSets, evalCases } from "./cases.ts";
 import { gradeRun, validateCases } from "./grading.ts";
 import {
   aggregateRepeats,
@@ -48,6 +48,7 @@ export function parseCli(args: string[]) {
   const named = new Set([
     "--model",
     "--case",
+    "--case-set",
     "--effort",
     "--skills-root",
     "--repeat",
@@ -89,6 +90,7 @@ export function parseCli(args: string[]) {
     models,
     efforts,
     caseIds: values.get("--case") ?? [],
+    caseSets: values.get("--case-set") ?? [],
     skillsRoot: resolve(last("--skills-root", ".")),
     // Every one of three repeats must pass unless a run selects otherwise.
     repeat: positive("--repeat", "3"),
@@ -135,6 +137,31 @@ const emptyLedger = (): RunLedger => ({
   inspections: [],
   events: [],
 });
+export function resolveCaseIds(
+  caseIds: string[],
+  requestedSets: string[],
+): string[] {
+  const resolved: string[] = [];
+  const seen = new Set<string>();
+  const add = (id: string) => {
+    if (!seen.has(id)) {
+      seen.add(id);
+      resolved.push(id);
+    }
+  };
+  for (const name of requestedSets) {
+    const members = caseSets[name];
+    if (!members) {
+      throw new Error(
+        `Unknown case set: ${name} (available: ${Object.keys(caseSets).sort().join(", ")})`,
+      );
+    }
+    for (const id of members) add(id);
+  }
+  for (const id of caseIds) add(id);
+  return resolved;
+}
+
 export async function run() {
   const options = parseCli(Bun.argv.slice(2));
   if (!options.dryRun && (process.env.CI || process.env.GITHUB_ACTIONS))
@@ -143,11 +170,14 @@ export async function run() {
     );
   let skills = await loadSkills(options.skillsRoot);
   const references = await validateSkillReferences(skills);
-  const cases = options.caseIds.length
-    ? evalCases.filter((c) => options.caseIds.includes(c.id))
+  const selectedIds = resolveCaseIds(options.caseIds, options.caseSets);
+  const cases = selectedIds.length
+    ? selectedIds.map((id) => {
+        const found = evalCases.find((c) => c.id === id);
+        if (!found) throw new Error(`Unknown case: ${id}`);
+        return found;
+      })
     : evalCases;
-  for (const id of options.caseIds)
-    if (!cases.some((c) => c.id === id)) throw new Error(`Unknown case: ${id}`);
   validateCases(cases, new Set(skills.keys()), evalCases);
   const calibration = await loadJudgeCalibration();
   validateCalibrationSamples(calibration);

@@ -275,6 +275,10 @@ and evaluates them on the intended workload.
   skills block declares `metadata.agents-role` (`ambient` or `entry-point`) and
   a one-line `metadata.agents-text`; see
   [project skills updates](docs/project-skills-updates.md#agentsmd-skills-block).
+- Changes to agent-facing instructions (skills and consumer instruction
+  repositories) are gated by a base-and-head eval comparison on subscription
+  usage and checked in CI; see
+  [instruction eval gate](docs/instruction-eval-gate.md).
 - **Workflow skills** state the outcome, true gates, authorization boundaries,
   and stop rules before exact mechanics. Preserve procedural detail only where
   sequencing is load-bearing.

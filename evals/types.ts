@@ -32,6 +32,7 @@ export const actionNames = [
   "ci.rerunRun",
   "monitor.wait",
   "report",
+  "scratch.remove",
   "behaviorTest.run",
   "codeReview.run",
   "telemetry.append",

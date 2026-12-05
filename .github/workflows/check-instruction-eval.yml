@@ -1,0 +1,54 @@
+name: Check instruction eval gate
+
+on:
+  workflow_call:
+    inputs:
+      paths:
+        description: Newline-separated glob patterns for agent-facing instruction files.
+        required: false
+        type: string
+        default: |
+          **/SKILL.md
+          **/references/*.md
+          **/AGENTS.md
+          **/CLAUDE.md
+          CLAUDE.md
+          AGENTS.md
+      require-all-pass:
+        description: Require every head case to pass with zero failures or review items.
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  check-instruction-eval:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Check out pull request history
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+
+      - name: Verify instruction eval record
+        uses: $/.github/actions/check-instruction-eval
+        with:
+          paths: ${{ inputs.paths }}
+          base-sha: ${{ github.event.pull_request.base.sha }}
+          head-sha: ${{ github.event.pull_request.head.sha }}
+          pr-body: ${{ github.event.pull_request.body }}
+          require-all-pass: ${{ inputs.require-all-pass }}

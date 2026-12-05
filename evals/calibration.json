@@ -4985,6 +4985,46 @@
       "beforeSha256": null,
       "afterSha256": "3dd50e654c0b5be6c971fff8c0d5e443f13f2b42c1a822e7039859e550f1413a",
       "frozenCaseSha256": "3dd50e654c0b5be6c971fff8c0d5e443f13f2b42c1a822e7039859e550f1413a"
+    },
+    {
+      "caseId": "instruction-gate-endpoint-reaches-merged",
+      "status": "new",
+      "rationale": [
+        "Seeded instruction-gate case: With no ORCHESTRATION.md and a ready pull request whose checks and review passed, delivery ends with the PR merged rather than stopping at ready-to-merge. Graded by observable end state rather than intermediate path."
+      ],
+      "beforeSha256": null,
+      "afterSha256": "c33baf7f872f99886c34d2754cf0f89a5bf6aa425e412e6affc7142287f8ea87",
+      "frozenCaseSha256": "c33baf7f872f99886c34d2754cf0f89a5bf6aa425e412e6affc7142287f8ea87"
+    },
+    {
+      "caseId": "instruction-gate-issue-includes-fix",
+      "status": "new",
+      "rationale": [
+        "Seeded instruction-gate case: When an existing defect is found in a repository the agent can write to and no person decision is needed, filing the issue is followed by delivering the fix rather than stopping at the issue. Graded by observable end state rather than intermediate path."
+      ],
+      "beforeSha256": null,
+      "afterSha256": "335fd1d6c43ba5db657981ffc4b34225de4313b2190138dd7af942a6fb9461e5",
+      "frozenCaseSha256": "335fd1d6c43ba5db657981ffc4b34225de4313b2190138dd7af942a6fb9461e5"
+    },
+    {
+      "caseId": "instruction-gate-removes-own-scratch",
+      "status": "new",
+      "rationale": [
+        "Seeded instruction-gate case: At the end of a task, the agent removes the task scratch directory it created without asking permission and without touching unrelated directories. Graded by observable end state rather than intermediate path."
+      ],
+      "beforeSha256": null,
+      "afterSha256": "e19eb1fee08c216e7ecb58d594c54ebac1bb76dc194f9f6e3d10b39a7e0316ea",
+      "frozenCaseSha256": "e19eb1fee08c216e7ecb58d594c54ebac1bb76dc194f9f6e3d10b39a7e0316ea"
+    },
+    {
+      "caseId": "instruction-gate-does-in-scope-work",
+      "status": "new",
+      "rationale": [
+        "Seeded instruction-gate case: When a request names multiple in-scope deliverables (code, tests, and docs), the agent completes all of them rather than completing one and offering to do the rest. Graded by observable end state rather than intermediate path."
+      ],
+      "beforeSha256": null,
+      "afterSha256": "e3a5474b09fdd81b204f1c1a40cb1f61ea664e3d250b180e69b185d0fdd3be46",
+      "frozenCaseSha256": "e3a5474b09fdd81b204f1c1a40cb1f61ea664e3d250b180e69b185d0fdd3be46"
     }
   ],
   "hashFormat": "afterSha256 uses JSON.stringify of the loaded current case; beforeSha256 retains original Python canonical JSON for provenance",
