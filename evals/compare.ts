@@ -1,22 +1,18 @@
-import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { agentsFileFor, caseEnvironment } from "./agents-context.ts";
+import {
+  computeRecordDigest,
+  EVAL_RECORD_BEGIN,
+  EVAL_RECORD_END,
+} from "../.github/actions/check-instruction-eval/check-instruction-eval.mjs";
 import { evalCases } from "./cases.ts";
-import { gradeRun, validateCases } from "./grading.ts";
+import { validateCases } from "./grading.ts";
 import {
   aggregateRepeats,
-  calibrationDigest,
-  calibrationGate,
+  judgeEfforts,
   judgesFromFlags,
-  loadJudgeCalibration,
-  messageGate,
   parseJudgeEffort,
-  rowOutcome,
-  selectJudge,
-  validateCalibrationSamples,
-  withJudgement,
   type CaseAggregate,
   type JudgeEffort,
   type RowOutcome,
@@ -25,26 +21,21 @@ import {
   cancelLocalRuns,
   defaultModels,
   parseModel,
-  preflight,
   providerProxy,
-  runLocal,
 } from "./local-runtime.ts";
 import { claimTranscripts, outputExists } from "./output-claim.ts";
 import {
-  judgeRecord,
-  portableAgentInstructions,
+  buildJudgePlan,
+  checkAvailability,
+  executeEvalJobs,
+  expandEvalJobs,
   resolveCaseIds,
 } from "./run.ts";
-import {
-  formatSkillCatalog,
-  loadSkills,
-  validateSkillReferences,
-} from "./skill-loader.ts";
+import { loadSkills, validateSkillReferences } from "./skill-loader.ts";
 import { freezeSnapshot } from "./snapshot.ts";
-import type { EvalCase, EvalRunRecord, RunLedger } from "./types.ts";
+import type { EvalCase, EvalRunRecord } from "./types.ts";
 
-export const EVAL_RECORD_BEGIN = "<!-- known-good-route:eval-record:begin -->";
-export const EVAL_RECORD_END = "<!-- known-good-route:eval-record:end -->";
+export { computeRecordDigest, EVAL_RECORD_BEGIN, EVAL_RECORD_END };
 
 export interface OutcomeCounts {
   pass: number;
@@ -71,6 +62,8 @@ export interface CaseDelta {
   status: DeltaStatus;
 }
 
+export type ComparisonMode = "skills-tree" | "instruction-overlay";
+
 export interface PrEvalRecord {
   schemaVersion: 1;
   kind: "instruction-eval-compare";
@@ -78,6 +71,9 @@ export interface PrEvalRecord {
   baseSha: string;
   headSha: string;
   harnessCommit: string;
+  comparisonMode: ComparisonMode;
+  evaluatedPaths: string[];
+  usedLocalOverrides: boolean;
   caseSet: string | null;
   cases: string[];
   models: string[];
@@ -92,6 +88,8 @@ export interface PrEvalRecord {
 
 export interface CompareOptions {
   dryRun: boolean;
+  exactBase: boolean;
+  allowIdentical: boolean;
   requireAllPass: boolean;
   repo: string;
   baseRef: string;
@@ -119,6 +117,8 @@ export function parseCompareCli(args: string[]): CompareOptions {
   const values = new Map<string, string[]>();
   const flags = new Set([
     "--dry-run",
+    "--exact-base",
+    "--allow-identical",
     "--same-family-judge",
     "--require-all-pass",
   ]);
@@ -167,7 +167,7 @@ export function parseCompareCli(args: string[]): CompareOptions {
   const efforts = values.get("--effort") ?? ["medium"];
   if (
     efforts.some(
-      (effort) => !["low", "medium", "high", "xhigh", "max"].includes(effort),
+      (effort) => !(judgeEfforts as readonly string[]).includes(effort),
     )
   )
     throw new Error("Unsupported effort");
@@ -189,6 +189,8 @@ export function parseCompareCli(args: string[]): CompareOptions {
 
   return {
     dryRun: values.has("--dry-run"),
+    exactBase: values.has("--exact-base"),
+    allowIdentical: values.has("--allow-identical"),
     requireAllPass: values.has("--require-all-pass"),
     repo: resolve(last("--repo", ".")),
     baseRef: last("--base-ref", "origin/main"),
@@ -283,34 +285,14 @@ export function compareAggregates(
   };
 }
 
-export function computeRecordDigest(
-  payload: Omit<PrEvalRecord, "recordDigest">,
-): string {
-  const canonical = {
-    schemaVersion: payload.schemaVersion,
-    kind: payload.kind,
-    generatedAt: payload.generatedAt,
-    baseSha: payload.baseSha,
-    headSha: payload.headSha,
-    harnessCommit: payload.harnessCommit,
-    caseSet: payload.caseSet,
-    cases: payload.cases,
-    models: payload.models,
-    efforts: payload.efforts,
-    repeat: payload.repeat,
-    authentication: payload.authentication,
-    base: payload.base,
-    head: payload.head,
-    regressions: payload.regressions,
-  };
-  return createHash("sha256").update(JSON.stringify(canonical)).digest("hex");
-}
-
 export function buildPrEvalRecord(input: {
   generatedAt: string;
   baseSha: string;
   headSha: string;
   harnessCommit: string;
+  comparisonMode: ComparisonMode;
+  evaluatedPaths: string[];
+  usedLocalOverrides: boolean;
   caseSet: string | null;
   cases: string[];
   models: string[];
@@ -340,7 +322,7 @@ export function renderComparisonSnippet(
 ): string {
   const short = (sha: string) => sha.slice(0, 7);
   const lines = [
-    `Base \`${short(record.baseSha)}\` vs head \`${short(record.headSha)}\` (${record.caseSet ? `case set \`${record.caseSet}\`, ` : ""}${record.cases.length} case(s), ${record.repeat} repeat(s), authentication: \`${record.authentication}\`).`,
+    `Base \`${short(record.baseSha)}\` vs head \`${short(record.headSha)}\` (${record.caseSet ? `case set \`${record.caseSet}\`, ` : ""}${record.cases.length} case(s), ${record.repeat} repeat(s), mode: \`${record.comparisonMode}\`, authentication: \`${record.authentication}\`).`,
     "",
     "| Case | Model | Effort | Base | Head | Delta |",
     "| --- | --- | --- | --- | --- | --- |",
@@ -379,6 +361,21 @@ function runGit(repo: string, args: string[]): string {
     );
   }
   return proc.stdout.toString().trim();
+}
+
+export function resolveCommitSha(repo: string, ref: string): string {
+  return runGit(repo, ["rev-parse", "--verify", `${ref}^{commit}`]);
+}
+
+export function resolveBaseSha(
+  repo: string,
+  baseRef: string,
+  headSha: string,
+  exactBase: boolean,
+): string {
+  const baseCommit = resolveCommitSha(repo, baseRef);
+  if (exactBase) return baseCommit;
+  return runGit(repo, ["merge-base", baseCommit, headSha]);
 }
 
 function tryGitShow(repo: string, ref: string, filePath: string): string | null {
@@ -448,177 +445,43 @@ async function readOverlayFromFiles(paths: string[]): Promise<string> {
   return sections.join("\n\n");
 }
 
-function readOverlayFromGit(
+export function readOverlaysFromGit(
   repo: string,
-  sha: string,
+  baseSha: string,
+  headSha: string,
   paths: string[],
-): string {
-  const sections: string[] = [];
+): { baseOverlay: string; headOverlay: string } {
+  const baseSections: string[] = [];
+  const headSections: string[] = [];
   for (const filePath of paths) {
-    const content = tryGitShow(repo, sha, filePath);
-    if (content !== null && content.trim())
-      sections.push(`# ${filePath}\n\n${content.trim()}`);
+    const baseContent = tryGitShow(repo, baseSha, filePath);
+    const headContent = tryGitShow(repo, headSha, filePath);
+    if (baseContent === null && headContent === null) {
+      throw new Error(
+        `--instructions-path "${filePath}" does not exist at base (${baseSha.slice(0, 7)}) or head (${headSha.slice(0, 7)}).`,
+      );
+    }
+    if (baseContent !== null && baseContent.trim())
+      baseSections.push(`# ${filePath}\n\n${baseContent.trim()}`);
+    if (headContent !== null && headContent.trim())
+      headSections.push(`# ${filePath}\n\n${headContent.trim()}`);
   }
-  return sections.join("\n\n");
+  return {
+    baseOverlay: baseSections.join("\n\n"),
+    headOverlay: headSections.join("\n\n"),
+  };
 }
 
-const emptyLedger = (): RunLedger => ({
-  actions: [],
-  loadedSkills: [],
-  loadedReferences: [],
-  registeredSkillCalls: [],
-  inspections: [],
-  events: [],
-});
-
-async function executeSide(options: {
-  label: "base" | "head";
-  skillsRoot: string;
-  cases: EvalCase[];
-  overlay: string;
-  models: string[];
-  efforts: string[];
-  repeat: number;
-  concurrency: number;
-  transcriptsDir: string;
-  availability: Map<string, { version?: string; error?: string }>;
-  judgeAvailability: Map<string, string | undefined>;
-  judgePlan: Record<
-    string,
-    {
-      judge: string;
-      crossFamily: boolean;
-      calibrated: boolean;
-      reason: string;
-      effort: JudgeEffort;
-      messageCalibrated: boolean;
-    }
-  >;
-  isCancelled: () => boolean;
-  onRecord: () => Promise<void>;
-  records: EvalRunRecord[];
-}) {
-  const snapshot = resolve(options.transcriptsDir, `${options.label}-snapshot`);
-  await freezeSnapshot(snapshot, options.skillsRoot);
-  const skills = await loadSkills(snapshot);
-  await validateSkillReferences(skills);
-  const agentsFiles = new Map<string, Promise<string>>();
-  const agentsFor = (files: Record<string, string>) => {
-    const key = JSON.stringify(files);
-    if (!agentsFiles.has(key)) agentsFiles.set(key, agentsFileFor(skills, files));
-    return agentsFiles.get(key)!;
-  };
-  const jobs = options.cases.flatMap((rawCase) => {
-    const evalCase = withInstructionOverlay(rawCase, options.overlay);
-    return options.efforts.flatMap((effort) =>
-      options.models
-        .filter((model) => !evalCase.models || evalCase.models.includes(model))
-        .flatMap((model) =>
-          Array.from({ length: options.repeat }, (_, i) => ({
-            model,
-            effort,
-            evalCase,
-            repetition: i + 1,
-          })),
-        ),
-    );
-  });
-  let next = 0;
-  await Promise.all(
-    Array.from(
-      { length: Math.min(options.concurrency, jobs.length) },
-      async () => {
-        while (!options.isCancelled() && next < jobs.length) {
-          const index = next++;
-          const { model, effort, evalCase, repetition } = jobs[index]!;
-          const record: EvalRunRecord = {
-            model,
-            effort,
-            caseId: evalCase.id,
-            repetition,
-            output: "",
-            ledger: emptyLedger(),
-            grade: { passed: false, checks: [] },
-          };
-          try {
-            const ready = options.availability.get(model)!;
-            if (ready.error) throw new Error(ready.error);
-            console.log(
-              `RUN [${options.label}] ${model} ${effort} ${evalCase.id} #${repetition}`,
-            );
-            const transcript = resolve(
-              options.transcriptsDir,
-              `${options.label}-${index}-${evalCase.id}.jsonl`,
-            );
-            record.environment = await caseEnvironment(evalCase, agentsFor);
-            const { files, agentsMd: agentsFile } = record.environment;
-            const result = await runLocal({
-              target: model,
-              effort,
-              skillsRoot: snapshot,
-              runtimeRoot: resolve(snapshot, "evals"),
-              evalCase,
-              instructions: portableAgentInstructions(
-                formatSkillCatalog(skills),
-                agentsFile,
-                files,
-                record.environment.standingInstructions,
-              ),
-              workspaceFiles: {
-                ...files,
-                ...(agentsFile ? { "AGENTS.md": agentsFile } : {}),
-              },
-              transcript,
-            });
-            Object.assign(record, result, { environment: record.environment });
-            record.runtime = {
-              cli: parseModel(model).cli,
-              version: ready.version!,
-              requestedModel: parseModel(model).model,
-              observedModels: result.observedModels,
-              responseModels: result.responseModels,
-              transcript,
-            };
-            record.grade = gradeRun(evalCase, result.ledger, result.output);
-            if (result.error) throw new Error(result.error);
-            if (!result.output)
-              throw new Error(
-                "Runtime returned no final response; incomplete evaluation",
-              );
-            record.judgement = await judgeRecord({
-              record,
-              evalCase,
-              plan: options.judgePlan[model]!,
-              unavailable: options.judgeAvailability.get(
-                options.judgePlan[model]!.judge,
-              ),
-              transcript: (scope) =>
-                resolve(
-                  options.transcriptsDir,
-                  `${options.label}-${index}-${evalCase.id}.judge-${scope}.jsonl`,
-                ),
-            });
-            record.grade = withJudgement(record.grade, record.judgement);
-          } catch (error) {
-            record.error =
-              error instanceof Error ? error.message : String(error);
-            record.grade.passed = false;
-            record.grade.checks.push({
-              name: "run completed",
-              passed: false,
-              detail: record.error,
-            });
-          }
-          const outcome = rowOutcome(record);
-          record.grade.passed = outcome === "pass";
-          options.records.push(record);
-          console.log(
-            `${outcome.toUpperCase()} [${options.label}] ${model} ${effort} ${evalCase.id} #${repetition}`,
-          );
-          await options.onRecord();
-        }
-      },
-    ),
+export function isCompareFailure(
+  prRecord: PrEvalRecord,
+  requireAllPass: boolean,
+): boolean {
+  return (
+    prRecord.regressions > 0 ||
+    prRecord.base.error > 0 ||
+    prRecord.head.error > 0 ||
+    (requireAllPass &&
+      (prRecord.head.fail > 0 || prRecord.head.review > 0))
   );
 }
 
@@ -639,44 +502,44 @@ export async function runCompare(argv = Bun.argv.slice(2)) {
     throw new Error("Select at least one case or --case-set.");
 
   const harnessRoot = resolve(import.meta.dir, "..");
-  const harnessCommit = runGit(harnessRoot, ["rev-parse", "HEAD"]);
-  const baseSha = runGit(options.repo, ["rev-parse", options.baseRef]);
-  const headSha = runGit(options.repo, ["rev-parse", options.headRef]);
+  const harnessCommit = resolveCommitSha(harnessRoot, "HEAD");
+  const harnessDirty = runGit(harnessRoot, ["status", "--porcelain"]).length > 0;
+  const headSha = resolveCommitSha(options.repo, options.headRef);
+  const baseSha = resolveBaseSha(
+    options.repo,
+    options.baseRef,
+    headSha,
+    options.exactBase,
+  );
 
   const instructionOverlayMode =
     options.instructionPaths.length > 0 ||
     options.baseInstructionsFiles.length > 0;
+  const comparisonMode: ComparisonMode = instructionOverlayMode
+    ? "instruction-overlay"
+    : "skills-tree";
+  const usedLocalOverrides = Boolean(
+    options.baseSkillsRoot ||
+      options.headSkillsRoot ||
+      options.baseInstructionsFiles.length ||
+      options.headInstructionsFiles.length,
+  );
+  const evaluatedPaths = instructionOverlayMode
+    ? options.instructionPaths.length
+      ? [...options.instructionPaths]
+      : [...options.headInstructionsFiles]
+    : [options.skillsSubdir];
 
-  const calibration = await loadJudgeCalibration();
-  validateCalibrationSamples(calibration);
-  const digest = calibrationDigest(calibration.samples);
-  const judgePlan = Object.fromEntries(
-    options.models.map((model) => {
-      const selection = selectJudge(
-        model,
-        options.judges,
-        options.sameFamilyJudge,
-      );
-      return [
-        model,
-        {
-          ...selection,
-          effort: options.judgeEffort,
-          ...calibrationGate(
-            selection.judge,
-            calibration,
-            digest,
-            options.judgeEffort,
-          ),
-          messageCalibrated: messageGate(
-            selection.judge,
-            calibration,
-            digest,
-            options.judgeEffort,
-          ).calibrated,
-        },
-      ];
-    }),
+  if (options.instructionPaths.length > 0) {
+    // Validate requested paths exist at base or head even during --dry-run.
+    readOverlaysFromGit(options.repo, baseSha, headSha, options.instructionPaths);
+  }
+
+  const judgePlan = await buildJudgePlan(
+    options.models,
+    options.judges,
+    options.sameFamilyJudge,
+    options.judgeEffort,
   );
 
   const harnessSkills = await loadSkills(options.skillsRoot);
@@ -694,10 +557,10 @@ export async function runCompare(argv = Bun.argv.slice(2)) {
           headRef: options.headRef,
           headSha,
           harnessCommit,
-          comparisonMode: instructionOverlayMode
-            ? "instruction-overlay"
-            : "skills-tree",
-          instructionPaths: options.instructionPaths,
+          harnessDirty,
+          comparisonMode,
+          evaluatedPaths,
+          usedLocalOverrides,
           caseSet:
             options.caseSets.length === 1 && options.caseIds.length === 0
               ? options.caseSets[0]
@@ -706,21 +569,26 @@ export async function runCompare(argv = Bun.argv.slice(2)) {
           models: options.models,
           efforts: options.efforts,
           repeat: options.repeat,
-          plannedRunsPerSide:
-            cases.length *
-            options.efforts.length *
-            options.models.length *
+          plannedRunsPerSide: expandEvalJobs(
+            cases,
+            options.efforts,
+            options.models,
             options.repeat,
+          ).length,
           judges: judgePlan,
-          authentication: providerProxy()
-            ? "provider-proxy (dry-run; no model calls)"
-            : "native-cli-login (dry-run; no model calls)",
+          authentication: "native CLI saved logins; no model calls",
         },
         null,
         2,
       ),
     );
     return;
+  }
+
+  if (harnessDirty) {
+    console.warn(
+      `Warning: eval harness checkout at ${harnessRoot} has uncommitted changes relative to ${harnessCommit.slice(0, 7)}.`,
+    );
   }
 
   if (await Bun.file(options.output).exists()) throw outputExists(options.output);
@@ -747,12 +615,24 @@ export async function runCompare(argv = Bun.argv.slice(2)) {
     let headOverlay = "";
 
     if (instructionOverlayMode) {
-      baseOverlay = options.baseInstructionsFiles.length
-        ? await readOverlayFromFiles(options.baseInstructionsFiles)
-        : readOverlayFromGit(options.repo, baseSha, options.instructionPaths);
-      headOverlay = options.headInstructionsFiles.length
-        ? await readOverlayFromFiles(options.headInstructionsFiles)
-        : readOverlayFromGit(options.repo, headSha, options.instructionPaths);
+      if (options.baseInstructionsFiles.length) {
+        baseOverlay = await readOverlayFromFiles(options.baseInstructionsFiles);
+        headOverlay = await readOverlayFromFiles(options.headInstructionsFiles);
+      } else {
+        const overlays = readOverlaysFromGit(
+          options.repo,
+          baseSha,
+          headSha,
+          options.instructionPaths,
+        );
+        baseOverlay = overlays.baseOverlay;
+        headOverlay = overlays.headOverlay;
+      }
+      if (!options.allowIdentical && baseOverlay === headOverlay) {
+        throw new Error(
+          "Base and head instruction overlays are identical; nothing changed to compare (pass --allow-identical to override).",
+        );
+      }
     } else {
       if (options.baseSkillsRoot) {
         baseSkillsRoot = options.baseSkillsRoot;
@@ -770,31 +650,10 @@ export async function runCompare(argv = Bun.argv.slice(2)) {
       }
     }
 
-    const availability = new Map<
-      string,
-      { version?: string; error?: string }
-    >();
-    for (const model of options.models) {
-      try {
-        availability.set(model, { version: await preflight(model) });
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        availability.set(model, { error: message });
-        console.log(`UNAVAILABLE ${model}: ${message}`);
-      }
-    }
-    const judgeAvailability = new Map<string, string | undefined>();
-    for (const { judge } of Object.values(judgePlan)) {
-      if (judgeAvailability.has(judge)) continue;
-      try {
-        await preflight(judge);
-        judgeAvailability.set(judge, undefined);
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        judgeAvailability.set(judge, message);
-        console.log(`UNAVAILABLE judge ${judge}: ${message}`);
-      }
-    }
+    const { availability, judgeAvailability } = await checkAvailability(
+      options.models,
+      judgePlan,
+    );
 
     const baseRecords: EvalRunRecord[] = [];
     const headRecords: EvalRunRecord[] = [];
@@ -805,7 +664,6 @@ export async function runCompare(argv = Bun.argv.slice(2)) {
         ? options.caseSets[0]!
         : null;
 
-    let checkpoint = Promise.resolve();
     const save = () => {
       const baseAggregates = aggregateRepeats(baseRecords, options.repeat);
       const headAggregates = aggregateRepeats(headRecords, options.repeat);
@@ -815,6 +673,9 @@ export async function runCompare(argv = Bun.argv.slice(2)) {
         baseSha,
         headSha,
         harnessCommit,
+        comparisonMode,
+        evaluatedPaths,
+        usedLocalOverrides,
         caseSet: caseSetLabel,
         cases: cases.map((c) => c.id),
         models: options.models,
@@ -833,10 +694,8 @@ export async function runCompare(argv = Bun.argv.slice(2)) {
             repo: options.repo,
             baseRef: options.baseRef,
             headRef: options.headRef,
-            comparisonMode: instructionOverlayMode
-              ? "instruction-overlay"
-              : "skills-tree",
-            instructionPaths: options.instructionPaths,
+            harnessDirty,
+            sameFamilyJudge: options.sameFamilyJudge,
             judges: judgePlan,
             deltas: comparison.deltas,
             baseRecords,
@@ -847,47 +706,43 @@ export async function runCompare(argv = Bun.argv.slice(2)) {
         ) + "\n",
       ).then(() => prRecord);
     };
-    const queueSave = () => {
-      checkpoint = checkpoint.then(() => save().then(() => undefined));
-      return checkpoint;
-    };
 
-    await executeSide({
-      label: "base",
-      skillsRoot: baseSkillsRoot,
-      cases,
-      overlay: baseOverlay,
-      models: options.models,
-      efforts: options.efforts,
-      repeat: options.repeat,
-      concurrency: options.concurrency,
-      transcriptsDir: transcripts,
-      availability,
-      judgeAvailability,
-      judgePlan,
-      isCancelled: () => cancelled,
-      onRecord: queueSave,
-      records: baseRecords,
-    });
-
-    if (!cancelled) {
-      await executeSide({
-        label: "head",
-        skillsRoot: headSkillsRoot,
-        cases,
-        overlay: headOverlay,
-        models: options.models,
-        efforts: options.efforts,
-        repeat: options.repeat,
+    const runSide = async (
+      label: "base" | "head",
+      sideSkillsRoot: string,
+      overlay: string,
+      sideRecords: EvalRunRecord[],
+    ) => {
+      const snapshot = resolve(transcripts, `${label}-snapshot`);
+      await freezeSnapshot(snapshot, sideSkillsRoot);
+      const sideSkills = await loadSkills(snapshot);
+      await validateSkillReferences(sideSkills);
+      const sideCases = cases.map((c) => withInstructionOverlay(c, overlay));
+      const jobs = expandEvalJobs(
+        sideCases,
+        options.efforts,
+        options.models,
+        options.repeat,
+      );
+      await executeEvalJobs({
+        label,
+        snapshot,
+        skills: sideSkills,
+        jobs,
         concurrency: options.concurrency,
-        transcriptsDir: transcripts,
+        transcripts,
         availability,
         judgeAvailability,
         judgePlan,
+        records: sideRecords,
         isCancelled: () => cancelled,
-        onRecord: queueSave,
-        records: headRecords,
+        onCheckpoint: save,
       });
+    };
+
+    await runSide("base", baseSkillsRoot, baseOverlay, baseRecords);
+    if (!cancelled) {
+      await runSide("head", headSkillsRoot, headOverlay, headRecords);
     }
 
     if (cancelled) {
@@ -906,14 +761,11 @@ export async function runCompare(argv = Bun.argv.slice(2)) {
     const snippetPath = options.output.replace(/\.json$/, "") + ".pr.md";
     await Bun.write(snippetPath, renderComparisonSnippet(prRecord, deltas));
     console.log(
-      `Comparison results: ${options.output}\nPR snippet: ${snippetPath}\nBase: ${prRecord.base.pass}/${prRecord.base.total} pass; Head: ${prRecord.head.pass}/${prRecord.head.total} pass; Regressions: ${prRecord.regressions}; Head errors: ${prRecord.head.error}`,
+      `Comparison results: ${options.output}\nPR snippet: ${snippetPath}\nBase: ${prRecord.base.pass}/${prRecord.base.total} pass (${prRecord.base.error} error); Head: ${prRecord.head.pass}/${prRecord.head.total} pass (${prRecord.head.error} error); Regressions: ${prRecord.regressions}`,
     );
-    const failed =
-      prRecord.regressions > 0 ||
-      prRecord.head.error > 0 ||
-      (options.requireAllPass &&
-        (prRecord.head.fail > 0 || prRecord.head.review > 0));
-    if (failed) process.exitCode = 1;
+    if (isCompareFailure(prRecord, options.requireAllPass)) {
+      process.exitCode = 1;
+    }
   } finally {
     process.removeListener("SIGINT", cancel);
     process.removeListener("SIGTERM", cancel);

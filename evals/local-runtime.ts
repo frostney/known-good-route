@@ -25,10 +25,14 @@ export function providerProxy() {
   return process.env.KGR_PROVIDER_PROXY === "1";
 }
 const proxyKeys = new Set(["ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN"]);
+// Known per-token gateways and first-party API-key endpoints that must never be
+// used under KGR_PROVIDER_PROXY=1 (evals run on subscription usage only).
 const forbiddenGatewayHosts = [
   /(^|\.)ai-gateway\.vercel\.sh$/i,
   /(^|\.)gateway\.ai\.cloudflare\.com$/i,
   /(^|\.)openrouter\.ai$/i,
+  /^api\.anthropic\.com$/i,
+  /^api\.openai\.com$/i,
 ];
 export function assertNotPerTokenGatewayUrl(raw: string, label: string): void {
   if (!URL.canParse(raw))
@@ -36,9 +40,14 @@ export function assertNotPerTokenGatewayUrl(raw: string, label: string): void {
   const host = new URL(raw).hostname;
   if (forbiddenGatewayHosts.some((pattern) => pattern.test(host)))
     throw new Error(
-      `${label} points to a per-token AI gateway (${host}); evals must run on subscription usage, never on AI Gateway.`,
+      `${label} points to a per-token gateway or API endpoint (${host}); evals must run on subscription usage, never on AI Gateway or API keys.`,
     );
 }
+// Under KGR_PROVIDER_PROXY=1, Claude keeps ANTHROPIC_BASE_URL and
+// ANTHROPIC_AUTH_TOKEN from the environment, or falls back to reading only
+// those two proxy settings from ~/.claude/settings.json's env block (matching
+// codexProxyConfig's config lookup) because --setting-sources "" isolates the
+// CLI from user settings. API keys and known per-token endpoints are refused.
 export async function claudeProxyConfig(
   env: Record<string, string | undefined> = process.env,
   settingsPath = join(
@@ -77,8 +86,9 @@ export async function claudeProxyConfig(
 export function loginEnvironment() {
   const env = { ...process.env };
   const keep = providerProxy() ? proxyKeys : new Set<string>();
-  // Native CLIs resolve their own saved login, or the person's opted-in
-  // provider proxy. Never extract or copy tokens.
+  // Native CLIs resolve their own saved login unless KGR_PROVIDER_PROXY=1
+  // explicitly opts into the user's local subscription proxy. API keys and
+  // cloud-provider switches are always stripped.
   for (const key of Object.keys(env)) {
     if (
       !keep.has(key) &&

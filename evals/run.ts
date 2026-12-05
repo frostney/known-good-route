@@ -14,6 +14,7 @@ import {
   judgeItems,
   judgeTask,
   judgesFromFlags,
+  judgeEfforts,
   parseJudgeEffort,
   loadJudgeCalibration,
   messageGate,
@@ -79,11 +80,7 @@ export function parseCli(args: string[]) {
   const models = values.get("--model") ?? defaultModels;
   models.forEach(parseModel);
   const efforts = values.get("--effort") ?? ["medium"];
-  if (
-    efforts.some(
-      (effort) => !["low", "medium", "high", "xhigh", "max"].includes(effort),
-    )
-  )
+  if (efforts.some((effort) => !(judgeEfforts as readonly string[]).includes(effort)))
     throw new Error("Unsupported effort");
   return {
     dryRun: values.has("--dry-run"),
@@ -162,6 +159,229 @@ export function resolveCaseIds(
   return resolved;
 }
 
+export interface JudgePlanEntry {
+  judge: string;
+  crossFamily: boolean;
+  effort: JudgeEffort;
+  calibrated: boolean;
+  reason: string;
+  messageCalibrated: boolean;
+}
+
+export async function buildJudgePlan(
+  models: string[],
+  judges: { codex: string; claude: string },
+  sameFamilyJudge: boolean,
+  judgeEffort: JudgeEffort,
+): Promise<Record<string, JudgePlanEntry>> {
+  const calibration = await loadJudgeCalibration();
+  validateCalibrationSamples(calibration);
+  const digest = calibrationDigest(calibration.samples);
+  return Object.fromEntries(
+    models.map((model) => {
+      const selection = selectJudge(model, judges, sameFamilyJudge);
+      return [
+        model,
+        {
+          ...selection,
+          effort: judgeEffort,
+          ...calibrationGate(selection.judge, calibration, digest, judgeEffort),
+          messageCalibrated: messageGate(
+            selection.judge,
+            calibration,
+            digest,
+            judgeEffort,
+          ).calibrated,
+        },
+      ];
+    }),
+  );
+}
+
+export async function checkAvailability(
+  models: string[],
+  judgePlan: Record<string, JudgePlanEntry>,
+) {
+  const availability = new Map<string, { version?: string; error?: string }>();
+  for (const model of models) {
+    try {
+      availability.set(model, { version: await preflight(model) });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      availability.set(model, { error: message });
+      console.log(`UNAVAILABLE ${model}: ${message}`);
+    }
+  }
+  const judgeAvailability = new Map<string, string | undefined>();
+  for (const { judge } of Object.values(judgePlan)) {
+    if (judgeAvailability.has(judge)) continue;
+    try {
+      await preflight(judge);
+      judgeAvailability.set(judge, undefined);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      judgeAvailability.set(judge, message);
+      console.log(`UNAVAILABLE judge ${judge}: ${message}`);
+    }
+  }
+  return { availability, judgeAvailability };
+}
+
+export interface EvalJob {
+  model: string;
+  effort: string;
+  evalCase: EvalCase;
+  repetition: number;
+}
+
+export function expandEvalJobs(
+  cases: EvalCase[],
+  efforts: string[],
+  models: string[],
+  repeat: number,
+): EvalJob[] {
+  return cases.flatMap((evalCase) =>
+    efforts.flatMap((effort) =>
+      models
+        .filter((model) => !evalCase.models || evalCase.models.includes(model))
+        .flatMap((model) =>
+          Array.from({ length: repeat }, (_, i) => ({
+            model,
+            effort,
+            evalCase,
+            repetition: i + 1,
+          })),
+        ),
+    ),
+  );
+}
+
+export async function executeEvalJobs(options: {
+  label?: string;
+  snapshot: string;
+  skills: Awaited<ReturnType<typeof loadSkills>>;
+  jobs: EvalJob[];
+  concurrency: number;
+  transcripts: string;
+  availability: Map<string, { version?: string; error?: string }>;
+  judgeAvailability: Map<string, string | undefined>;
+  judgePlan: Record<string, JudgePlanEntry>;
+  records: EvalRunRecord[];
+  isCancelled: () => boolean;
+  onCheckpoint: () => Promise<unknown>;
+}) {
+  // Each case's environment can change its AGENTS.md block, so the block is
+  // generated per environment and recorded with every run.
+  const agentsFiles = new Map<string, Promise<string>>();
+  const agentsFor = (files: Record<string, string>) => {
+    const key = JSON.stringify(files);
+    if (!agentsFiles.has(key))
+      agentsFiles.set(key, agentsFileFor(options.skills, files));
+    return agentsFiles.get(key)!;
+  };
+  const prefix = options.label ? `${options.label}-` : "";
+  const tag = options.label ? ` [${options.label}]` : "";
+  let next = 0;
+  let checkpoint: Promise<unknown> = Promise.resolve();
+  await Promise.all(
+    Array.from(
+      { length: Math.min(options.concurrency, options.jobs.length) },
+      async () => {
+        while (!options.isCancelled() && next < options.jobs.length) {
+          const index = next++;
+          const { model, effort, evalCase, repetition } = options.jobs[index]!;
+          const record: EvalRunRecord = {
+            model,
+            effort,
+            caseId: evalCase.id,
+            repetition,
+            output: "",
+            ledger: emptyLedger(),
+            grade: { passed: false, checks: [] },
+          };
+          try {
+            const ready = options.availability.get(model)!;
+            if (ready.error) throw new Error(ready.error);
+            console.log(
+              `RUN${tag} ${model} ${effort} ${evalCase.id} #${repetition}`,
+            );
+            const transcript = resolve(
+              options.transcripts,
+              `${prefix}${index}-${evalCase.id}.jsonl`,
+            );
+            record.environment = await caseEnvironment(evalCase, agentsFor);
+            const { files, agentsMd: agentsFile } = record.environment;
+            const result = await runLocal({
+              target: model,
+              effort,
+              skillsRoot: options.snapshot,
+              runtimeRoot: resolve(options.snapshot, "evals"),
+              evalCase,
+              instructions: portableAgentInstructions(
+                formatSkillCatalog(options.skills),
+                agentsFile,
+                files,
+                record.environment.standingInstructions,
+              ),
+              workspaceFiles: {
+                ...files,
+                ...(agentsFile ? { "AGENTS.md": agentsFile } : {}),
+              },
+              transcript,
+            });
+            Object.assign(record, result, { environment: record.environment });
+            record.runtime = {
+              cli: parseModel(model).cli,
+              version: ready.version!,
+              requestedModel: parseModel(model).model,
+              observedModels: result.observedModels,
+              responseModels: result.responseModels,
+              transcript,
+            };
+            record.grade = gradeRun(evalCase, result.ledger, result.output);
+            if (result.error) throw new Error(result.error);
+            if (!result.output)
+              throw new Error(
+                "Runtime returned no final response; incomplete evaluation",
+              );
+            record.judgement = await judgeRecord({
+              record,
+              evalCase,
+              plan: options.judgePlan[model]!,
+              unavailable: options.judgeAvailability.get(
+                options.judgePlan[model]!.judge,
+              ),
+              transcript: (scope) =>
+                resolve(
+                  options.transcripts,
+                  `${prefix}${index}-${evalCase.id}.judge-${scope}.jsonl`,
+                ),
+            });
+            record.grade = withJudgement(record.grade, record.judgement);
+          } catch (error) {
+            record.error =
+              error instanceof Error ? error.message : String(error);
+            record.grade.passed = false;
+            record.grade.checks.push({
+              name: "run completed",
+              passed: false,
+              detail: record.error,
+            });
+          }
+          const outcome = rowOutcome(record);
+          record.grade.passed = outcome === "pass";
+          options.records.push(record);
+          console.log(
+            `${outcome.toUpperCase()}${tag} ${model} ${effort} ${evalCase.id} #${repetition}`,
+          );
+          checkpoint = checkpoint.then(options.onCheckpoint);
+          await checkpoint;
+        }
+      },
+    ),
+  );
+}
+
 export async function run() {
   const options = parseCli(Bun.argv.slice(2));
   if (!options.dryRun && (process.env.CI || process.env.GITHUB_ACTIONS))
@@ -179,33 +399,17 @@ export async function run() {
       })
     : evalCases;
   validateCases(cases, new Set(skills.keys()), evalCases);
-  const calibration = await loadJudgeCalibration();
-  validateCalibrationSamples(calibration);
-  const digest = calibrationDigest(calibration.samples);
-  const judgePlan = Object.fromEntries(
-    options.models.map((model) => {
-      const selection = selectJudge(model, options.judges, options.sameFamilyJudge);
-      return [model, {
-        ...selection,
-        effort: options.judgeEffort,
-        ...calibrationGate(selection.judge, calibration, digest, options.judgeEffort),
-        messageCalibrated: messageGate(selection.judge, calibration, digest, options.judgeEffort).calibrated,
-      }];
-    }),
+  const judgePlan = await buildJudgePlan(
+    options.models,
+    options.judges,
+    options.sameFamilyJudge,
+    options.judgeEffort,
   );
-  const jobs = cases.flatMap((evalCase) =>
-    options.efforts.flatMap((effort) =>
-      options.models
-        .filter((model) => !evalCase.models || evalCase.models.includes(model))
-        .flatMap((model) =>
-          Array.from({ length: options.repeat }, (_, i) => ({
-            model,
-            effort,
-            evalCase,
-            repetition: i + 1,
-          })),
-        ),
-    ),
+  const jobs = expandEvalJobs(
+    cases,
+    options.efforts,
+    options.models,
+    options.repeat,
   );
   if (options.dryRun) {
     console.log(
@@ -250,37 +454,11 @@ export async function run() {
   const snapshot = resolve(transcripts, "snapshot");
   await freezeSnapshot(snapshot, options.skillsRoot);
   skills = await loadSkills(snapshot);
-  // Each case's environment can change its AGENTS.md block, so the block is
-  // generated per environment and recorded with every run.
-  const agentsFiles = new Map<string, Promise<string>>();
-  const agentsFor = (files: Record<string, string>) => {
-    const key = JSON.stringify(files);
-    if (!agentsFiles.has(key)) agentsFiles.set(key, agentsFileFor(skills, files));
-    return agentsFiles.get(key)!;
-  };
   const records: EvalRunRecord[] = [];
-  const availability = new Map<string, { version?: string; error?: string }>();
-  for (const model of options.models) {
-    try {
-      availability.set(model, { version: await preflight(model) });
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      availability.set(model, { error: message });
-      console.log(`UNAVAILABLE ${model}: ${message}`);
-    }
-  }
-  const judgeAvailability = new Map<string, string | undefined>();
-  for (const { judge } of Object.values(judgePlan)) {
-    if (judgeAvailability.has(judge)) continue;
-    try {
-      await preflight(judge);
-      judgeAvailability.set(judge, undefined);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      judgeAvailability.set(judge, message);
-      console.log(`UNAVAILABLE judge ${judge}: ${message}`);
-    }
-  }
+  const { availability, judgeAvailability } = await checkAvailability(
+    options.models,
+    judgePlan,
+  );
   const save = () =>
     Bun.write(
       options.output,
@@ -307,97 +485,19 @@ export async function run() {
   };
   process.once("SIGINT", cancel);
   process.once("SIGTERM", cancel);
-  let next = 0;
-  // Serialize checkpoints so concurrent runs cannot overwrite newer evidence.
-  let checkpoint = Promise.resolve(0);
-  await Promise.all(
-    Array.from(
-      { length: Math.min(options.concurrency, jobs.length) },
-      async () => {
-        while (!cancelled && next < jobs.length) {
-          const index = next++;
-          const job = jobs[index]!;
-          const { model, effort, evalCase, repetition } = job;
-          const record: EvalRunRecord = {
-            model,
-            effort,
-            caseId: evalCase.id,
-            repetition,
-            output: "",
-            ledger: emptyLedger(),
-            grade: { passed: false, checks: [] },
-          };
-          try {
-            const ready = availability.get(model)!;
-            if (ready.error) throw new Error(ready.error);
-            console.log(`RUN ${model} ${effort} ${evalCase.id} #${repetition}`);
-            const transcript = resolve(
-              transcripts,
-              `${index}-${evalCase.id}.jsonl`,
-            );
-            record.environment = await caseEnvironment(evalCase, agentsFor);
-            const { files, agentsMd: agentsFile } = record.environment;
-            const result = await runLocal({
-              target: model,
-              effort,
-              skillsRoot: snapshot,
-              runtimeRoot: resolve(snapshot, "evals"),
-              evalCase,
-              instructions: portableAgentInstructions(
-                formatSkillCatalog(skills),
-                agentsFile,
-                files,
-                record.environment.standingInstructions,
-              ),
-              workspaceFiles: { ...files, ...(agentsFile ? { "AGENTS.md": agentsFile } : {}) },
-              transcript,
-            });
-            Object.assign(record, result, { environment: record.environment });
-            record.runtime = {
-              cli: parseModel(model).cli,
-              version: ready.version!,
-              requestedModel: parseModel(model).model,
-              observedModels: result.observedModels,
-              responseModels: result.responseModels,
-              transcript,
-            };
-            record.grade = gradeRun(evalCase, result.ledger, result.output);
-            if (result.error) throw new Error(result.error);
-            if (!result.output)
-              throw new Error(
-                "Runtime returned no final response; incomplete evaluation",
-              );
-            record.judgement = await judgeRecord({
-              record,
-              evalCase,
-              plan: judgePlan[model]!,
-              unavailable: judgeAvailability.get(judgePlan[model]!.judge),
-              transcript: (scope) =>
-                resolve(transcripts, `${index}-${evalCase.id}.judge-${scope}.jsonl`),
-            });
-            record.grade = withJudgement(record.grade, record.judgement);
-          } catch (error) {
-            record.error =
-              error instanceof Error ? error.message : String(error);
-            record.grade.passed = false;
-            record.grade.checks.push({
-              name: "run completed",
-              passed: false,
-              detail: record.error,
-            });
-          }
-          const outcome = rowOutcome(record);
-          record.grade.passed = outcome === "pass";
-          records.push(record);
-          console.log(
-            `${outcome.toUpperCase()} ${model} ${effort} ${evalCase.id} #${repetition}`,
-          );
-          checkpoint = checkpoint.then(save);
-          await checkpoint;
-        }
-      },
-    ),
-  );
+  await executeEvalJobs({
+    snapshot,
+    skills,
+    jobs,
+    concurrency: options.concurrency,
+    transcripts,
+    availability,
+    judgeAvailability,
+    judgePlan,
+    records,
+    isCancelled: () => cancelled,
+    onCheckpoint: save,
+  });
   process.removeListener("SIGINT", cancel);
   process.removeListener("SIGTERM", cancel);
   if (cancelled) {

@@ -30,6 +30,7 @@ jobs:
           paths: |
             */SKILL.md
             */references/*.md
+            */agents/*.yaml
           base-sha: ${{ github.event.pull_request.base.sha }}
           head-sha: ${{ github.event.pull_request.head.sha }}
           pr-body: ${{ github.event.pull_request.body }}

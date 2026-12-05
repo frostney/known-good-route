@@ -63,10 +63,15 @@ KGR_PROVIDER_PROXY=1 bun run eval -- --model claude:claude-opus-5-5 --case <id>
 
 By default the runner strips every provider override from the environment and
 ignores the user's Codex config, so each CLI must use its own saved login. With
-the opt-in, Claude keeps `ANTHROPIC_BASE_URL` and `ANTHROPIC_AUTH_TOKEN`, and
-Codex receives the `model_provider` its config selects, with only that provider's
-`model_providers` table, as `-c` overrides; the rest of the user config stays
-ignored. The table's `experimental_bearer_token` and `http_headers` values are
+the opt-in, Claude keeps `ANTHROPIC_BASE_URL` and `ANTHROPIC_AUTH_TOKEN` from
+the environment (or, when either is unset there, reads only those two keys from
+`~/.claude/settings.json`'s `env` block, because `--setting-sources ""` isolates
+the CLI from user settings), and Codex receives the `model_provider` its config
+selects, with only that provider's `model_providers` table, as `-c` overrides;
+the rest of the user config stays ignored. Known per-token gateways and
+first-party API endpoints (`ai-gateway.vercel.sh`, `gateway.ai.cloudflare.com`,
+`openrouter.ai`, `api.anthropic.com`, `api.openai.com`) are refused under the
+opt-in. The table's `experimental_bearer_token` and `http_headers` values are
 passed in Codex's environment, as `env_key` and `env_http_headers`, because a
 process's arguments are visible to every user on the machine. API keys, `CLAUDE_CODE_OAUTH_TOKEN`, cloud-provider switches and a
 Codex provider that takes its key from the environment are still refused, and
@@ -666,7 +671,7 @@ contracts, not end-to-end validation of every skill or production environment.
 
 Use `bun run eval:compare` to run a base-and-head comparison on subscription
 usage and write both a structured JSON report and a pull-request eval gate
-record (`<output>.pr.md`). See [instruction eval gate](../docs/instruction-eval-gate.md)
+record (replacing `.json` with `.pr.md`). See [instruction eval gate](../docs/instruction-eval-gate.md)
 for the seeded `--case-set instruction-gate` suite, consumer instruction-overlay
 flags, and the reusable CI check (`.github/workflows/check-instruction-eval.yml`).
 

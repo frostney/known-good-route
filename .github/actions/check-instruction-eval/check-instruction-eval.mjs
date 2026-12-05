@@ -16,12 +16,24 @@ export const DEFAULT_INSTRUCTION_PATHS = [
   "AGENTS.md",
 ];
 
+const VALID_EFFORTS = new Set(["low", "medium", "high", "xhigh", "max"]);
+const VALID_MODES = new Set(["skills-tree", "instruction-overlay"]);
+const UNSUPPORTED_GLOB_CHARS = /[!{}[\]]/;
+
 function normalizePath(value) {
   return value.replaceAll("\\", "/").replace(/^\.\//, "");
 }
 
 export function compileGlob(pattern) {
   const normalized = normalizePath(pattern.trim());
+  if (!normalized) {
+    throw new Error("Empty path pattern is not allowed.");
+  }
+  if (UNSUPPORTED_GLOB_CHARS.test(normalized)) {
+    throw new Error(
+      `Unsupported glob syntax in pattern "${pattern}": only *, **, and ? wildcards are supported (no !, {}, or []).`,
+    );
+  }
   let regex = "^";
   for (let i = 0; i < normalized.length; i++) {
     const ch = normalized[i];
@@ -39,7 +51,7 @@ export function compileGlob(pattern) {
       }
     } else if (ch === "?") {
       regex += "[^/]";
-    } else if ("\\^$.|+()[]{}".includes(ch)) {
+    } else if ("\\^$.|+()".includes(ch)) {
       regex += `\\${ch}`;
     } else {
       regex += ch;
@@ -50,7 +62,25 @@ export function compileGlob(pattern) {
 }
 
 export function parsePathPatterns(raw) {
-  if (!raw || !raw.trim()) return [...DEFAULT_INSTRUCTION_PATHS];
+  if (raw === undefined || raw === null || raw.trim() === "") {
+    return [...DEFAULT_INSTRUCTION_PATHS];
+  }
+  const patterns = raw
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0 && !line.startsWith("#"));
+  if (patterns.length === 0) {
+    throw new Error(
+      "Configured paths input contains only comments or blank lines; supply at least one path pattern or leave it empty for defaults.",
+    );
+  }
+  // Validate every pattern up front so misconfiguration fails closed even on no-op PRs.
+  patterns.forEach(compileGlob);
+  return patterns;
+}
+
+export function parseLineList(raw) {
+  if (!raw || !raw.trim()) return [];
   return raw
     .split(/\r?\n/)
     .map((line) => line.trim())
@@ -84,7 +114,7 @@ export function extractEvalRecordBlock(prBody) {
   const inner = body
     .slice(beginIndex + EVAL_RECORD_BEGIN.length, endIndex)
     .trim();
-  const fenced = /^```(?:json)?\s*\n([\s\S]*?)\n```$/i.exec(inner);
+  const fenced = /^```(?:json)?\s*\r?\n([\s\S]*?)\r?\n```$/i.exec(inner);
   const rawJson = fenced ? fenced[1].trim() : inner;
   try {
     return { found: true, record: JSON.parse(rawJson) };
@@ -138,6 +168,9 @@ export function computeRecordDigest(record) {
     baseSha: record.baseSha,
     headSha: record.headSha,
     harnessCommit: record.harnessCommit,
+    comparisonMode: record.comparisonMode,
+    evaluatedPaths: record.evaluatedPaths,
+    usedLocalOverrides: record.usedLocalOverrides,
     caseSet: record.caseSet,
     cases: record.cases,
     models: record.models,
@@ -166,9 +199,24 @@ function gitChangedFiles(repo, fromRef, toRef, threeDot = false) {
   const range = threeDot ? `${fromRef}...${toRef}` : `${fromRef}..${toRef}`;
   const result = runGit(repo, ["diff", "--name-only", range]);
   if (result.status !== 0) {
-    throw new Error(`git diff --name-only ${range} failed: ${result.stderr}`);
+    return { error: `git diff --name-only ${range} failed: ${result.stderr}` };
   }
-  return result.stdout ? result.stdout.split(/\r?\n/).filter(Boolean) : [];
+  return {
+    files: result.stdout ? result.stdout.split(/\r?\n/).filter(Boolean) : [],
+  };
+}
+
+function coversChangedFile(changedFile, mode, evaluatedPaths) {
+  const file = normalizePath(changedFile);
+  if (mode === "instruction-overlay") {
+    return evaluatedPaths.some((p) => normalizePath(p) === file);
+  }
+  // skills-tree mode: evaluatedPaths holds the skills subdirectory (e.g. "." or ".agents/skills").
+  return evaluatedPaths.some((rawRoot) => {
+    const root = normalizePath(rawRoot).replace(/\/+$/, "");
+    if (root === "" || root === ".") return true;
+    return file === root || file.startsWith(`${root}/`);
+  });
 }
 
 export function checkInstructionEval({
@@ -178,7 +226,19 @@ export function checkInstructionEval({
   prBody,
   patterns = DEFAULT_INSTRUCTION_PATHS,
   requireAllPass = false,
+  requiredCases = [],
 }) {
+  try {
+    patterns.forEach(compileGlob);
+  } catch (error) {
+    return {
+      ok: false,
+      skipped: false,
+      changedInstructionFiles: [],
+      errors: [error instanceof Error ? error.message : String(error)],
+    };
+  }
+
   if (!SHA1_RE.test(baseSha) || !SHA1_RE.test(headSha)) {
     return {
       ok: false,
@@ -190,13 +250,22 @@ export function checkInstructionEval({
     };
   }
 
-  let changedFiles;
-  try {
-    changedFiles = gitChangedFiles(repositoryRoot, baseSha, headSha, true);
-  } catch {
-    changedFiles = gitChangedFiles(repositoryRoot, baseSha, headSha, false);
+  let diffResult = gitChangedFiles(repositoryRoot, baseSha, headSha, true);
+  if (diffResult.error) {
+    diffResult = gitChangedFiles(repositoryRoot, baseSha, headSha, false);
   }
-  const changedInstructionFiles = matchInstructionPaths(changedFiles, patterns);
+  if (diffResult.error) {
+    return {
+      ok: false,
+      skipped: false,
+      changedInstructionFiles: [],
+      errors: [diffResult.error],
+    };
+  }
+  const changedInstructionFiles = matchInstructionPaths(
+    diffResult.files,
+    patterns,
+  );
 
   if (changedInstructionFiles.length === 0) {
     return {
@@ -256,6 +325,25 @@ export function checkInstructionEval({
     errors.push("record.headSha must be a 40-character lowercase hex SHA.");
   if (typeof record.harnessCommit !== "string" || !SHA1_RE.test(record.harnessCommit))
     errors.push("record.harnessCommit must be a 40-character lowercase hex SHA.");
+  if (typeof record.comparisonMode !== "string" || !VALID_MODES.has(record.comparisonMode)) {
+    errors.push(
+      `Invalid comparisonMode "${String(record.comparisonMode)}" (expected "skills-tree" or "instruction-overlay").`,
+    );
+  }
+  if (
+    !Array.isArray(record.evaluatedPaths) ||
+    record.evaluatedPaths.length === 0 ||
+    !record.evaluatedPaths.every((item) => typeof item === "string" && item.trim().length > 0)
+  ) {
+    errors.push("record.evaluatedPaths must be a non-empty array of evaluated paths.");
+  }
+  if (typeof record.usedLocalOverrides !== "boolean") {
+    errors.push("record.usedLocalOverrides must be a boolean.");
+  } else if (record.usedLocalOverrides) {
+    errors.push(
+      "Eval record used local path overrides (--base-skills-root/--head-skills-root/--base-instructions/--head-instructions); CI requires a comparison run directly from committed git refs.",
+    );
+  }
   if (
     !Array.isArray(record.cases) ||
     record.cases.length === 0 ||
@@ -271,9 +359,9 @@ export function checkInstructionEval({
   if (
     !Array.isArray(record.efforts) ||
     record.efforts.length === 0 ||
-    !record.efforts.every((item) => typeof item === "string" && item.trim().length > 0)
+    !record.efforts.every((item) => typeof item === "string" && VALID_EFFORTS.has(item))
   )
-    errors.push("record.efforts must be a non-empty array of effort levels.");
+    errors.push("record.efforts must be a non-empty array of valid effort levels (low, medium, high, xhigh, max).");
   if (!isNonNegativeInt(record.repeat) || record.repeat < 1)
     errors.push("record.repeat must be a positive integer.");
   if (!isNonNegativeInt(record.regressions))
@@ -281,10 +369,20 @@ export function checkInstructionEval({
 
   const baseOk = validateCounts(record.base, "base", errors);
   const headOk = validateCounts(record.head, "head", errors);
-  if (baseOk && headOk && record.base.total !== record.head.total) {
-    errors.push(
-      `base.total (${record.base.total}) must equal head.total (${record.head.total}).`,
-    );
+  if (baseOk && headOk) {
+    if (record.base.total !== record.head.total) {
+      errors.push(
+        `base.total (${record.base.total}) must equal head.total (${record.head.total}).`,
+      );
+    }
+    if (
+      isNonNegativeInt(record.regressions) &&
+      record.base.pass - record.head.pass > record.regressions
+    ) {
+      errors.push(
+        `Contradictory counts: base.pass (${record.base.pass}) minus head.pass (${record.head.pass}) exceeds recorded regressions (${record.regressions}).`,
+      );
+    }
   }
 
   if (typeof record.recordDigest !== "string" || !SHA256_RE.test(record.recordDigest)) {
@@ -298,9 +396,40 @@ export function checkInstructionEval({
     }
   }
 
+  if (
+    typeof record.comparisonMode === "string" &&
+    VALID_MODES.has(record.comparisonMode) &&
+    Array.isArray(record.evaluatedPaths) &&
+    record.evaluatedPaths.length > 0
+  ) {
+    const uncovered = changedInstructionFiles.filter(
+      (file) => !coversChangedFile(file, record.comparisonMode, record.evaluatedPaths),
+    );
+    if (uncovered.length > 0) {
+      errors.push(
+        `Eval record (${record.comparisonMode}, evaluatedPaths: ${record.evaluatedPaths.join(", ")}) did not cover changed instruction file(s): ${uncovered.join(", ")}.`,
+      );
+    }
+  }
+
+  if (requiredCases.length > 0 && Array.isArray(record.cases)) {
+    const present = new Set(record.cases);
+    const missing = requiredCases.filter((id) => !present.has(id));
+    if (missing.length > 0) {
+      errors.push(
+        `Eval record is missing required case(s): ${missing.join(", ")}.`,
+      );
+    }
+  }
+
   if (isNonNegativeInt(record.regressions) && record.regressions > 0) {
     errors.push(
       `Eval comparison reported ${record.regressions} regression(s) from base to head.`,
+    );
+  }
+  if (baseOk && record.base.error > 0) {
+    errors.push(
+      `Eval comparison reported ${record.base.error} errored base case(s); rerun against a working baseline.`,
     );
   }
   if (headOk && record.head.error > 0) {
@@ -346,11 +475,15 @@ export function checkInstructionEval({
           headSha,
           false,
         );
-        const staleFiles = matchInstructionPaths(laterChanges, patterns);
-        if (staleFiles.length > 0) {
-          errors.push(
-            `Eval record is stale: agent-facing files changed after recorded headSha ${record.headSha} (${staleFiles.join(", ")}). Rerun \`bun run eval:compare\` on the latest commit.`,
-          );
+        if (laterChanges.error) {
+          errors.push(laterChanges.error);
+        } else {
+          const staleFiles = matchInstructionPaths(laterChanges.files, patterns);
+          if (staleFiles.length > 0) {
+            errors.push(
+              `Eval record is stale: agent-facing files changed after recorded headSha ${record.headSha} (${staleFiles.join(", ")}). Rerun \`bun run eval:compare\` on the latest commit.`,
+            );
+          }
         }
       }
     }
@@ -387,37 +520,46 @@ function parseArgs(argv) {
 }
 
 function main() {
-  const args = parseArgs(process.argv.slice(2));
-  const repositoryRoot = args["repository-root"] || process.cwd();
-  const baseSha = args["base-sha"] || process.env.KGR_PR_BASE_SHA || "";
-  const headSha = args["head-sha"] || process.env.KGR_PR_HEAD_SHA || "";
-  const prBody = args["pr-body-file"]
-    ? readFileSync(args["pr-body-file"], "utf8")
-    : (process.env.KGR_PR_BODY ?? "");
-  const patterns = parsePathPatterns(
-    args.paths ?? process.env.KGR_INSTRUCTION_PATHS ?? "",
-  );
-  const requireAllPass =
-    (args["require-all-pass"] ?? process.env.KGR_REQUIRE_ALL_PASS ?? "false") ===
-    "true";
+  try {
+    const args = parseArgs(process.argv.slice(2));
+    const repositoryRoot = args["repository-root"] || process.cwd();
+    const baseSha = args["base-sha"] || process.env.KGR_PR_BASE_SHA || "";
+    const headSha = args["head-sha"] || process.env.KGR_PR_HEAD_SHA || "";
+    const prBody = args["pr-body-file"]
+      ? readFileSync(args["pr-body-file"], "utf8")
+      : (process.env.KGR_PR_BODY ?? "");
+    const patterns = parsePathPatterns(
+      args.paths ?? process.env.KGR_INSTRUCTION_PATHS ?? "",
+    );
+    const requiredCases = parseLineList(
+      args["required-cases"] ?? process.env.KGR_REQUIRED_CASES ?? "",
+    );
+    const requireAllPass =
+      (args["require-all-pass"] ?? process.env.KGR_REQUIRE_ALL_PASS ?? "false") ===
+      "true";
 
-  const result = checkInstructionEval({
-    repositoryRoot,
-    baseSha,
-    headSha,
-    prBody,
-    patterns,
-    requireAllPass,
-  });
+    const result = checkInstructionEval({
+      repositoryRoot,
+      baseSha,
+      headSha,
+      prBody,
+      patterns,
+      requireAllPass,
+      requiredCases,
+    });
 
-  if (result.ok) {
-    console.log(result.message);
-    process.exit(0);
+    if (result.ok) {
+      console.log(result.message);
+      process.exit(0);
+    }
+    for (const error of result.errors) {
+      console.error(`::error::${error}`);
+    }
+    process.exit(1);
+  } catch (error) {
+    console.error(`::error::${error instanceof Error ? error.message : String(error)}`);
+    process.exit(1);
   }
-  for (const error of result.errors) {
-    console.error(`::error::${error}`);
-  }
-  process.exit(1);
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

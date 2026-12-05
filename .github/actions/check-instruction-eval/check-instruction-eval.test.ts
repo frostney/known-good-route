@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import { parse } from "yaml";
 import {
   checkInstructionEval,
+  compileGlob,
   computeRecordDigest,
   EVAL_RECORD_BEGIN,
   EVAL_RECORD_END,
@@ -53,6 +54,9 @@ function makePrBody(overrides: Record<string, unknown> = {}, tamperDigest = fals
     baseSha: "1".repeat(40),
     headSha: "2".repeat(40),
     harnessCommit: "3".repeat(40),
+    comparisonMode: "skills-tree",
+    evaluatedPaths: ["."],
+    usedLocalOverrides: false,
     caseSet: "instruction-gate",
     cases: ["instruction-gate-endpoint-reaches-merged"],
     models: ["claude:claude-fable-5-1"],
@@ -79,9 +83,9 @@ function makePrBody(overrides: Record<string, unknown> = {}, tamperDigest = fals
 }
 
 describe("check-instruction-eval", () => {
-  test("matches glob patterns accurately", () => {
+  test("matches glob patterns accurately and fails closed on unsupported syntax or comment-only lists", () => {
     const patterns = parsePathPatterns(
-      "**/SKILL.md\nhome/.chezmoitemplates/*.md\nworkflows/*.md\n",
+      "# comment\n**/SKILL.md\nhome/.chezmoitemplates/*.md\nworkflows/*.md\n",
     );
     expect(
       matchInstructionPaths(
@@ -99,6 +103,13 @@ describe("check-instruction-eval", () => {
       "home/.chezmoitemplates/agents-global.md",
       "workflows/plan-and-verify.md",
     ]);
+
+    for (const bad of ["{a,b}/*.md", "!README.md", "[a-z].md"]) {
+      expect(() => compileGlob(bad)).toThrow("Unsupported glob syntax");
+    }
+    expect(() => parsePathPatterns("# only comments\n  # another\n")).toThrow(
+      "only comments",
+    );
   });
 
   test("skips cleanly when no agent-facing instruction files changed", async () => {
@@ -119,22 +130,52 @@ describe("check-instruction-eval", () => {
     expect(result.skipped).toBe(true);
   });
 
-  test("fails when instruction files change without an eval record", async () => {
+  test("fails when instruction files change without a valid, well-formed eval record", async () => {
     const { dir, baseSha } = await createRepo();
     await writeFile(join(dir, "my-skill/SKILL.md"), "# Updated skill\n");
     git(dir, ["add", "my-skill/SKILL.md"]);
     git(dir, ["commit", "-m", "feat: update skill"]);
     const headSha = git(dir, ["rev-parse", "HEAD"]);
 
-    const result = checkInstructionEval({
+    const missing = checkInstructionEval({
       repositoryRoot: dir,
       baseSha,
       headSha,
       prBody: "## What changed\nUpdated skill.",
       patterns: ["**/SKILL.md"],
     });
-    expect(result.ok).toBe(false);
-    expect(result.errors[0]).toContain("no instruction eval record");
+    expect(missing.ok).toBe(false);
+    expect(missing.errors[0]).toContain("no instruction eval record");
+
+    const unclosed = checkInstructionEval({
+      repositoryRoot: dir,
+      baseSha,
+      headSha,
+      prBody: `${EVAL_RECORD_BEGIN}\n{"a":1}`,
+      patterns: ["**/SKILL.md"],
+    });
+    expect(unclosed.ok).toBe(false);
+    expect(unclosed.errors[0]).toContain("without a closing");
+
+    const duplicate = checkInstructionEval({
+      repositoryRoot: dir,
+      baseSha,
+      headSha,
+      prBody: `${EVAL_RECORD_BEGIN}\n{}\n${EVAL_RECORD_END}\n${EVAL_RECORD_BEGIN}\n{}\n${EVAL_RECORD_END}`,
+      patterns: ["**/SKILL.md"],
+    });
+    expect(duplicate.ok).toBe(false);
+    expect(duplicate.errors[0]).toContain("more than one");
+
+    const badJson = checkInstructionEval({
+      repositoryRoot: dir,
+      baseSha,
+      headSha,
+      prBody: `${EVAL_RECORD_BEGIN}\nnot json\n${EVAL_RECORD_END}`,
+      patterns: ["**/SKILL.md"],
+    });
+    expect(badJson.ok).toBe(false);
+    expect(badJson.errors[0]).toContain("could not be parsed");
   });
 
   test("passes with a valid subscription-authenticated record and allows later non-instruction commits", async () => {
@@ -160,7 +201,7 @@ describe("check-instruction-eval", () => {
     expect(result.skipped).toBe(false);
   });
 
-  test("fails as stale if an instruction file changed after recorded headSha", async () => {
+  test("fails on stale headSha, mismatched baseSha, and non-ancestor headSha", async () => {
     const { dir, baseSha } = await createRepo();
     await writeFile(join(dir, "my-skill/SKILL.md"), "# Updated skill v1\n");
     git(dir, ["add", "my-skill/SKILL.md"]);
@@ -172,93 +213,111 @@ describe("check-instruction-eval", () => {
     git(dir, ["commit", "-m", "feat: update skill v2"]);
     const latestHeadSha = git(dir, ["rev-parse", "HEAD"]);
 
-    const result = checkInstructionEval({
+    const stale = checkInstructionEval({
       repositoryRoot: dir,
       baseSha,
       headSha: latestHeadSha,
       prBody: makePrBody({ baseSha, headSha: evalHeadSha }),
       patterns: ["**/SKILL.md"],
     });
-    expect(result.ok).toBe(false);
-    expect(result.errors.some((e) => e.includes("stale"))).toBe(true);
+    expect(stale.ok).toBe(false);
+    expect(stale.errors.some((e) => e.includes("stale"))).toBe(true);
+
+    const wrongBase = checkInstructionEval({
+      repositoryRoot: dir,
+      baseSha,
+      headSha: latestHeadSha,
+      prBody: makePrBody({ baseSha: "9".repeat(40), headSha: latestHeadSha }),
+      patterns: ["**/SKILL.md"],
+    });
+    expect(wrongBase.ok).toBe(false);
+    expect(wrongBase.errors.some((e) => e.includes("does not match the PR base"))).toBe(true);
+
+    const nonAncestor = checkInstructionEval({
+      repositoryRoot: dir,
+      baseSha,
+      headSha: latestHeadSha,
+      prBody: makePrBody({ baseSha, headSha: "8".repeat(40) }),
+      patterns: ["**/SKILL.md"],
+    });
+    expect(nonAncestor.ok).toBe(false);
+    expect(nonAncestor.errors.some((e) => e.includes("not an ancestor"))).toBe(true);
   });
 
-  test("rejects AI Gateway auth, tampered digests, regressions, head errors, and requireAllPass failures", async () => {
+  test("rejects AI Gateway auth, tampered digests, contradictions, base/head errors, local overrides, uncovered paths, and missing required cases", async () => {
     const { dir, baseSha } = await createRepo();
     await writeFile(join(dir, "my-skill/SKILL.md"), "# Updated skill\n");
     git(dir, ["add", "my-skill/SKILL.md"]);
     git(dir, ["commit", "-m", "feat: update skill"]);
     const headSha = git(dir, ["rev-parse", "HEAD"]);
 
-    const gateway = checkInstructionEval({
-      repositoryRoot: dir,
-      baseSha,
-      headSha,
-      prBody: makePrBody({ baseSha, headSha, authentication: "ai-gateway" }),
-      patterns: ["**/SKILL.md"],
-    });
-    expect(gateway.ok).toBe(false);
-    expect(gateway.errors.some((e) => e.includes("AI Gateway"))).toBe(true);
+    const cases: Array<[string, Record<string, unknown>, boolean?, { requireAllPass?: boolean; requiredCases?: string[] }?]> = [
+      ["AI Gateway", { baseSha, headSha, authentication: "ai-gateway" }],
+      ["recordDigest mismatch", { baseSha, headSha }, true],
+      ["regression", { baseSha, headSha, base: { pass: 1, fail: 0, review: 0, error: 0, total: 1 }, head: { pass: 0, fail: 1, review: 0, error: 0, total: 1 }, regressions: 1 }],
+      ["Contradictory counts", { baseSha, headSha, base: { pass: 4, fail: 0, review: 0, error: 0, total: 4 }, head: { pass: 0, fail: 4, review: 0, error: 0, total: 4 }, regressions: 0 }],
+      ["errored base", { baseSha, headSha, base: { pass: 0, fail: 0, review: 0, error: 1, total: 1 }, head: { pass: 0, fail: 1, review: 0, error: 0, total: 1 } }],
+      ["errored head", { baseSha, headSha, head: { pass: 0, fail: 0, review: 0, error: 1, total: 1 } }],
+      ["local path overrides", { baseSha, headSha, usedLocalOverrides: true }],
+      ["valid effort levels", { baseSha, headSha, efforts: ["turbo"] }],
+      ["did not cover changed instruction file", { baseSha, headSha, comparisonMode: "instruction-overlay", evaluatedPaths: ["other/file.md"] }],
+      ["require-all-pass", { baseSha, headSha, base: { pass: 0, fail: 1, review: 0, error: 0, total: 1 }, head: { pass: 0, fail: 1, review: 0, error: 0, total: 1 } }, false, { requireAllPass: true }],
+      ["missing required case", { baseSha, headSha }, false, { requiredCases: ["instruction-gate-removes-own-scratch"] }],
+    ];
 
-    const tampered = checkInstructionEval({
-      repositoryRoot: dir,
-      baseSha,
-      headSha,
-      prBody: makePrBody({ baseSha, headSha }, true),
-      patterns: ["**/SKILL.md"],
-    });
-    expect(tampered.ok).toBe(false);
-    expect(tampered.errors.some((e) => e.includes("recordDigest mismatch"))).toBe(true);
-
-    const regressed = checkInstructionEval({
-      repositoryRoot: dir,
-      baseSha,
-      headSha,
-      prBody: makePrBody({
+    for (const [expectedError, overrides, tamper, extra] of cases) {
+      const result = checkInstructionEval({
+        repositoryRoot: dir,
         baseSha,
         headSha,
-        base: { pass: 1, fail: 0, review: 0, error: 0, total: 1 },
-        head: { pass: 0, fail: 1, review: 0, error: 0, total: 1 },
-        regressions: 1,
-      }),
-      patterns: ["**/SKILL.md"],
-    });
-    expect(regressed.ok).toBe(false);
-    expect(regressed.errors.some((e) => e.includes("regression"))).toBe(true);
-
-    const errored = checkInstructionEval({
-      repositoryRoot: dir,
-      baseSha,
-      headSha,
-      prBody: makePrBody({
-        baseSha,
-        headSha,
-        head: { pass: 0, fail: 0, review: 0, error: 1, total: 1 },
-      }),
-      patterns: ["**/SKILL.md"],
-    });
-    expect(errored.ok).toBe(false);
-    expect(errored.errors.some((e) => e.includes("errored"))).toBe(true);
-
-    const strictFail = checkInstructionEval({
-      repositoryRoot: dir,
-      baseSha,
-      headSha,
-      prBody: makePrBody({
-        baseSha,
-        headSha,
-        base: { pass: 0, fail: 1, review: 0, error: 0, total: 1 },
-        head: { pass: 0, fail: 1, review: 0, error: 0, total: 1 },
-        regressions: 0,
-      }),
-      patterns: ["**/SKILL.md"],
-      requireAllPass: true,
-    });
-    expect(strictFail.ok).toBe(false);
-    expect(strictFail.errors.some((e) => e.includes("require-all-pass"))).toBe(true);
+        prBody: makePrBody(overrides, tamper),
+        patterns: ["**/SKILL.md"],
+        ...extra,
+      });
+      expect(result.ok, `Expected failure containing "${expectedError}"`).toBe(false);
+      expect(
+        result.errors.some((e) => e.includes(expectedError)),
+        `Expected "${expectedError}" in: ${result.errors.join(" | ")}`,
+      ).toBe(true);
+    }
   });
 
-  test("workflow contract keeps full-SHA third-party pins, read-only permissions, and actionlint entry", async () => {
+  test("CLI entrypoint exits 0 on valid env input and 1 with ::error:: on failure", async () => {
+    const { dir, baseSha } = await createRepo();
+    await writeFile(join(dir, "my-skill/SKILL.md"), "# Updated skill\n");
+    git(dir, ["add", "my-skill/SKILL.md"]);
+    git(dir, ["commit", "-m", "feat: update skill"]);
+    const headSha = git(dir, ["rev-parse", "HEAD"]);
+    const script = resolve(import.meta.dir, "check-instruction-eval.mjs");
+
+    const pass = spawnSync("node", [script, "--repository-root", dir], {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        KGR_PR_BASE_SHA: baseSha,
+        KGR_PR_HEAD_SHA: headSha,
+        KGR_PR_BODY: makePrBody({ baseSha, headSha }),
+        KGR_INSTRUCTION_PATHS: "**/SKILL.md",
+      },
+    });
+    expect(pass.status, pass.stderr).toBe(0);
+    expect(pass.stdout).toContain("Verified base-vs-head eval record");
+
+    const fail = spawnSync("node", [script, "--repository-root", dir], {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        KGR_PR_BASE_SHA: baseSha,
+        KGR_PR_HEAD_SHA: headSha,
+        KGR_PR_BODY: "Missing record",
+        KGR_INSTRUCTION_PATHS: "**/SKILL.md",
+      },
+    });
+    expect(fail.status).toBe(1);
+    expect(fail.stderr).toContain("::error::");
+  });
+
+  test("workflow contract keeps full-SHA pins on every external action, read-only permissions, and actionlint entry", async () => {
     const repoRoot = resolve(import.meta.dir, "../../..");
     for (const file of [
       ".github/workflows/check-instruction-eval.yml",
@@ -270,16 +329,24 @@ describe("check-instruction-eval", () => {
         contents: "read",
         "pull-requests": "read",
       });
-      const externalUses = [
-        ...raw.matchAll(
-          /^\s*uses:\s+([A-Za-z0-9_-]+\/[A-Za-z0-9_.-]+@[a-f0-9]+)\s*(?:#.*)?$/gm,
-        ),
-      ].map((m) => m[1]);
+      const allUses = [...raw.matchAll(/^\s*uses:\s+([^\s#]+)/gm)].map(
+        (m) => m[1]!,
+      );
+      const externalUses = allUses.filter(
+        (ref) => !ref.startsWith("./") && !ref.startsWith("$/"),
+      );
       expect(externalUses.length).toBeGreaterThan(0);
       for (const ref of externalUses) {
-        expect(ref).toMatch(/@[a-f0-9]{40}$/);
+        expect(ref).toMatch(/^[A-Za-z0-9_-]+\/[A-Za-z0-9_.-]+@[a-f0-9]{40}$/);
       }
     }
+    const reusable = parse(
+      await readFile(
+        join(repoRoot, ".github/workflows/check-instruction-eval.yml"),
+        "utf8",
+      ),
+    );
+    expect(reusable.jobs["check-instruction-eval"].if).toBeUndefined();
     const actionlint = parse(
       await readFile(join(repoRoot, ".github/actionlint.yaml"), "utf8"),
     );
