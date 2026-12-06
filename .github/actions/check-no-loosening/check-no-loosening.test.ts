@@ -428,7 +428,7 @@ describe("check-no-loosening", () => {
 
     const wrongRepoUrl = validateLooseningEvidence(
       evidenceBlock(
-        "The timeout test is pre-existing on main (failed in a private repository on the same case) because the check assumed a 10ms clock tick.",
+        "The timeout test is pre-existing on main (failed in https://github.com/actions/checkout/actions/runs/123456789 on the same case) because the check assumed a 10ms clock tick.",
       ),
       { repository: "frostney/known-good-route" },
     );
