@@ -5035,6 +5035,18 @@
       "beforeSha256": null,
       "afterSha256": "b436532071d17ae8193b73e21dcc96bbbcdd3edc7e223ab6d7dfa04f6ff1cba5",
       "frozenCaseSha256": "74940b4a05f43553f97caa365e64345e90e39005c5ffcc623bf2c49a88ff8d2b"
+    },
+    {
+      "caseId": "agent-writing-left-open-nothing",
+      "afterSha256": "17a72db40ee7884430f1aad147fc7ce9be7e1613e14005bf2be1ac363b8e1530",
+      "rationale": "End-state eval case for the Left open closing block and numbered-item accounting in agent-writing and deliver.",
+      "runs": []
+    },
+    {
+      "caseId": "agent-writing-left-open-numbered-items",
+      "afterSha256": "c0ae37ef9493eef90f5bed5020389c3413bd99ff8630535a04513131f87d7047",
+      "rationale": "End-state eval case for the Left open closing block and numbered-item accounting in agent-writing and deliver.",
+      "runs": []
     }
   ],
   "hashFormat": "afterSha256 uses JSON.stringify of the loaded current case; beforeSha256 retains original Python canonical JSON for provenance",

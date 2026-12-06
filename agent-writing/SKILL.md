@@ -8,7 +8,7 @@ description: >-
 license: Unlicense OR MIT
 metadata:
   agents-role: ambient
-  agents-text: Write replies, reports, PR and issue text, and docs that give the answer first, in plain words, define or drop any label the reader has not seen, and keep the evidence; a correction re-runs its check first.
+  agents-text: Write replies, reports, PR and issue text, and docs that give the answer first, in plain words, define or drop any label the reader has not seen, keep the evidence, and end every final message with a Left open block; a correction re-runs its check first.
 ---
 
 # Agent writing
@@ -39,8 +39,9 @@ do not follow this guide.
 - A progress update starts with a result, blocker, decision, or correction. Add
   the next action only when it helps the reader.
 - A final handoff states the outcome, exact validation, including any check
-  that failed before it passed and what fixed it, material caveats or residual
-  work, and exact artifact locations when artifacts exist.
+  that failed before it passed and what fixed it, exact artifact locations when
+  artifacts exist, and closes with the [Left open](#end-with-a-left-open-block)
+  block.
 - A review reply or retrospective impact item states the finding or impact and
   its consequence or resolution.
 - A correction first re-runs the check behind the claim when it can. It states
@@ -75,6 +76,19 @@ no minimum length.
 User-requested deep analysis, design interviews, literal evidence, and
 prescribed templates may exceed these thresholds. They still require revision
 for reader effort.
+
+## End with a Left open block
+
+End every final message with one `Left open` block for the whole thread (this
+thread's own work, not unrelated threads or lanes):
+
+- Write `Left open: nothing` when every item in scope is closed.
+- Otherwise list each open item with its owner: either the agent and the live
+  wake it has armed (naming the tracked background command, wait, or delegated
+  task), or the person with the exact action and link.
+- When the request had numbered items or explicitly named deliverables, include
+  an `Asked / done / not done and why` breakdown so nothing asked is silently
+  dropped.
 
 ## Ground every claim
 

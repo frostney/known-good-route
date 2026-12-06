@@ -287,8 +287,10 @@ deletion: a deletion flag is a request, and deletion of an earlier branch says
 nothing about the repair branch. An acknowledgment likewise does not confirm
 cleanup or message delivery. Verify required outcomes; omit optional unconfirmed
 claims or label them unconfirmed, without implying failure. Apply this to the
-whole report, including tables and parenthetical remarks; see
-[agent-writing](../agent-writing/SKILL.md) for shared writing guidance.
+whole report, including tables and parenthetical remarks, and end every final
+message with
+[agent-writing's Left open block](../agent-writing/SKILL.md#end-with-a-left-open-block)
+(see [agent-writing](../agent-writing/SKILL.md) for shared writing guidance).
 
 Call remote CI green, or a PR ready, only after `delivery-wait` reports it
 satisfied for the current head commit, and then say so in plain words. Call a
