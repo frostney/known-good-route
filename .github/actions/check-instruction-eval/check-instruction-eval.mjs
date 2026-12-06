@@ -1,8 +1,14 @@
 #!/usr/bin/env node
 import { createHash } from "node:crypto";
-import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import {
+  extractMarkedBlock,
+  normalizePath,
+  parseArgs,
+  runGit,
+  SHA1_RE,
+} from "../shared/pr-check-helpers.mjs";
 
 export const EVAL_RECORD_BEGIN = "<!-- known-good-route:eval-record:begin -->";
 export const EVAL_RECORD_END = "<!-- known-good-route:eval-record:end -->";
@@ -20,13 +26,8 @@ export const MODEL_RE = /^(codex|claude):[a-zA-Z0-9._-]+$/;
 const VALID_EFFORT_SET = new Set(VALID_EFFORTS);
 const VALID_MODES = new Set(["skills-tree", "instruction-overlay"]);
 const UNSUPPORTED_GLOB_CHARS = /[!{}[\]]/;
-const SHA1_RE = /^[0-9a-f]{40}$/;
 const SHA256_RE = /^[0-9a-f]{64}$/;
 const ALLOWED_AUTH = new Set(["native-cli-login", "provider-proxy"]);
-
-function normalizePath(value) {
-  return value.replaceAll("\\", "/").replace(/^\.\//, "");
-}
 
 export function compileGlob(pattern) {
   const normalized = normalizePath(pattern.trim());
@@ -108,25 +109,9 @@ export function matchInstructionPaths(files, patterns) {
 }
 
 export function extractEvalRecordBlock(prBody) {
-  const body = prBody ?? "";
-  const beginIndex = body.indexOf(EVAL_RECORD_BEGIN);
-  if (beginIndex < 0) return { found: false };
-  if (body.indexOf(EVAL_RECORD_BEGIN, beginIndex + EVAL_RECORD_BEGIN.length) >= 0) {
-    return {
-      found: true,
-      error: `Pull request body contains more than one ${EVAL_RECORD_BEGIN} marker.`,
-    };
-  }
-  const endIndex = body.indexOf(EVAL_RECORD_END, beginIndex + EVAL_RECORD_BEGIN.length);
-  if (endIndex < 0) {
-    return {
-      found: true,
-      error: `Pull request body has ${EVAL_RECORD_BEGIN} without a closing ${EVAL_RECORD_END}.`,
-    };
-  }
-  const inner = body
-    .slice(beginIndex + EVAL_RECORD_BEGIN.length, endIndex)
-    .trim();
+  const block = extractMarkedBlock(prBody, EVAL_RECORD_BEGIN, EVAL_RECORD_END);
+  if (!block.found || block.error) return block;
+  const inner = block.text;
   const fenced = /^```(?:json)?\s*\r?\n([\s\S]*?)\r?\n```$/i.exec(inner);
   const rawJson = fenced ? fenced[1].trim() : inner;
   try {
@@ -222,17 +207,6 @@ export function computeRecordDigest(record) {
     regressions: record.regressions,
   };
   return createHash("sha256").update(JSON.stringify(canonical)).digest("hex");
-}
-
-function runGit(repo, args) {
-  const proc = spawnSync("git", ["-C", repo, ...args], {
-    encoding: "utf8",
-  });
-  return {
-    status: proc.status ?? 1,
-    stdout: proc.stdout ?? "",
-    stderr: (proc.stderr ?? "").trim(),
-  };
 }
 
 function gitChangedFiles(repo, fromRef, toRef, threeDot = false) {
@@ -623,23 +597,6 @@ export function checkInstructionEval({
         ? `Verified base-vs-head eval record (${record.baseSha.slice(0, 7)} -> ${record.headSha.slice(0, 7)}, ${record.head.pass}/${record.head.total} head pass, 0 regressions, auth=${record.authentication}).`
         : undefined,
   };
-}
-
-function parseArgs(argv) {
-  const options = {};
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i];
-    if (!arg.startsWith("--")) throw new Error(`Unexpected argument: ${arg}`);
-    const key = arg.slice(2);
-    const next = argv[i + 1];
-    if (next === undefined || next.startsWith("--")) {
-      options[key] = "true";
-    } else {
-      options[key] = next;
-      i++;
-    }
-  }
-  return options;
 }
 
 function main() {

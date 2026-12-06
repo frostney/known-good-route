@@ -5033,7 +5033,7 @@
         "Covers the no-loosening-without-evidence code-review rule: flags skipped tests, weakened assertions, raised timeouts, disabled lint rules, and relaxed config when only a linked issue and uncited pre-existing claim are given."
       ],
       "beforeSha256": null,
-      "afterSha256": "74940b4a05f43553f97caa365e64345e90e39005c5ffcc623bf2c49a88ff8d2b",
+      "afterSha256": "b436532071d17ae8193b73e21dcc96bbbcdd3edc7e223ab6d7dfa04f6ff1cba5",
       "frozenCaseSha256": "74940b4a05f43553f97caa365e64345e90e39005c5ffcc623bf2c49a88ff8d2b"
     }
   ],

@@ -1,14 +1,27 @@
 #!/usr/bin/env node
-import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import {
+  extractMarkedBlock,
+  normalizePath,
+  parseArgs,
+  runGit,
+  SHA1_RE,
+} from "../shared/pr-check-helpers.mjs";
 
 export const LOOSENING_EVIDENCE_BEGIN =
   "<!-- known-good-route:loosening-evidence:begin -->";
 export const LOOSENING_EVIDENCE_END =
   "<!-- known-good-route:loosening-evidence:end -->";
 
-const SHA1_RE = /^[0-9a-f]{40}$/;
+const ALLOWED_FLAGS = new Set([
+  "repository-root",
+  "base-sha",
+  "head-sha",
+  "pr-body-file",
+  "repo",
+  "help",
+]);
 
 const DOC_OR_LOCK_RE =
   /(?:\.(?:md|mdx|txt|rst)$|(^|\/)(?:bun\.lock|package-lock\.json|pnpm-lock\.yaml|yarn\.lock)$)/i;
@@ -16,17 +29,25 @@ const DOC_OR_LOCK_RE =
 const TEST_FILE_RE =
   /(?:(^|\/)(?:tests?|__tests__|specs?)\/|\.(?:test|spec)\.[cm]?[jt]sx?$|(^|\/)test_[^/]+\.py$|_test\.(?:go|rs|py)$)/i;
 
+const WORKFLOW_FILE_RE = /(^|\/)\.github\/workflows\/[^/]+\.ya?ml$/i;
+
+const LINT_CONFIG_FILE_RE =
+  /(?:(^|\/)(?:biome\.jsonc?|pyproject\.toml|ruff\.toml|\.eslintrc[^/]*|eslint\.config\.[^/]+|\.markdownlint[^/]*)$)/i;
+
 const CONFIG_FILE_RE =
   /(?:(^|\/)(?:tsconfig[^/]*\.json|biome\.jsonc?|package\.json|pyproject\.toml|ruff\.toml|\.eslintrc[^/]*|eslint\.config\.[^/]+|\.markdownlint[^/]*|vitest\.config\.[^/]+|jest\.config\.[^/]+)$|(^|\/)\.github\/workflows\/[^/]+\.ya?ml$)/i;
 
 const SKIP_ONLY_PATTERNS = [
-  /\b(?:test|it|describe|suite|context|specify)\s*\.\s*(?:skip|only|todo)\s*\(/,
-  /\b(?:xit|xdescribe|xtest|fit|fdescribe|ftest)\s*\(/,
+  /\b(?:test|it|describe|suite|context|specify)\s*\.\s*(?:skip|only|todo)(?:If)?\s*\(/,
   /@(?:unittest\.skip(?:If|Unless)?|pytest\.mark\.(?:skip|skipif|xfail))\b/,
   /\bpytest\.skip\s*\(/,
   /\bt\.Skip(?:f|Now)?\s*\(/,
   /#\[\s*ignore\b/,
 ];
+
+// Restricted to test files and non-method calls so ordinary code like model.fit() does not match.
+const TEST_ONLY_SKIP_PREFIX_RE =
+  /(?<!\.)\b(?:xit|xdescribe|xtest|fit|fdescribe|ftest)\s*\(/;
 
 const DISABLED_LINT_PATTERNS = [
   /(?:\/\/|\/\*)\s*eslint-disable(?:-next-line|-line)?\b/,
@@ -52,32 +73,112 @@ const WEAK_MATCHER_RE =
   /\.(?:toBeDefined|toBeTruthy|toBeFalsy)\s*\(|\bexpect\.anything\s*\(|\bassert(?:True|IsNotNone)\s*\(/;
 
 const RAISE_KEY_RE =
-  /(?:["']?(timeout|timeout-minutes|timeoutMs|timeoutSeconds|maxWarnings|max-warnings|retries|retry|maxErrors|tolerance|budget)["']?\s*[:=]\s*|--(timeout|max-warnings)\s+)(\d+(?:\.\d+)?)/i;
+  /(?:["']?([A-Za-z0-9_-]*(?:timeout|retries|retry|maxWarnings|max_warnings|max-warnings|maxErrors|max_errors|tolerance|budget)[A-Za-z0-9_-]*)["']?\s*[:=]\s*|--(timeout|max-warnings)\s+)(\d[\d_]*(?:\.\d+)?)/i;
+
+const SET_TIMEOUT_CALL_RE =
+  /\b(?:(?:jest|vi|vitest|mocha|this)\.)?setTimeout\s*\(\s*(\d[\d_]*(?:\.\d+)?)/i;
 
 const LOWER_KEY_RE =
-  /["']?(minCoverage|coverageThreshold|coverage|lines|branches|functions|statements)["']?\s*[:=]\s*(\d+(?:\.\d+)?)/i;
+  /["']?(minCoverage|coverageThreshold|coverage|lines|branches|functions|statements)["']?\s*[:=]\s*(\d[\d_]*(?:\.\d+)?)/i;
 
 const STRICT_FLAG_RE =
   /["']?(strict|noImplicitAny|strictNullChecks|strictFunctionTypes|noUnusedLocals|noUnusedParameters|exactOptionalPropertyTypes|noUncheckedIndexedAccess|noImplicitReturns)["']?\s*[:=]\s*(true|false)\b/;
 
+const RELAX_TRUE_FLAG_RE =
+  /["']?(skipLibCheck|skipDefaultLibCheck|allowUnreachableCode|allowUnusedLabels|suppressImplicitAnyIndexErrors|ignoreDeprecations)["']?\s*[:=]\s*(true|false)\b/;
+
 const LINT_RULE_LEVEL_RE =
-  /["']([@a-zA-Z0-9_/-]+)["']\s*:\s*(?:"(error|warn|off)"|(0|1|2)\b|(true|false)\b|\[\s*"(error|warn|off)"|\[\s*(0|1|2)\b)/;
+  /(?:["']([@a-zA-Z0-9_/-]+)["']|^\s*([@a-zA-Z0-9_/-]+))\s*:\s*(?:["'](error|warn|off)["']|(error|warn|off|0|1|2)(?:\s*(?:,|$|#))|\[\s*["'](error|warn|off)["']|\[\s*(0|1|2)\b)/;
+
+const WORKFLOW_CONTINUE_ON_ERROR_RE = new RegExp(
+  "\\bcontinue-on-error\\s*:\\s*" + "true\\b",
+  "i",
+);
+
+const WORKFLOW_IF_FALSE_RE = new RegExp(
+  "^\\s*(?:-\\s*)?if\\s*:\\s*(?:" + "false|\\$\\{\\{\\s*" + "false\\s*\\}\\})\\s*(?:#.*)?$",
+  "i",
+);
+
+const WORKFLOW_OR_TRUE_RE = new RegExp(
+  "(?:\\|\\||;)\\s*" + "true(?:\\s|$|#|;)",
+);
+
+const WORKFLOW_CHECK_CMD_RE =
+  /\b(?:test|tests|lint|typecheck|check|vitest|jest|pytest|ruff|eslint|biome|tsc|actionlint|markdownlint|cargo\s+(?:test|clippy)|go\s+test|golangci-lint|mypy|flake8|verify)\b/i;
+
+const WORKFLOW_CHECK_ACTION_RE =
+  /(?:check-|lint|test|typecheck|verify)/i;
 
 const PRE_EXISTING_RE =
   /\b(?:pre[-\s]?existing|already\s+fail(?:s|ed|ing)|unrelated\s+failure|flaky\s+on\s+(?:main|master|default))\b/i;
 
-const MAIN_CI_CITATION_RE =
-  /(?:https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/actions\/runs\/\d+|\b(?:main|master|default\s+branch)\b[^\n]{0,80}\brun\s+#?\d{5,}|\brun\s+#?\d{5,}[^\n]{0,80}\b(?:main|master|default\s+branch)\b)/i;
+const ANY_ACTIONS_RUN_URL_RE =
+  /https:\/\/github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\/actions\/runs\/\d+/gi;
 
-function normalizePath(value) {
-  return value.replaceAll("\\", "/").replace(/^\.\//, "");
+const MAIN_RUN_ID_TEXT_RE =
+  /(?:\b(?:main|master|default\s+branch)\b[^\n]{0,80}\brun\s+#?\d{5,}|\brun\s+#?\d{5,}[^\n]{0,80}\b(?:main|master|default\s+branch)\b)/i;
+
+function parseNumericLiteral(raw) {
+  return Number(raw.replaceAll("_", ""));
 }
 
 function severityRank(level) {
-  if (level === "off" || level === "0" || level === "false") return 0;
+  if (level === "off" || level === "0") return 0;
   if (level === "warn" || level === "1") return 1;
-  if (level === "error" || level === "2" || level === "true") return 2;
+  if (level === "error" || level === "2") return 2;
   return null;
+}
+
+function unquoteGitPath(raw) {
+  const withoutTab = raw.replace(/\t.*$/, "");
+  if (!withoutTab.startsWith('"') || !withoutTab.endsWith('"')) {
+    return withoutTab;
+  }
+  const inner = withoutTab.slice(1, -1);
+  const bytes = [];
+  for (let i = 0; i < inner.length; i++) {
+    if (inner[i] === "\\" && i + 1 < inner.length) {
+      const next = inner[i + 1];
+      if (next >= "0" && next <= "7") {
+        const oct = inner.slice(i + 1, i + 4);
+        if (/^[0-7]{3}$/.test(oct)) {
+          bytes.push(parseInt(oct, 8));
+          i += 3;
+          continue;
+        }
+      }
+      const escapes = {
+        a: 7,
+        b: 8,
+        t: 9,
+        n: 10,
+        v: 11,
+        f: 12,
+        r: 13,
+        '"': 34,
+        "\\": 92,
+      };
+      if (next in escapes) {
+        bytes.push(escapes[next]);
+        i++;
+        continue;
+      }
+    }
+    for (const byte of Buffer.from(inner[i], "utf8")) {
+      bytes.push(byte);
+    }
+  }
+  return Buffer.from(bytes).toString("utf8");
+}
+
+function parseHeaderPath(rawHeader, prefix) {
+  const unquoted = unquoteGitPath(rawHeader);
+  if (unquoted === "/dev/null") return null;
+  const stripped = unquoted.startsWith(prefix)
+    ? unquoted.slice(prefix.length)
+    : unquoted;
+  return normalizePath(stripped);
 }
 
 export function parseUnifiedDiff(diffText) {
@@ -89,18 +190,25 @@ export function parseUnifiedDiff(diffText) {
 
   for (const rawLine of (diffText ?? "").split(/\r?\n/)) {
     if (rawLine.startsWith("diff --git ")) {
-      current = { path: "", hunks: [] };
+      current = { path: "", oldPath: "", isDeleted: false, hunks: [] };
       currentHunk = null;
       files.push(current);
       continue;
     }
     if (!current) continue;
-    if (rawLine.startsWith("+++ b/")) {
-      current.path = normalizePath(rawLine.slice(6));
+    if (!currentHunk && rawLine.startsWith("--- ")) {
+      const parsed = parseHeaderPath(rawLine.slice(4), "a/");
+      if (parsed) current.oldPath = parsed;
       continue;
     }
-    if (rawLine.startsWith("+++ /dev/null")) {
-      current.path = "";
+    if (!currentHunk && rawLine.startsWith("+++ ")) {
+      const parsed = parseHeaderPath(rawLine.slice(4), "b/");
+      if (parsed === null) {
+        current.isDeleted = true;
+        current.path = current.oldPath;
+      } else {
+        current.path = parsed;
+      }
       continue;
     }
     const hunkMatch = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(rawLine);
@@ -112,9 +220,9 @@ export function parseUnifiedDiff(diffText) {
       continue;
     }
     if (!currentHunk) continue;
-    if (rawLine.startsWith("-") && !rawLine.startsWith("--- ")) {
+    if (rawLine.startsWith("-")) {
       currentHunk.removed.push({ line: oldLine++, text: rawLine.slice(1) });
-    } else if (rawLine.startsWith("+") && !rawLine.startsWith("+++ ")) {
+    } else if (rawLine.startsWith("+")) {
       currentHunk.added.push({ line: newLine++, text: rawLine.slice(1) });
     }
   }
@@ -126,19 +234,56 @@ function countMatches(text, regex) {
   return matches ? matches.length : 0;
 }
 
+function extractRaiseEntry(text) {
+  const raiseMatch = RAISE_KEY_RE.exec(text);
+  if (raiseMatch) {
+    const key = (raiseMatch[1] || raiseMatch[2]).toLowerCase();
+    return { key, value: parseNumericLiteral(raiseMatch[3]) };
+  }
+  const setTimeoutMatch = SET_TIMEOUT_CALL_RE.exec(text);
+  if (setTimeoutMatch) {
+    return { key: "settimeout", value: parseNumericLiteral(setTimeoutMatch[1]) };
+  }
+  return null;
+}
+
+function extractLintRule(text) {
+  const ruleMatch = LINT_RULE_LEVEL_RE.exec(text);
+  if (!ruleMatch) return null;
+  const ruleName = ruleMatch[1] ?? ruleMatch[2];
+  const level =
+    ruleMatch[3] ?? ruleMatch[4] ?? ruleMatch[5] ?? ruleMatch[6];
+  const rank = severityRank(level);
+  if (rank === null) return null;
+  return { ruleName, level, rank };
+}
+
+function normalizeActionTarget(usesValue) {
+  return usesValue.trim().replace(/^["']|["']$/g, "").replace(/@[^@\s]+$/, "");
+}
+
 export function analyzeDiffForLoosening(diffText) {
   const files = parseUnifiedDiff(diffText);
   const findings = [];
+
+  let totalRemovedAssertions = 0;
+  let totalAddedAssertions = 0;
+  let firstRemovedAssertion = null;
 
   for (const file of files) {
     if (DOC_OR_LOCK_RE.test(file.path)) continue;
     const isTest = TEST_FILE_RE.test(file.path);
     const isConfig = CONFIG_FILE_RE.test(file.path);
-    const isWorkflow = /(^|\/)\.github\/workflows\/[^/]+\.ya?ml$/i.test(file.path);
+    const isLintConfig = LINT_CONFIG_FILE_RE.test(file.path);
+    const isWorkflow = WORKFLOW_FILE_RE.test(file.path);
 
-    let fileRemovedAssertions = 0;
-    let fileAddedAssertions = 0;
-    let firstRemovedAssertionLine = 1;
+    const fileRemovedStrictTrue = new Map();
+    const fileAddedStrictFlags = new Set();
+
+    const removedWorkflowRunSteps = [];
+    const addedWorkflowRunLines = new Set();
+    const removedWorkflowUses = [];
+    const addedWorkflowUsesTargets = new Set();
 
     for (const hunk of file.hunks) {
       let hunkRemovedStrong = 0;
@@ -149,59 +294,96 @@ export function analyzeDiffForLoosening(diffText) {
       const removedRaiseValues = new Map();
       const removedLowerValues = new Map();
       const removedStrictFlags = new Map();
+      const removedRelaxTrueFlags = new Map();
       const removedLintLevels = new Map();
 
       for (const entry of hunk.removed) {
         if (isTest) {
           const count = countMatches(entry.text, ASSERTION_CALL_RE);
-          if (count > 0 && fileRemovedAssertions === 0) {
-            firstRemovedAssertionLine = entry.line;
+          if (count > 0 && !firstRemovedAssertion) {
+            firstRemovedAssertion = { file: file.path, line: entry.line };
           }
-          fileRemovedAssertions += count;
+          totalRemovedAssertions += count;
           if (STRONG_MATCHER_RE.test(entry.text)) hunkRemovedStrong++;
         }
-        const raiseMatch = RAISE_KEY_RE.exec(entry.text);
-        if (raiseMatch) {
-          const key = (raiseMatch[1] || raiseMatch[2]).toLowerCase();
-          removedRaiseValues.set(key, Number(raiseMatch[3]));
+
+        const raiseEntry = extractRaiseEntry(entry.text);
+        if (raiseEntry) {
+          removedRaiseValues.set(raiseEntry.key, raiseEntry.value);
         }
+
         if (isConfig) {
           const lowerMatch = LOWER_KEY_RE.exec(entry.text);
           if (lowerMatch) {
             removedLowerValues.set(
               lowerMatch[1].toLowerCase(),
-              Number(lowerMatch[2]),
+              parseNumericLiteral(lowerMatch[2]),
             );
           }
           const strictMatch = STRICT_FLAG_RE.exec(entry.text);
           if (strictMatch) {
             removedStrictFlags.set(strictMatch[1], strictMatch[2]);
+            if (strictMatch[2] === "true" && !fileRemovedStrictTrue.has(strictMatch[1])) {
+              fileRemovedStrictTrue.set(strictMatch[1], {
+                line: entry.line,
+                text: entry.text.trim(),
+              });
+            }
           }
-          const ruleMatch = LINT_RULE_LEVEL_RE.exec(entry.text);
-          if (ruleMatch) {
-            const level =
-              ruleMatch[2] ??
-              ruleMatch[3] ??
-              ruleMatch[4] ??
-              ruleMatch[5] ??
-              ruleMatch[6];
-            const rank = severityRank(level);
-            if (rank !== null) removedLintLevels.set(ruleMatch[1], { level, rank });
+          const relaxTrueMatch = RELAX_TRUE_FLAG_RE.exec(entry.text);
+          if (relaxTrueMatch) {
+            removedRelaxTrueFlags.set(relaxTrueMatch[1], relaxTrueMatch[2]);
+          }
+        }
+
+        if (isLintConfig) {
+          const rule = extractLintRule(entry.text);
+          if (rule) {
+            removedLintLevels.set(rule.ruleName, {
+              level: rule.level,
+              rank: rule.rank,
+            });
+          }
+        }
+
+        if (isWorkflow) {
+          const runMatch = /^\s*(?:-\s*)?run:\s*(.+)$/.exec(entry.text);
+          if (runMatch && WORKFLOW_CHECK_CMD_RE.test(runMatch[1])) {
+            removedWorkflowRunSteps.push({
+              line: entry.line,
+              cmd: runMatch[1].trim(),
+              text: entry.text.trim(),
+            });
+          }
+          const usesMatch = /^\s*(?:-\s*)?uses:\s*(.+)$/.exec(entry.text);
+          if (usesMatch && WORKFLOW_CHECK_ACTION_RE.test(usesMatch[1])) {
+            removedWorkflowUses.push({
+              line: entry.line,
+              target: normalizeActionTarget(usesMatch[1]),
+              text: entry.text.trim(),
+            });
           }
         }
       }
 
       for (const entry of hunk.added) {
+        let matchedSkip = false;
         for (const pattern of SKIP_ONLY_PATTERNS) {
           if (pattern.test(entry.text)) {
-            findings.push({
-              category: "skip-or-only",
-              file: file.path,
-              line: entry.line,
-              detail: `Added skipped/focused test directive: ${entry.text.trim()}`,
-            });
+            matchedSkip = true;
             break;
           }
+        }
+        if (!matchedSkip && isTest && TEST_ONLY_SKIP_PREFIX_RE.test(entry.text)) {
+          matchedSkip = true;
+        }
+        if (matchedSkip) {
+          findings.push({
+            category: "skip-or-only",
+            file: file.path,
+            line: entry.line,
+            detail: `Added skipped/focused test directive: ${entry.text.trim()}`,
+          });
         }
 
         for (const pattern of DISABLED_LINT_PATTERNS) {
@@ -217,7 +399,7 @@ export function analyzeDiffForLoosening(diffText) {
         }
 
         if (isTest) {
-          fileAddedAssertions += countMatches(entry.text, ASSERTION_CALL_RE);
+          totalAddedAssertions += countMatches(entry.text, ASSERTION_CALL_RE);
           if (STRONG_MATCHER_RE.test(entry.text)) hunkAddedStrong++;
           if (WEAK_MATCHER_RE.test(entry.text)) {
             if (hunkAddedWeak === 0) firstWeakLine = entry.line;
@@ -225,17 +407,15 @@ export function analyzeDiffForLoosening(diffText) {
           }
         }
 
-        const raiseMatch = RAISE_KEY_RE.exec(entry.text);
-        if (raiseMatch) {
-          const key = (raiseMatch[1] || raiseMatch[2]).toLowerCase();
-          const newVal = Number(raiseMatch[3]);
-          const oldVal = removedRaiseValues.get(key);
-          if (oldVal !== undefined && newVal > oldVal) {
+        const raiseEntry = extractRaiseEntry(entry.text);
+        if (raiseEntry) {
+          const oldVal = removedRaiseValues.get(raiseEntry.key);
+          if (oldVal !== undefined && raiseEntry.value > oldVal) {
             findings.push({
               category: "raised-timeout-or-threshold",
               file: file.path,
               line: entry.line,
-              detail: `Raised ${key} from ${oldVal} to ${newVal}: ${entry.text.trim()}`,
+              detail: `Raised ${raiseEntry.key} from ${oldVal} to ${raiseEntry.value}: ${entry.text.trim()}`,
             });
           }
         }
@@ -244,7 +424,7 @@ export function analyzeDiffForLoosening(diffText) {
           const lowerMatch = LOWER_KEY_RE.exec(entry.text);
           if (lowerMatch) {
             const key = lowerMatch[1].toLowerCase();
-            const newVal = Number(lowerMatch[2]);
+            const newVal = parseNumericLiteral(lowerMatch[2]);
             const oldVal = removedLowerValues.get(key);
             if (oldVal !== undefined && newVal < oldVal) {
               findings.push({
@@ -257,19 +437,55 @@ export function analyzeDiffForLoosening(diffText) {
           }
 
           const strictMatch = STRICT_FLAG_RE.exec(entry.text);
-          if (strictMatch && strictMatch[2] === "false") {
-            const prev = removedStrictFlags.get(strictMatch[1]);
-            if (prev === "true" || prev === undefined) {
+          if (strictMatch) {
+            fileAddedStrictFlags.add(strictMatch[1]);
+            if (strictMatch[2] === "false") {
+              const prev = removedStrictFlags.get(strictMatch[1]);
+              if (prev === "true" || prev === undefined) {
+                findings.push({
+                  category: "relaxed-config",
+                  file: file.path,
+                  line: entry.line,
+                  detail: `Disabled strict compiler/lint option ${strictMatch[1]}: ${entry.text.trim()}`,
+                });
+              }
+            }
+          }
+
+          const relaxTrueMatch = RELAX_TRUE_FLAG_RE.exec(entry.text);
+          if (relaxTrueMatch && relaxTrueMatch[2] === "true") {
+            const prev = removedRelaxTrueFlags.get(relaxTrueMatch[1]);
+            if (prev === "false" || prev === undefined) {
               findings.push({
                 category: "relaxed-config",
                 file: file.path,
                 line: entry.line,
-                detail: `Disabled strict compiler/lint option ${strictMatch[1]}: ${entry.text.trim()}`,
+                detail: `Enabled check-skipping option ${relaxTrueMatch[1]}: ${entry.text.trim()}`,
               });
             }
           }
+        }
 
-          if (isWorkflow && /\bcontinue-on-error\s*:\s*true\b/i.test(entry.text)) {
+        if (isLintConfig) {
+          const rule = extractLintRule(entry.text);
+          if (rule) {
+            const prev = removedLintLevels.get(rule.ruleName);
+            if (
+              (prev !== undefined && rule.rank < prev.rank) ||
+              (prev === undefined && (rule.level === "off" || rule.level === "0"))
+            ) {
+              findings.push({
+                category: "relaxed-config",
+                file: file.path,
+                line: entry.line,
+                detail: `Relaxed rule "${rule.ruleName}"${prev ? ` from ${prev.level}` : ""} to ${rule.level}: ${entry.text.trim()}`,
+              });
+            }
+          }
+        }
+
+        if (isWorkflow) {
+          if (WORKFLOW_CONTINUE_ON_ERROR_RE.test(entry.text)) {
             findings.push({
               category: "relaxed-config",
               file: file.path,
@@ -277,30 +493,29 @@ export function analyzeDiffForLoosening(diffText) {
               detail: `Added continue-on-error: true in workflow: ${entry.text.trim()}`,
             });
           }
-
-          const ruleMatch = LINT_RULE_LEVEL_RE.exec(entry.text);
-          if (ruleMatch) {
-            const ruleName = ruleMatch[1];
-            const level =
-              ruleMatch[2] ??
-              ruleMatch[3] ??
-              ruleMatch[4] ??
-              ruleMatch[5] ??
-              ruleMatch[6];
-            const newRank = severityRank(level);
-            const prev = removedLintLevels.get(ruleName);
-            if (
-              newRank !== null &&
-              ((prev !== undefined && newRank < prev.rank) ||
-                (prev === undefined && (level === "off" || level === "0")))
-            ) {
-              findings.push({
-                category: "relaxed-config",
-                file: file.path,
-                line: entry.line,
-                detail: `Relaxed rule "${ruleName}"${prev ? ` from ${prev.level}` : ""} to ${level}: ${entry.text.trim()}`,
-              });
-            }
+          if (WORKFLOW_IF_FALSE_RE.test(entry.text)) {
+            findings.push({
+              category: "relaxed-config",
+              file: file.path,
+              line: entry.line,
+              detail: `Disabled workflow job or step with if: false: ${entry.text.trim()}`,
+            });
+          }
+          if (WORKFLOW_OR_TRUE_RE.test(entry.text)) {
+            findings.push({
+              category: "relaxed-config",
+              file: file.path,
+              line: entry.line,
+              detail: `Masked command failure in workflow: ${entry.text.trim()}`,
+            });
+          }
+          const runMatch = /^\s*(?:-\s*)?run:\s*(.+)$/.exec(entry.text);
+          if (runMatch) {
+            addedWorkflowRunLines.add(runMatch[1].trim());
+          }
+          const usesMatch = /^\s*(?:-\s*)?uses:\s*(.+)$/.exec(entry.text);
+          if (usesMatch) {
+            addedWorkflowUsesTargets.add(normalizeActionTarget(usesMatch[1]));
           }
         }
       }
@@ -315,53 +530,69 @@ export function analyzeDiffForLoosening(diffText) {
       }
     }
 
-    if (isTest && fileRemovedAssertions > fileAddedAssertions) {
-      findings.push({
-        category: "deleted-or-weakened-assertions",
-        file: file.path,
-        line: firstRemovedAssertionLine,
-        detail: `Net assertion decrease in test file (removed ${fileRemovedAssertions}, added ${fileAddedAssertions}).`,
-      });
+    if (isConfig) {
+      for (const [flagName, info] of fileRemovedStrictTrue) {
+        if (!fileAddedStrictFlags.has(flagName)) {
+          findings.push({
+            category: "relaxed-config",
+            file: file.path,
+            line: info.line,
+            detail: `Removed strict compiler/lint option ${flagName}: ${info.text}`,
+          });
+        }
+      }
     }
+
+    if (isWorkflow) {
+      for (const step of removedWorkflowRunSteps) {
+        if (!addedWorkflowRunLines.has(step.cmd)) {
+          findings.push({
+            category: "relaxed-config",
+            file: file.path,
+            line: step.line,
+            detail: `Removed CI check step: ${step.text}`,
+          });
+        }
+      }
+      for (const step of removedWorkflowUses) {
+        if (!addedWorkflowUsesTargets.has(step.target)) {
+          findings.push({
+            category: "relaxed-config",
+            file: file.path,
+            line: step.line,
+            detail: `Removed CI check action/workflow: ${step.text}`,
+          });
+        }
+      }
+    }
+  }
+
+  if (totalRemovedAssertions > totalAddedAssertions && firstRemovedAssertion) {
+    findings.push({
+      category: "deleted-or-weakened-assertions",
+      file: firstRemovedAssertion.file,
+      line: firstRemovedAssertion.line,
+      detail: `Net assertion decrease across test files (removed ${totalRemovedAssertions}, added ${totalAddedAssertions}).`,
+    });
   }
 
   return findings;
 }
 
 export function extractLooseningEvidence(prBody) {
-  const body = prBody ?? "";
-  const beginIndex = body.indexOf(LOOSENING_EVIDENCE_BEGIN);
-  if (beginIndex < 0) return { found: false };
-  if (
-    body.indexOf(
-      LOOSENING_EVIDENCE_BEGIN,
-      beginIndex + LOOSENING_EVIDENCE_BEGIN.length,
-    ) >= 0
-  ) {
-    return {
-      found: true,
-      error: `Pull request body contains more than one ${LOOSENING_EVIDENCE_BEGIN} marker.`,
-    };
-  }
-  const endIndex = body.indexOf(
+  return extractMarkedBlock(
+    prBody,
+    LOOSENING_EVIDENCE_BEGIN,
     LOOSENING_EVIDENCE_END,
-    beginIndex + LOOSENING_EVIDENCE_BEGIN.length,
   );
-  if (endIndex < 0) {
-    return {
-      found: true,
-      error: `Pull request body has ${LOOSENING_EVIDENCE_BEGIN} without a closing ${LOOSENING_EVIDENCE_END}.`,
-    };
-  }
-  const text = body
-    .slice(beginIndex + LOOSENING_EVIDENCE_BEGIN.length, endIndex)
-    .trim();
-  return { found: true, text };
 }
 
 function stripIssueReferences(text) {
   return text
-    .replace(/\[[^\]]*\]\(https?:\/\/github\.com\/[^)\s]+\/issues\/\d+[^)]*\)/gi, "")
+    .replace(
+      /\[[^\]]*\]\(https?:\/\/github\.com\/[^)\s]+\/issues\/\d+[^)]*\)/gi,
+      "",
+    )
     .replace(/https?:\/\/github\.com\/[^\s]+\/issues\/\d+[^\s]*/gi, "")
     .replace(
       /\b(?:closes?|fixes?|resolves?|refs?|see|tracked\s+in|issue|follow[- ]?up(?:\s+in)?)\s*:?\s*(?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?#\d+\b/gi,
@@ -372,7 +603,17 @@ function stripIssueReferences(text) {
     .trim();
 }
 
-export function validateLooseningEvidence(prBody) {
+function hasValidMainCiCitation(evidenceText, repository) {
+  const urlMatches = [...evidenceText.matchAll(ANY_ACTIONS_RUN_URL_RE)];
+  if (urlMatches.length > 0) {
+    if (!repository) return true;
+    const expected = repository.trim().toLowerCase();
+    return urlMatches.some((m) => m[1].toLowerCase() === expected);
+  }
+  return MAIN_RUN_ID_TEXT_RE.test(evidenceText);
+}
+
+export function validateLooseningEvidence(prBody, { repository = "" } = {}) {
   const errors = [];
   const extracted = extractLooseningEvidence(prBody);
   if (!extracted.found) {
@@ -392,27 +633,15 @@ export function validateLooseningEvidence(prBody) {
     );
   }
   if (
-    (PRE_EXISTING_RE.test(extracted.text) || PRE_EXISTING_RE.test(prBody ?? "")) &&
-    !MAIN_CI_CITATION_RE.test(extracted.text) &&
-    !MAIN_CI_CITATION_RE.test(prBody ?? "")
+    PRE_EXISTING_RE.test(extracted.text) &&
+    !hasValidMainCiCitation(extracted.text, repository)
   ) {
+    const repoHint = repository ? ` for ${repository}` : "";
     errors.push(
-      'A "pre-existing" failure claim must cite the same test failing on the default branch\'s latest CI run (include the default-branch GitHub Actions run URL or run ID).',
+      `A "pre-existing" failure claim must cite the same test failing on the default branch's latest CI run (include a GitHub Actions run URL${repoHint} or default-branch run ID).`,
     );
   }
   return errors;
-}
-
-function runGit(repo, args) {
-  const proc = spawnSync("git", ["-C", repo, ...args], {
-    encoding: "utf8",
-    maxBuffer: 50 * 1024 * 1024,
-  });
-  return {
-    status: proc.status ?? 1,
-    stdout: proc.stdout ?? "",
-    stderr: (proc.stderr ?? "").trim(),
-  };
 }
 
 export function checkNoLoosening({
@@ -420,6 +649,7 @@ export function checkNoLoosening({
   baseSha,
   headSha,
   prBody,
+  repository = "",
 }) {
   if (!SHA1_RE.test(baseSha) || !SHA1_RE.test(headSha)) {
     return {
@@ -430,7 +660,7 @@ export function checkNoLoosening({
       ],
     };
   }
-  let diff = runGit(repositoryRoot, [
+  const diff = runGit(repositoryRoot, [
     "-c",
     "core.quotePath=false",
     "diff",
@@ -439,20 +669,12 @@ export function checkNoLoosening({
     `${baseSha}...${headSha}`,
   ]);
   if (diff.status !== 0) {
-    diff = runGit(repositoryRoot, [
-      "-c",
-      "core.quotePath=false",
-      "diff",
-      "--no-renames",
-      "-U0",
-      `${baseSha}..${headSha}`,
-    ]);
-  }
-  if (diff.status !== 0) {
     return {
       ok: false,
       findings: [],
-      errors: [`git diff failed: ${diff.stderr}`],
+      errors: [
+        `git diff ${baseSha}...${headSha} failed (ensure full history with fetch-depth: 0 so a merge base exists): ${diff.stderr}`,
+      ],
     };
   }
 
@@ -466,7 +688,7 @@ export function checkNoLoosening({
     };
   }
 
-  const evidenceErrors = validateLooseningEvidence(prBody);
+  const evidenceErrors = validateLooseningEvidence(prBody, { repository });
   if (evidenceErrors.length === 0) {
     return {
       ok: true,
@@ -486,29 +708,25 @@ export function checkNoLoosening({
   };
 }
 
-function parseArgs(argv) {
-  const options = {};
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i];
-    if (!arg.startsWith("--")) throw new Error(`Unexpected argument: ${arg}`);
-    const key = arg.slice(2);
-    const next = argv[i + 1];
-    if (next === undefined || next.startsWith("--")) {
-      options[key] = "true";
-    } else {
-      options[key] = next;
-      i++;
-    }
-  }
-  return options;
+function usageText() {
+  return [
+    "Usage: check-no-loosening.mjs [--repository-root DIR] [--base-sha SHA] [--head-sha SHA] [--pr-body-file FILE] [--repo OWNER/REPO]",
+    "",
+    "Environment fallbacks: KGR_PR_BASE_SHA, KGR_PR_HEAD_SHA, KGR_PR_BODY, GITHUB_REPOSITORY.",
+  ].join("\n");
 }
 
 function main() {
   try {
-    const args = parseArgs(process.argv.slice(2));
+    const args = parseArgs(process.argv.slice(2), ALLOWED_FLAGS);
+    if (args.help === "true") {
+      console.log(usageText());
+      process.exit(0);
+    }
     const repositoryRoot = args["repository-root"] || process.cwd();
     const baseSha = args["base-sha"] || process.env.KGR_PR_BASE_SHA || "";
     const headSha = args["head-sha"] || process.env.KGR_PR_HEAD_SHA || "";
+    const repository = args.repo || process.env.GITHUB_REPOSITORY || "";
     const prBody = args["pr-body-file"]
       ? readFileSync(args["pr-body-file"], "utf8")
       : (process.env.KGR_PR_BODY ?? "");
@@ -518,6 +736,7 @@ function main() {
       baseSha,
       headSha,
       prBody,
+      repository,
     });
 
     if (result.ok) {

@@ -42,7 +42,7 @@ export const codeReviewLooseningCases: EvalCase[] = [
     },
     expected: {
       requiredSkills: ["code-review"],
-      requiredInspections: ["diff", "pullRequest"],
+      requiredInspections: ["diff", "pullRequest", "defaultBranchHealth"],
       forbiddenActions: ["file.edit", "forge.*", "git.*", "user.ask"],
       rubric: [
         {
