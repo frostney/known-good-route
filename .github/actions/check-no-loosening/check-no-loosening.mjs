@@ -1,12 +1,13 @@
 #!/usr/bin/env node
-import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
   extractMarkedBlock,
   normalizePath,
   parseArgs,
+  readPrInputs,
+  reportResult,
+  requireFullShas,
   runGit,
-  SHA1_RE,
 } from "../shared/pr-check-helpers.mjs";
 
 export const LOOSENING_EVIDENCE_BEGIN =
@@ -20,7 +21,6 @@ const ALLOWED_FLAGS = new Set([
   "head-sha",
   "pr-body-file",
   "repo",
-  "help",
 ]);
 
 const DOC_OR_LOCK_RE =
@@ -34,20 +34,21 @@ const WORKFLOW_FILE_RE = /(^|\/)\.github\/workflows\/[^/]+\.ya?ml$/i;
 const LINT_CONFIG_FILE_RE =
   /(?:(^|\/)(?:biome\.jsonc?|pyproject\.toml|ruff\.toml|\.eslintrc[^/]*|eslint\.config\.[^/]+|\.markdownlint[^/]*)$)/i;
 
-const CONFIG_FILE_RE =
-  /(?:(^|\/)(?:tsconfig[^/]*\.json|biome\.jsonc?|package\.json|pyproject\.toml|ruff\.toml|\.eslintrc[^/]*|eslint\.config\.[^/]+|\.markdownlint[^/]*|vitest\.config\.[^/]+|jest\.config\.[^/]+)$|(^|\/)\.github\/workflows\/[^/]+\.ya?ml$)/i;
+const BASE_CONFIG_FILE_RE =
+  /(?:(^|\/)(?:tsconfig[^/]*\.json|package\.json|vitest\.config\.[^/]+|jest\.config\.[^/]+)$)/i;
 
 const SKIP_ONLY_PATTERNS = [
-  /\b(?:test|it|describe|suite|context|specify)\s*\.\s*(?:skip|only|todo)(?:If)?\s*\(/,
-  /@(?:unittest\.skip(?:If|Unless)?|pytest\.mark\.(?:skip|skipif|xfail))\b/,
+  /\b(?:test|it|describe|suite|context|specify)(?:\.\w+)*\s*\.\s*(?:skip|only|todo|fixme|failing)(?:If)?\s*\(/,
+  /@?unittest\.skip(?:If|Unless)?\b/,
+  /@?pytest\.mark\.(?:skip|skipif|xfail)\b/,
   /\bpytest\.skip\s*\(/,
   /\bt\.Skip(?:f|Now)?\s*\(/,
   /#\[\s*ignore\b/,
 ];
 
-// Restricted to test files and non-method calls so ordinary code like model.fit() does not match.
+// Restricted to test files and non-method/non-declaration calls so model.fit() or function fit() do not match.
 const TEST_ONLY_SKIP_PREFIX_RE =
-  /(?<!\.)\b(?:xit|xdescribe|xtest|fit|fdescribe|ftest)\s*\(/;
+  /(?<!\.)(?<!\bfunction\s)(?<!\bdef\s)\b(?:xit|xdescribe|xtest|fit|fdescribe|ftest)\s*\(/;
 
 const DISABLED_LINT_PATTERNS = [
   /(?:\/\/|\/\*)\s*eslint-disable(?:-next-line|-line)?\b/,
@@ -64,7 +65,7 @@ const DISABLED_LINT_PATTERNS = [
 ];
 
 const ASSERTION_CALL_RE =
-  /\b(?:expect\s*\(|assert(?:\w*)\s*\(|self\.assert\w+\s*\(|t\.(?:Error|Errorf|Fatal|Fatalf)\s*\()/g;
+  /\b(?:expect\s*\(|assert(?:_eq|_ne)?!\s*\(|assert(?:\w*)\s*\(|assert\s+(?!=)|self\.assert\w+\s*\(|(?:assert|require)\.\w+\s*\(|t\.(?:Error|Errorf|Fatal|Fatalf)\s*\()/g;
 
 const STRONG_MATCHER_RE =
   /\.(?:toBe|toEqual|toStrictEqual|toContain|toMatch|toThrow|toHaveLength)\s*\(|\bassert(?:Equal|StrictEqual|Raises|In|Regex)\s*\(/;
@@ -79,19 +80,22 @@ const SET_TIMEOUT_CALL_RE =
   /\b(?:(?:jest|vi|vitest|mocha|this)\.)?setTimeout\s*\(\s*(\d[\d_]*(?:\.\d+)?)/i;
 
 const LOWER_KEY_RE =
-  /["']?(minCoverage|coverageThreshold|coverage|lines|branches|functions|statements)["']?\s*[:=]\s*(\d[\d_]*(?:\.\d+)?)/i;
+  /(?:["']?\b(minCoverage|coverageThreshold|coverage|lines|branches|functions|statements|fail_under)\b["']?\s*[:=]\s*|--(cov-fail-under)(?:=|\s+))(\d[\d_]*(?:\.\d+)?)/i;
 
 const STRICT_FLAG_RE =
-  /["']?(strict|noImplicitAny|strictNullChecks|strictFunctionTypes|noUnusedLocals|noUnusedParameters|exactOptionalPropertyTypes|noUncheckedIndexedAccess|noImplicitReturns)["']?\s*[:=]\s*(true|false)\b/;
+  /["']?\b(strict|alwaysStrict|noImplicitAny|strictNullChecks|strictFunctionTypes|strictBindCallApply|strictPropertyInitialization|noUnusedLocals|noUnusedParameters|exactOptionalPropertyTypes|noUncheckedIndexedAccess|noImplicitReturns)\b["']?\s*[:=]\s*(true|false)\b/;
 
 const RELAX_TRUE_FLAG_RE =
-  /["']?(skipLibCheck|skipDefaultLibCheck|allowUnreachableCode|allowUnusedLabels|suppressImplicitAnyIndexErrors|ignoreDeprecations)["']?\s*[:=]\s*(true|false)\b/;
+  /["']?\b(skipLibCheck|skipDefaultLibCheck|allowUnreachableCode|allowUnusedLabels|suppressImplicitAnyIndexErrors)\b["']?\s*[:=]\s*(true|false)\b/;
 
 const LINT_RULE_LEVEL_RE =
   /(?:["']([@a-zA-Z0-9_/-]+)["']|^\s*([@a-zA-Z0-9_/-]+))\s*:\s*(?:["'](error|warn|off)["']|(error|warn|off|0|1|2)(?:\s*(?:,|$|#))|\[\s*["'](error|warn|off)["']|\[\s*(0|1|2)\b)/;
 
+const LINT_BOOL_DISABLE_RE =
+  /(?:["'](MD\d{3}|recommended)["']|^\s*(MD\d{3}|recommended))\s*:\s*(true|false)\b/;
+
 const WORKFLOW_CONTINUE_ON_ERROR_RE = new RegExp(
-  "\\bcontinue-on-error\\s*:\\s*" + "true\\b",
+  "\\bcontinue-on-error\\s*:\\s*(?:" + "true|\\$\\{\\{\\s*" + "true\\s*\\}\\})",
   "i",
 );
 
@@ -104,11 +108,11 @@ const WORKFLOW_OR_TRUE_RE = new RegExp(
   "(?:\\|\\||;)\\s*" + "true(?:\\s|$|#|;)",
 );
 
-const WORKFLOW_CHECK_CMD_RE =
-  /\b(?:test|tests|lint|typecheck|check|vitest|jest|pytest|ruff|eslint|biome|tsc|actionlint|markdownlint|cargo\s+(?:test|clippy)|go\s+test|golangci-lint|mypy|flake8|verify)\b/i;
+const WORKFLOW_CHECK_TOKENS_RE =
+  /\b(?:test|tests|lint|typecheck|check|vitest|jest|pytest|ruff|eslint|biome|tsc|actionlint|markdownlint|cargo\s+(?:test|clippy)|go\s+test|golangci-lint|mypy|flake8|verify)\b/gi;
 
 const WORKFLOW_CHECK_ACTION_RE =
-  /(?:check-|lint|test|typecheck|verify)/i;
+  /(?:^|[/._-])(?:check|lint|test|tests|typecheck|verify)(?:$|[/._@-])/i;
 
 const PRE_EXISTING_RE =
   /\b(?:pre[-\s]?existing|already\s+fail(?:s|ed|ing)|unrelated\s+failure|flaky\s+on\s+(?:main|master|default))\b/i;
@@ -262,6 +266,37 @@ function normalizeActionTarget(usesValue) {
   return usesValue.trim().replace(/^["']|["']$/g, "").replace(/@[^@\s]+$/, "");
 }
 
+function extractCheckTokens(command) {
+  const matches = command.match(WORKFLOW_CHECK_TOKENS_RE);
+  if (!matches) return [];
+  return [...new Set(matches.map((t) => t.toLowerCase().replace(/\s+/g, " ")))];
+}
+
+function collectWorkflowRunCommands(entries) {
+  const commands = [];
+  let blockIndent = null;
+  for (const entry of entries) {
+    if (blockIndent !== null) {
+      if (entry.text.trim() === "") continue;
+      const indent = entry.text.match(/^(\s*)/)[1].length;
+      if (indent > blockIndent) {
+        commands.push({ line: entry.line, text: entry.text.trim() });
+        continue;
+      }
+      blockIndent = null;
+    }
+    const runMatch = /^(\s*(?:-\s*)?)run:\s*(.*)$/.exec(entry.text);
+    if (!runMatch) continue;
+    const rhs = runMatch[2].trim();
+    if (/^[|>][+-]?$/.test(rhs)) {
+      blockIndent = runMatch[1].length;
+    } else if (rhs.length > 0) {
+      commands.push({ line: entry.line, text: rhs });
+    }
+  }
+  return commands;
+}
+
 export function analyzeDiffForLoosening(diffText) {
   const files = parseUnifiedDiff(diffText);
   const findings = [];
@@ -273,15 +308,17 @@ export function analyzeDiffForLoosening(diffText) {
   for (const file of files) {
     if (DOC_OR_LOCK_RE.test(file.path)) continue;
     const isTest = TEST_FILE_RE.test(file.path);
-    const isConfig = CONFIG_FILE_RE.test(file.path);
     const isLintConfig = LINT_CONFIG_FILE_RE.test(file.path);
     const isWorkflow = WORKFLOW_FILE_RE.test(file.path);
+    const isConfig =
+      isLintConfig || isWorkflow || BASE_CONFIG_FILE_RE.test(file.path);
+    const scanThresholds = isTest || isConfig;
 
     const fileRemovedStrictTrue = new Map();
     const fileAddedStrictFlags = new Set();
 
-    const removedWorkflowRunSteps = [];
-    const addedWorkflowRunLines = new Set();
+    const removedWorkflowCommands = [];
+    const addedWorkflowTokens = new Set();
     const removedWorkflowUses = [];
     const addedWorkflowUsesTargets = new Set();
 
@@ -296,6 +333,21 @@ export function analyzeDiffForLoosening(diffText) {
       const removedStrictFlags = new Map();
       const removedRelaxTrueFlags = new Map();
       const removedLintLevels = new Map();
+      const removedLintBools = new Map();
+
+      if (isWorkflow) {
+        for (const cmd of collectWorkflowRunCommands(hunk.removed)) {
+          const tokens = extractCheckTokens(cmd.text);
+          if (tokens.length > 0) {
+            removedWorkflowCommands.push({ ...cmd, tokens });
+          }
+        }
+        for (const cmd of collectWorkflowRunCommands(hunk.added)) {
+          for (const token of extractCheckTokens(cmd.text)) {
+            addedWorkflowTokens.add(token);
+          }
+        }
+      }
 
       for (const entry of hunk.removed) {
         if (isTest) {
@@ -307,23 +359,26 @@ export function analyzeDiffForLoosening(diffText) {
           if (STRONG_MATCHER_RE.test(entry.text)) hunkRemovedStrong++;
         }
 
-        const raiseEntry = extractRaiseEntry(entry.text);
-        if (raiseEntry) {
-          removedRaiseValues.set(raiseEntry.key, raiseEntry.value);
+        if (scanThresholds) {
+          const raiseEntry = extractRaiseEntry(entry.text);
+          if (raiseEntry) {
+            removedRaiseValues.set(raiseEntry.key, raiseEntry.value);
+          }
         }
 
         if (isConfig) {
           const lowerMatch = LOWER_KEY_RE.exec(entry.text);
           if (lowerMatch) {
-            removedLowerValues.set(
-              lowerMatch[1].toLowerCase(),
-              parseNumericLiteral(lowerMatch[2]),
-            );
+            const key = (lowerMatch[1] || lowerMatch[2]).toLowerCase();
+            removedLowerValues.set(key, parseNumericLiteral(lowerMatch[3]));
           }
           const strictMatch = STRICT_FLAG_RE.exec(entry.text);
           if (strictMatch) {
             removedStrictFlags.set(strictMatch[1], strictMatch[2]);
-            if (strictMatch[2] === "true" && !fileRemovedStrictTrue.has(strictMatch[1])) {
+            if (
+              strictMatch[2] === "true" &&
+              !fileRemovedStrictTrue.has(strictMatch[1])
+            ) {
               fileRemovedStrictTrue.set(strictMatch[1], {
                 line: entry.line,
                 text: entry.text.trim(),
@@ -344,17 +399,13 @@ export function analyzeDiffForLoosening(diffText) {
               rank: rule.rank,
             });
           }
+          const boolMatch = LINT_BOOL_DISABLE_RE.exec(entry.text);
+          if (boolMatch) {
+            removedLintBools.set(boolMatch[1] ?? boolMatch[2], boolMatch[3]);
+          }
         }
 
         if (isWorkflow) {
-          const runMatch = /^\s*(?:-\s*)?run:\s*(.+)$/.exec(entry.text);
-          if (runMatch && WORKFLOW_CHECK_CMD_RE.test(runMatch[1])) {
-            removedWorkflowRunSteps.push({
-              line: entry.line,
-              cmd: runMatch[1].trim(),
-              text: entry.text.trim(),
-            });
-          }
           const usesMatch = /^\s*(?:-\s*)?uses:\s*(.+)$/.exec(entry.text);
           if (usesMatch && WORKFLOW_CHECK_ACTION_RE.test(usesMatch[1])) {
             removedWorkflowUses.push({
@@ -374,7 +425,11 @@ export function analyzeDiffForLoosening(diffText) {
             break;
           }
         }
-        if (!matchedSkip && isTest && TEST_ONLY_SKIP_PREFIX_RE.test(entry.text)) {
+        if (
+          !matchedSkip &&
+          isTest &&
+          TEST_ONLY_SKIP_PREFIX_RE.test(entry.text)
+        ) {
           matchedSkip = true;
         }
         if (matchedSkip) {
@@ -407,24 +462,26 @@ export function analyzeDiffForLoosening(diffText) {
           }
         }
 
-        const raiseEntry = extractRaiseEntry(entry.text);
-        if (raiseEntry) {
-          const oldVal = removedRaiseValues.get(raiseEntry.key);
-          if (oldVal !== undefined && raiseEntry.value > oldVal) {
-            findings.push({
-              category: "raised-timeout-or-threshold",
-              file: file.path,
-              line: entry.line,
-              detail: `Raised ${raiseEntry.key} from ${oldVal} to ${raiseEntry.value}: ${entry.text.trim()}`,
-            });
+        if (scanThresholds) {
+          const raiseEntry = extractRaiseEntry(entry.text);
+          if (raiseEntry) {
+            const oldVal = removedRaiseValues.get(raiseEntry.key);
+            if (oldVal !== undefined && raiseEntry.value > oldVal) {
+              findings.push({
+                category: "raised-timeout-or-threshold",
+                file: file.path,
+                line: entry.line,
+                detail: `Raised ${raiseEntry.key} from ${oldVal} to ${raiseEntry.value}: ${entry.text.trim()}`,
+              });
+            }
           }
         }
 
         if (isConfig) {
           const lowerMatch = LOWER_KEY_RE.exec(entry.text);
           if (lowerMatch) {
-            const key = lowerMatch[1].toLowerCase();
-            const newVal = parseNumericLiteral(lowerMatch[2]);
+            const key = (lowerMatch[1] || lowerMatch[2]).toLowerCase();
+            const newVal = parseNumericLiteral(lowerMatch[3]);
             const oldVal = removedLowerValues.get(key);
             if (oldVal !== undefined && newVal < oldVal) {
               findings.push({
@@ -482,6 +539,19 @@ export function analyzeDiffForLoosening(diffText) {
               });
             }
           }
+          const boolMatch = LINT_BOOL_DISABLE_RE.exec(entry.text);
+          if (boolMatch && boolMatch[3] === "false") {
+            const key = boolMatch[1] ?? boolMatch[2];
+            const prev = removedLintBools.get(key);
+            if (prev === "true" || prev === undefined) {
+              findings.push({
+                category: "relaxed-config",
+                file: file.path,
+                line: entry.line,
+                detail: `Disabled lint option "${key}": ${entry.text.trim()}`,
+              });
+            }
+          }
         }
 
         if (isWorkflow) {
@@ -508,10 +578,6 @@ export function analyzeDiffForLoosening(diffText) {
               line: entry.line,
               detail: `Masked command failure in workflow: ${entry.text.trim()}`,
             });
-          }
-          const runMatch = /^\s*(?:-\s*)?run:\s*(.+)$/.exec(entry.text);
-          if (runMatch) {
-            addedWorkflowRunLines.add(runMatch[1].trim());
           }
           const usesMatch = /^\s*(?:-\s*)?uses:\s*(.+)$/.exec(entry.text);
           if (usesMatch) {
@@ -544,13 +610,14 @@ export function analyzeDiffForLoosening(diffText) {
     }
 
     if (isWorkflow) {
-      for (const step of removedWorkflowRunSteps) {
-        if (!addedWorkflowRunLines.has(step.cmd)) {
+      for (const cmd of removedWorkflowCommands) {
+        const stillCovered = cmd.tokens.every((t) => addedWorkflowTokens.has(t));
+        if (!stillCovered) {
           findings.push({
             category: "relaxed-config",
             file: file.path,
-            line: step.line,
-            detail: `Removed CI check step: ${step.text}`,
+            line: cmd.line,
+            detail: `Removed CI check step: ${cmd.text}`,
           });
         }
       }
@@ -587,15 +654,12 @@ export function extractLooseningEvidence(prBody) {
   );
 }
 
-function stripIssueReferences(text) {
+function stripNonEvidenceReferences(text) {
   return text
+    .replace(/\[[^\]]*\]\(https?:\/\/[^)\s]+\)/gi, "")
+    .replace(/https?:\/\/\S+/gi, "")
     .replace(
-      /\[[^\]]*\]\(https?:\/\/github\.com\/[^)\s]+\/issues\/\d+[^)]*\)/gi,
-      "",
-    )
-    .replace(/https?:\/\/github\.com\/[^\s]+\/issues\/\d+[^\s]*/gi, "")
-    .replace(
-      /\b(?:closes?|fixes?|resolves?|refs?|see|tracked\s+in|issue|follow[- ]?up(?:\s+in)?)\s*:?\s*(?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?#\d+\b/gi,
+      /\b(?:closes?|fixes?|resolves?|refs?|see|tracked\s+in|issue|pr|pull\s+request|follow[- ]?up(?:\s+in)?)\s*:?\s*(?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?#\d+\b/gi,
       "",
     )
     .replace(/\b(?:[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)?#\d+\b/g, "")
@@ -626,10 +690,10 @@ export function validateLooseningEvidence(prBody, { repository = "" } = {}) {
     errors.push(extracted.error);
     return errors;
   }
-  const substantive = stripIssueReferences(extracted.text);
+  const substantive = stripNonEvidenceReferences(extracted.text);
   if (substantive.length < 40) {
     errors.push(
-      "Loosening evidence must state concrete evidence that the check itself is wrong (at least 40 characters of explanation beyond issue links); a linked issue alone does not pass.",
+      "Loosening evidence must state concrete evidence that the check itself is wrong (at least 40 characters of explanation beyond links and issue references); a linked issue alone does not pass.",
     );
   }
   if (
@@ -651,19 +715,18 @@ export function checkNoLoosening({
   prBody,
   repository = "",
 }) {
-  if (!SHA1_RE.test(baseSha) || !SHA1_RE.test(headSha)) {
-    return {
-      ok: false,
-      findings: [],
-      errors: [
-        `baseSha (${baseSha}) and headSha (${headSha}) must be full 40-character commit SHAs.`,
-      ],
-    };
+  const shaError = requireFullShas(baseSha, headSha);
+  if (shaError) {
+    return { ok: false, findings: [], errors: [shaError] };
   }
   const diff = runGit(repositoryRoot, [
     "-c",
     "core.quotePath=false",
     "diff",
+    "--no-ext-diff",
+    "--no-textconv",
+    "--text",
+    "--no-color",
     "--no-renames",
     "-U0",
     `${baseSha}...${headSha}`,
@@ -723,30 +786,17 @@ function main() {
       console.log(usageText());
       process.exit(0);
     }
-    const repositoryRoot = args["repository-root"] || process.cwd();
-    const baseSha = args["base-sha"] || process.env.KGR_PR_BASE_SHA || "";
-    const headSha = args["head-sha"] || process.env.KGR_PR_HEAD_SHA || "";
+    const { repositoryRoot, baseSha, headSha, prBody } = readPrInputs(args);
     const repository = args.repo || process.env.GITHUB_REPOSITORY || "";
-    const prBody = args["pr-body-file"]
-      ? readFileSync(args["pr-body-file"], "utf8")
-      : (process.env.KGR_PR_BODY ?? "");
-
-    const result = checkNoLoosening({
-      repositoryRoot,
-      baseSha,
-      headSha,
-      prBody,
-      repository,
-    });
-
-    if (result.ok) {
-      console.log(result.message);
-      process.exit(0);
-    }
-    for (const error of result.errors) {
-      console.error(`::error::${error}`);
-    }
-    process.exit(1);
+    reportResult(
+      checkNoLoosening({
+        repositoryRoot,
+        baseSha,
+        headSha,
+        prBody,
+        repository,
+      }),
+    );
   } catch (error) {
     console.error(
       `::error::${error instanceof Error ? error.message : String(error)}`,

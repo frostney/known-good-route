@@ -1,14 +1,27 @@
 #!/usr/bin/env node
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import {
   extractMarkedBlock,
   normalizePath,
   parseArgs,
+  readPrInputs,
+  reportResult,
+  requireFullShas,
   runGit,
   SHA1_RE,
 } from "../shared/pr-check-helpers.mjs";
+
+const ALLOWED_FLAGS = new Set([
+  "repository-root",
+  "base-sha",
+  "head-sha",
+  "pr-body-file",
+  "paths",
+  "required-cases",
+  "comparison-mode",
+  "require-all-pass",
+]);
 
 export const EVAL_RECORD_BEGIN = "<!-- known-good-route:eval-record:begin -->";
 export const EVAL_RECORD_END = "<!-- known-good-route:eval-record:end -->";
@@ -288,14 +301,13 @@ export function checkInstructionEval({
     };
   }
 
-  if (!SHA1_RE.test(baseSha) || !SHA1_RE.test(headSha)) {
+  const shaError = requireFullShas(baseSha, headSha);
+  if (shaError) {
     return {
       ok: false,
       skipped: false,
       changedInstructionFiles: [],
-      errors: [
-        `baseSha (${baseSha}) and headSha (${headSha}) must be full 40-character commit SHAs.`,
-      ],
+      errors: [shaError],
     };
   }
 
@@ -601,13 +613,14 @@ export function checkInstructionEval({
 
 function main() {
   try {
-    const args = parseArgs(process.argv.slice(2));
-    const repositoryRoot = args["repository-root"] || process.cwd();
-    const baseSha = args["base-sha"] || process.env.KGR_PR_BASE_SHA || "";
-    const headSha = args["head-sha"] || process.env.KGR_PR_HEAD_SHA || "";
-    const prBody = args["pr-body-file"]
-      ? readFileSync(args["pr-body-file"], "utf8")
-      : (process.env.KGR_PR_BODY ?? "");
+    const args = parseArgs(process.argv.slice(2), ALLOWED_FLAGS);
+    if (args.help === "true") {
+      console.log(
+        "Usage: check-instruction-eval.mjs [--repository-root DIR] [--base-sha SHA] [--head-sha SHA] [--pr-body-file FILE] [--paths PATTERNS] [--required-cases IDS] [--comparison-mode MODE] [--require-all-pass BOOL]",
+      );
+      process.exit(0);
+    }
+    const { repositoryRoot, baseSha, headSha, prBody } = readPrInputs(args);
     const patterns = parsePathPatterns(
       args.paths ?? process.env.KGR_INSTRUCTION_PATHS ?? "",
     );
@@ -633,15 +646,7 @@ function main() {
       requiredCases,
       expectedComparisonMode,
     });
-
-    if (result.ok) {
-      console.log(result.message);
-      process.exit(0);
-    }
-    for (const error of result.errors) {
-      console.error(`::error::${error}`);
-    }
-    process.exit(1);
+    reportResult(result);
   } catch (error) {
     console.error(`::error::${error instanceof Error ? error.message : String(error)}`);
     process.exit(1);
