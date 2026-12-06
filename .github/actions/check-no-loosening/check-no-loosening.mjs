@@ -27,7 +27,7 @@ const DOC_OR_LOCK_RE =
   /(?:\.(?:md|mdx|txt|rst)$|(^|\/)(?:bun\.lock|package-lock\.json|pnpm-lock\.yaml|yarn\.lock)$)/i;
 
 const TEST_FILE_RE =
-  /(?:(^|\/)(?:tests?|__tests__|specs?)\/|\.(?:test|spec)\.[cm]?[jt]sx?$|(^|\/)test_[^/]+\.py$|_test\.(?:go|rs|py)$)/i;
+  /(?:(^|\/)(?:tests?|__tests__|specs?|cypress)\/|\.(?:test|spec|cy)\.[cm]?[jt]sx?$|(^|\/)test_[^/]+\.py$|_test\.(?:go|rs|py)$)/i;
 
 const WORKFLOW_FILE_RE = /(^|\/)\.github\/workflows\/[^/]+\.ya?ml$/i;
 
@@ -35,7 +35,7 @@ const LINT_CONFIG_FILE_RE =
   /(?:(^|\/)(?:biome\.jsonc?|pyproject\.toml|ruff\.toml|\.eslintrc[^/]*|eslint\.config\.[^/]+|\.markdownlint[^/]*)$)/i;
 
 const BASE_CONFIG_FILE_RE =
-  /(?:(^|\/)(?:tsconfig[^/]*\.json|package\.json|vitest\.config\.[^/]+|jest\.config\.[^/]+)$)/i;
+  /(?:(^|\/)(?:tsconfig[^/]*\.json|package\.json|vitest\.config\.[^/]+|jest\.config\.[^/]+|playwright\.config\.[^/]+|\.coveragerc|setup\.cfg|tox\.ini|pytest\.ini)$)/i;
 
 const SKIP_ONLY_PATTERNS = [
   /\b(?:test|it|describe|suite|context|specify)(?:\.\w+)*\s*\.\s*(?:skip|only|todo|fixme|failing)(?:If)?\s*\(/,
@@ -272,6 +272,38 @@ function extractCheckTokens(command) {
   return [...new Set(matches.map((t) => t.toLowerCase().replace(/\s+/g, " ")))];
 }
 
+function matchSkipDirective(text, isTest) {
+  for (const pattern of SKIP_ONLY_PATTERNS) {
+    const match = pattern.exec(text);
+    if (match) return match[0].trim().toLowerCase();
+  }
+  if (isTest) {
+    const match = TEST_ONLY_SKIP_PREFIX_RE.exec(text);
+    if (match) return match[0].trim().toLowerCase();
+  }
+  return null;
+}
+
+function matchDisabledLintDirective(text) {
+  for (const pattern of DISABLED_LINT_PATTERNS) {
+    const match = pattern.exec(text);
+    if (match) return match[0].trim().toLowerCase();
+  }
+  return null;
+}
+
+function addToMultiset(map, key) {
+  map.set(key, (map.get(key) ?? 0) + 1);
+}
+
+function consumeFromMultiset(map, key) {
+  const count = map.get(key) ?? 0;
+  if (count <= 0) return false;
+  if (count === 1) map.delete(key);
+  else map.set(key, count - 1);
+  return true;
+}
+
 function collectWorkflowRunCommands(entries) {
   const commands = [];
   let blockIndent = null;
@@ -286,12 +318,25 @@ function collectWorkflowRunCommands(entries) {
       blockIndent = null;
     }
     const runMatch = /^(\s*(?:-\s*)?)run:\s*(.*)$/.exec(entry.text);
-    if (!runMatch) continue;
-    const rhs = runMatch[2].trim();
-    if (/^[|>][+-]?$/.test(rhs)) {
-      blockIndent = runMatch[1].length;
-    } else if (rhs.length > 0) {
-      commands.push({ line: entry.line, text: rhs });
+    if (runMatch) {
+      const rhs = runMatch[2].trim();
+      if (/^[|>][+-]?$/.test(rhs)) {
+        blockIndent = runMatch[1].length;
+      } else if (rhs.length > 0) {
+        commands.push({ line: entry.line, text: rhs });
+      }
+      continue;
+    }
+    // Under -U0 diffs, a deleted or edited line inside a multi-line run: block
+    // arrives without its run: | header. Treat non-blank, non-comment, non-YAML-key
+    // lines as command body lines for check-token comparison.
+    const trimmed = entry.text.trim();
+    if (
+      trimmed.length > 0 &&
+      !trimmed.startsWith("#") &&
+      !/^(?:-\s+)?[A-Za-z0-9_.-]+\s*:/.test(trimmed)
+    ) {
+      commands.push({ line: entry.line, text: trimmed });
     }
   }
   return commands;
@@ -334,6 +379,8 @@ export function analyzeDiffForLoosening(diffText) {
       const removedRelaxTrueFlags = new Map();
       const removedLintLevels = new Map();
       const removedLintBools = new Map();
+      const removedSkipDirectives = new Map();
+      const removedLintDirectives = new Map();
 
       if (isWorkflow) {
         for (const cmd of collectWorkflowRunCommands(hunk.removed)) {
@@ -350,6 +397,11 @@ export function analyzeDiffForLoosening(diffText) {
       }
 
       for (const entry of hunk.removed) {
+        const removedSkip = matchSkipDirective(entry.text, isTest);
+        if (removedSkip) addToMultiset(removedSkipDirectives, removedSkip);
+        const removedLint = matchDisabledLintDirective(entry.text);
+        if (removedLint) addToMultiset(removedLintDirectives, removedLint);
+
         if (isTest) {
           const count = countMatches(entry.text, ASSERTION_CALL_RE);
           if (count > 0 && !firstRemovedAssertion) {
@@ -418,21 +470,8 @@ export function analyzeDiffForLoosening(diffText) {
       }
 
       for (const entry of hunk.added) {
-        let matchedSkip = false;
-        for (const pattern of SKIP_ONLY_PATTERNS) {
-          if (pattern.test(entry.text)) {
-            matchedSkip = true;
-            break;
-          }
-        }
-        if (
-          !matchedSkip &&
-          isTest &&
-          TEST_ONLY_SKIP_PREFIX_RE.test(entry.text)
-        ) {
-          matchedSkip = true;
-        }
-        if (matchedSkip) {
+        const addedSkip = matchSkipDirective(entry.text, isTest);
+        if (addedSkip && !consumeFromMultiset(removedSkipDirectives, addedSkip)) {
           findings.push({
             category: "skip-or-only",
             file: file.path,
@@ -441,16 +480,14 @@ export function analyzeDiffForLoosening(diffText) {
           });
         }
 
-        for (const pattern of DISABLED_LINT_PATTERNS) {
-          if (pattern.test(entry.text)) {
-            findings.push({
-              category: "disabled-lint-or-flag",
-              file: file.path,
-              line: entry.line,
-              detail: `Added lint/typecheck/hook suppression: ${entry.text.trim()}`,
-            });
-            break;
-          }
+        const addedLint = matchDisabledLintDirective(entry.text);
+        if (addedLint && !consumeFromMultiset(removedLintDirectives, addedLint)) {
+          findings.push({
+            category: "disabled-lint-or-flag",
+            file: file.path,
+            line: entry.line,
+            detail: `Added lint/typecheck/hook suppression: ${entry.text.trim()}`,
+          });
         }
 
         if (isTest) {

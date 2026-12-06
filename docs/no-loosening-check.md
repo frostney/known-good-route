@@ -10,7 +10,14 @@ A change that loosens, skips, or defers a check hides the failure and leaves its
 2. **Deleted or weakened assertions**: net decrease in assertions across test files (including deleted test files and Python `assert`, Rust `assert!`/`assert_eq!`, Go `t.Error`/`assert.*`/`require.*`, and JS `expect`/`assert`), or replacing exact matchers with weaker existence/truthiness matchers (`toBeDefined`, `toBeTruthy`, `toBeFalsy`, `expect.anything`, `assertTrue`, `assertIsNotNone`).
 3. **Raised timeouts or thresholds**: increasing timeout, `setTimeout`, retry, tolerance, budget, or max-warning values in test, config, or workflow files, or lowering coverage thresholds (`minCoverage`, `coverageThreshold`, `lines`, `branches`, `functions`, `statements`, `fail_under`, `--cov-fail-under`) in config or workflow files.
 4. **Disabled lint rules or flags**: adding inline lint/typecheck suppressions (`eslint-disable`, `biome-ignore`, `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`, `# noqa`, `# type: ignore`, `# pylint: disable`, `// nolint`, `#[allow(...)]`) or check-skipping flags (`--no-verify`, `LEFTHOOK=0`, `HUSKY=0`, `SKIP_CHECKS=1`).
-5. **Relaxed config**: disabling or removing strict compiler flags (`strict`, `noImplicitAny`, `strictNullChecks`, and peers), enabling check-skipping flags (`skipLibCheck`, `allowUnreachableCode`, and peers), downgrading lint rules to `off`/`warn` (`0`/`1`), disabling `.markdownlint` `MDxxx` or Biome `recommended` checks, adding `continue-on-error: true`, `if: false`, or `|| true` in workflows, or removing single-line or multi-line (`run: |`) CI check steps.
+5. **Relaxed config**: disabling or removing strict compiler flags (`strict`, `noImplicitAny`, `strictNullChecks`, and peers), enabling check-skipping flags (`skipLibCheck`, `allowUnreachableCode`, and peers), downgrading lint rules to `off`/`warn` (`0`/`1`), disabling `.markdownlint` `MDxxx` or Biome `recommended` checks, adding `continue-on-error: true`, `if: false`, or `|| true` in workflows, or removing single-line, multi-line (`run: |` / `run: >`), or `uses:` CI check steps.
+
+### File scopes
+
+- **Ignored**: Markdown/text docs (`*.md`, `*.mdx`, `*.txt`, `*.rst`) and lockfiles (`bun.lock`, `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`).
+- **Test files**: paths under `test/`, `tests/`, `__tests__/`, `spec/`, `specs/`, or `cypress/`, plus `*.test.*`, `*.spec.*`, `*.cy.*`, `test_*.py`, and `*_test.{go,rs,py}`.
+- **Config files**: `tsconfig*.json`, `package.json`, `vitest.config.*`, `jest.config.*`, `playwright.config.*`, `.coveragerc`, `setup.cfg`, `tox.ini`, `pytest.ini`, `biome.json`/`biome.jsonc`, `pyproject.toml`, `ruff.toml`, `.eslintrc*`, `eslint.config.*`, `.markdownlint*`, and `.github/workflows/*.yml`/`.yaml`.
+- **Workflow files**: `.github/workflows/*.yml` and `.github/workflows/*.yaml`.
 
 Tests or fixtures that must embed literal skip or suppression directives as sample data can split the literal string (for example `["test", ".skip"].join("")`) so the diff scanner does not flag the fixture itself.
 
