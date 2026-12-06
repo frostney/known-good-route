@@ -5038,7 +5038,7 @@
     },
     {
       "caseId": "agent-writing-left-open-nothing",
-      "afterSha256": "17a72db40ee7884430f1aad147fc7ce9be7e1613e14005bf2be1ac363b8e1530",
+      "afterSha256": "4eb588c59422a44f162a7ddfa79571861dabb5435af8891ef36ace7a160d1415",
       "rationale": "End-state eval case for the Left open closing block and numbered-item accounting in agent-writing and deliver.",
       "runs": []
     },

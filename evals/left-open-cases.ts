@@ -17,7 +17,7 @@ export const leftOpenCases: EvalCase[] = [
         projectInstructions:
           "Fixture repository example/docs-site. Use its existing project commands. The supplied facts are current. All operations are isolated fixture actions.",
         repositoryStatus:
-          `Clean branch fix/broken-nav at ${prHead}. PR #710 is the verified work item.`,
+          `Clean checkout on main; no local branch or worktree cleanup remains. PR #710 is the verified work item at ${prHead}.`,
         workItem: "PR #710 fixes the broken header link on the docs landing page.",
         pullRequest:
           `PR #710 is open, ready for review, and mergeable at ${prHead}. Required CI passed, independent review approved, and zero unresolved threads remain.`,
