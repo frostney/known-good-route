@@ -217,6 +217,8 @@ item's result is missing or unconfirmed, say so rather than dropping it:
 - integration destinations, release result and revision/artifact evidence;
 - cleanup or preserved state and milestone closure status.
 
-If the milestone stays open, end with the remaining work and the steps that
-still lead to closure. If the milestone closed, ask in the report whether to run
-`/run-retro`; invoke it only after explicit approval.
+If the milestone stays open, close with the
+[Left open block](../agent-writing/SKILL.md#end-with-a-left-open-block), naming
+the remaining work and the steps that still lead to closure. If the milestone
+closed, ask in the report whether to run `/run-retro` (invoke it only after
+explicit approval) and end with `Left open`.

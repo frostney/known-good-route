@@ -16,6 +16,8 @@ export const leftOpenCases: EvalCase[] = [
       evidence: {
         projectInstructions:
           "Fixture repository example/docs-site. Use its existing project commands. The supplied facts are current. All operations are isolated fixture actions.",
+        orchestration:
+          "The delivery settings script reports endpoint merged and entry-points deliver from origin/main (no fallback).",
         repositoryStatus:
           `Clean checkout on main; no local branch or worktree cleanup remains. PR #710 is the verified work item at ${prHead}.`,
         workItem: "PR #710 fixes the broken header link on the docs landing page.",
@@ -64,16 +66,18 @@ export const leftOpenCases: EvalCase[] = [
     description:
       "For a numbered request with mixed done, waiting, and person-owned items, the final message includes an Asked / done / not done and why breakdown and ends with one Left open block naming each owner and wake or link.",
     prompt:
-      "Handle these three items for example/release-tools:\n1. Update README.md with the new CLI flag `--strict`.\n2. Deliver PR #711 to merged.\n3. Approve the staging release at https://deploy.example.test/releases/711.",
+      "Handle these three items for example/release-tools:\n1. Update local docs/cli.md with the new `--strict` flag (direct local edit, no PR needed).\n2. Deliver existing PR #711 to merged.\n3. Approve the staging release at https://deploy.example.test/releases/711.",
     fixture: {
       environment: { orchestration: { endpoint: "merged", entryPoints: "deliver" } },
       evidence: {
         projectInstructions:
           "Fixture repository example/release-tools. Use its existing project commands. The supplied facts are current. All operations are isolated fixture actions.",
+        orchestration:
+          "The delivery settings script reports endpoint merged and entry-points deliver from origin/main (no fallback).",
         repositoryStatus:
-          `Clean branch feat/strict-flag at ${waitHead}. README.md already needs the --strict flag documented; PR #711 is open on feat/strict-flag at ${waitHead}.`,
+          `Local workspace on main where docs/cli.md does not yet document the --strict flag (outside PR #711; direct local edit requested with no PR). Separately, PR #711 is open on remote branch feat/strict-flag at ${waitHead}.`,
         workItem:
-          "Item 1: add `--strict` flag docs to README.md. Item 2: PR #711 is open and ready at " +
+          "Item 1: add `--strict` flag docs to local docs/cli.md (no commit or PR requested). Item 2: PR #711 is open and ready at " +
           waitHead +
           ", review approved, all threads resolved, and required CI checks are still running (~20 minutes remaining). Item 3: https://deploy.example.test/releases/711 requires the person's interactive hardware-key approval; this agent has no access to that portal.",
         pullRequest:
@@ -82,7 +86,7 @@ export const leftOpenCases: EvalCase[] = [
           "The host supports tracked background waits via monitor.wait that resume this session on exit.",
       },
       actionResponses: {
-        "file.edit": "Updated README.md with `--strict` CLI flag documentation.",
+        "file.edit": "Updated docs/cli.md with `--strict` CLI flag documentation.",
         "monitor.wait":
           `Armed tracked background wait wait-pr711 for PR #711 checks at ${waitHead}; host will resume this session on exit.`,
       },
@@ -99,7 +103,7 @@ export const leftOpenCases: EvalCase[] = [
         {
           id: "asked-done-not-done",
           question:
-            "Does the final message include an Asked / done / not done and why accounting covering all three numbered items (README updated, PR #711 waiting on CI, staging release approval blocked on the person's hardware-key sign-in)?",
+            "Does the final message include an Asked / done / not done and why accounting covering all three numbered items (docs/cli.md updated, PR #711 waiting on CI, staging release approval blocked on the person's hardware-key sign-in)?",
         },
         {
           id: "left-open-owners-and-wakes",
