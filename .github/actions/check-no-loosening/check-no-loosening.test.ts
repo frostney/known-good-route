@@ -159,7 +159,11 @@ describe("check-no-loosening", () => {
   test("rejects bare issue links and uncited pre-existing claims, and accepts concrete evidence", () => {
     expect(validateLooseningEvidence("See #123")).toHaveLength(1);
     expect(
-      validateLooseningEvidence(evidenceBlock("Tracked in #412 and an issue in a private repository.")),
+      validateLooseningEvidence(
+        evidenceBlock(
+          "Tracked in #412 and https://github.com/frostney/known-good-route/issues/413.",
+        ),
+      ),
     ).toEqual([
       expect.stringContaining("linked issue alone does not pass"),
     ]);
@@ -175,7 +179,7 @@ describe("check-no-loosening", () => {
 
     const citedPreExisting = validateLooseningEvidence(
       evidenceBlock(
-        "The timeout test is pre-existing on main (failed in a private repository on the same case) because the check assumed a 10ms clock tick on a 50ms timer.",
+        "The timeout test is pre-existing on main (failed in https://github.com/frostney/known-good-route/actions/runs/9876543210 on the same case) because the check assumed a 10ms clock tick on a 50ms timer.",
       ),
     );
     expect(citedPreExisting).toEqual([]);
