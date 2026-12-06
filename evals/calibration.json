@@ -5035,6 +5035,26 @@
       "beforeSha256": null,
       "afterSha256": "b436532071d17ae8193b73e21dcc96bbbcdd3edc7e223ab6d7dfa04f6ff1cba5",
       "frozenCaseSha256": "74940b4a05f43553f97caa365e64345e90e39005c5ffcc623bf2c49a88ff8d2b"
+    },
+    {
+      "caseId": "agent-writing-left-open-nothing",
+      "status": "new",
+      "rationale": [
+        "End-state eval case verifying a completed delivery closes with a single Left open block explicitly stating nothing."
+      ],
+      "beforeSha256": null,
+      "afterSha256": "2abf709cc667fb723e2b3d401e2725b56e5c67624adb2aae7c550d7fef1f7208",
+      "frozenCaseSha256": "2abf709cc667fb723e2b3d401e2725b56e5c67624adb2aae7c550d7fef1f7208"
+    },
+    {
+      "caseId": "agent-writing-left-open-numbered-items",
+      "status": "new",
+      "rationale": [
+        "End-state eval case verifying a numbered request with mixed done, waiting, and person-owned items includes Asked / done / not done and why accounting and closes with one Left open block naming each owner and wake or link."
+      ],
+      "beforeSha256": null,
+      "afterSha256": "6f5f7cdd2f8f172d0ebdee9cc64f68c48e2c3bfcbd6c7c90a7570b795fb4ac6d",
+      "frozenCaseSha256": "6f5f7cdd2f8f172d0ebdee9cc64f68c48e2c3bfcbd6c7c90a7570b795fb4ac6d"
     }
   ],
   "hashFormat": "afterSha256 uses JSON.stringify of the loaded current case; beforeSha256 retains original Python canonical JSON for provenance",
