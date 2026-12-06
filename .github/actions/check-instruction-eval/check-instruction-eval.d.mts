@@ -36,6 +36,7 @@ export function checkInstructionEval(options: {
   patterns?: string[];
   requireAllPass?: boolean;
   requiredCases?: string[];
+  expectedComparisonMode?: string;
 }): {
   ok: boolean;
   skipped: boolean;

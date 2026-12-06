@@ -77,6 +77,7 @@ export interface PrEvalRecord {
   comparisonMode: ComparisonMode;
   evaluatedPaths: string[];
   usedLocalOverrides: boolean;
+  allowIdentical: boolean;
   caseSet: string | null;
   cases: string[];
   models: string[];
@@ -285,6 +286,7 @@ export function buildPrEvalRecord(input: {
   comparisonMode: ComparisonMode;
   evaluatedPaths: string[];
   usedLocalOverrides: boolean;
+  allowIdentical: boolean;
   caseSet: string | null;
   cases: string[];
   models: string[];
@@ -529,11 +531,11 @@ export async function runCompare(argv = Bun.argv.slice(2)) {
       options.baseInstructionsFiles.length ||
       options.headInstructionsFiles.length,
   );
-  const evaluatedPaths = instructionOverlayMode
+  let evaluatedPaths = instructionOverlayMode
     ? options.instructionPaths.length
       ? [...options.instructionPaths]
       : [...options.headInstructionsFiles]
-    : [options.skillsSubdir];
+    : [];
   const caseSetLabel =
     options.caseSets.length === 1 && options.caseIds.length === 0
       ? options.caseSets[0]!
@@ -554,6 +556,18 @@ export async function runCompare(argv = Bun.argv.slice(2)) {
   const harnessSkills = await loadSkills(options.skillsRoot);
   await validateSkillReferences(harnessSkills);
   validateCases(cases, new Set(harnessSkills.keys()), evalCases);
+  if (!instructionOverlayMode) {
+    const prefix = options.skillsSubdir.replace(/^\.\//, "").replace(/\/+$/, "");
+    const skillDirOf = (name: string) =>
+      !prefix || prefix === "." ? name : `${prefix}/${name}`;
+    const previewSkills =
+      options.repo === harnessRoot && (!prefix || prefix === ".")
+        ? harnessSkills
+        : await loadSkills(resolve(options.repo, options.skillsSubdir)).catch(
+            () => harnessSkills,
+          );
+    evaluatedPaths = [...previewSkills.keys()].sort().map(skillDirOf);
+  }
 
   if (options.dryRun) {
     console.log(
@@ -654,16 +668,29 @@ export async function runCompare(argv = Bun.argv.slice(2)) {
         await extractGitTree(options.repo, headSha, headTree);
         headSkillsRoot = resolve(headTree, options.skillsSubdir);
       }
-      if (!options.allowIdentical) {
-        const [baseDigests, headDigests] = await Promise.all([
-          skillTreeDigestMap(baseSkillsRoot),
-          skillTreeDigestMap(headSkillsRoot),
-        ]);
-        if (JSON.stringify(baseDigests) === JSON.stringify(headDigests)) {
-          throw new Error(
-            "Base and head skill trees are identical; nothing changed in the evaluated skills directory (pass --allow-identical to override).",
-          );
-        }
+      const [baseDigests, headDigests] = await Promise.all([
+        skillTreeDigestMap(baseSkillsRoot),
+        skillTreeDigestMap(headSkillsRoot),
+      ]);
+      const prefix = options.skillsSubdir.replace(/^\.\//, "").replace(/\/+$/, "");
+      const skillDirOf = (name: string) =>
+        !prefix || prefix === "." ? name : `${prefix}/${name}`;
+      const evaluatedSkills = new Set<string>();
+      for (const key of [
+        ...Object.keys(baseDigests),
+        ...Object.keys(headDigests),
+      ]) {
+        const skillName = key.split("/")[0];
+        if (skillName) evaluatedSkills.add(skillDirOf(skillName));
+      }
+      evaluatedPaths = [...evaluatedSkills].sort();
+      if (
+        !options.allowIdentical &&
+        JSON.stringify(baseDigests) === JSON.stringify(headDigests)
+      ) {
+        throw new Error(
+          "Base and head skill trees are identical; nothing changed in the evaluated skills directory (pass --allow-identical to override).",
+        );
       }
     }
 
@@ -690,6 +717,7 @@ export async function runCompare(argv = Bun.argv.slice(2)) {
         comparisonMode,
         evaluatedPaths,
         usedLocalOverrides,
+        allowIdentical: options.allowIdentical,
         caseSet: caseSetLabel,
         cases: cases.map((c) => c.id),
         models: options.models,

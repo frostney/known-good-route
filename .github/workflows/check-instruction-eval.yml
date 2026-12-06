@@ -18,6 +18,11 @@ on:
         required: false
         type: string
         default: ""
+      comparison-mode:
+        description: Optional required comparisonMode ("skills-tree" or "instruction-overlay").
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -58,3 +63,4 @@ jobs:
           pr-body: ${{ github.event.pull_request.body }}
           require-all-pass: ${{ inputs.require-all-pass }}
           required-cases: ${{ inputs.required-cases }}
+          comparison-mode: ${{ inputs.comparison-mode }}

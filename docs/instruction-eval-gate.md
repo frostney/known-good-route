@@ -17,7 +17,7 @@ Agent-facing instructions (skills, project `AGENTS.md` files, dotfiles instructi
 
 Comparisons run locally on saved subscription logins (`codex login` / `claude auth login`) or an opted-in local subscription proxy (`KGR_PROVIDER_PROXY=1`). The runner strips API-key environment variables and refuses known per-token gateways and first-party API endpoints (`ai-gateway.vercel.sh`, `gateway.ai.cloudflare.com`, `openrouter.ai`, `api.anthropic.com`, `api.openai.com`).
 
-By default, `--base-ref origin/main` resolves to `git merge-base origin/main HEAD` so base and head differ only by the pull request's own changes. Pass `--exact-base` to compare against the exact ref tip instead. An earlier `baseSha` remains valid across an unrelated merge from the base branch as long as no matched instruction file changed between the recorded `baseSha` and the new merge-base; if a base merge changes a matched instruction file, rerun the comparison. `--exact-base` records stay valid only while the base tip matches or no matched instruction file changed between them.
+By default, `--base-ref origin/main` resolves to `git merge-base origin/main HEAD` so base and head differ only by the pull request's own changes. Pass `--exact-base` to compare against the exact ref tip instead. An earlier `baseSha` remains valid across an unrelated merge from the base branch as long as no matched instruction file changed between the recorded `baseSha` and the new merge-base; if a base merge changes a matched instruction file, rerun the comparison. An `--exact-base` record stays valid only while the pull request base SHA equals the recorded `baseSha`, or after the pull request merges the base branch in (provided no matched instruction file changed between them).
 
 ### Skill repository or project skills
 
@@ -81,7 +81,7 @@ The command writes:
 
 ## Wire the reusable CI check in a consumer repository
 
-Pin the reusable workflow `.github/workflows/check-instruction-eval.yml` to a full commit SHA of `frostney/known-good-route` and list the repository's agent-facing paths. Include `edited` in `pull_request.types` so pasting or updating the PR body re-runs the check without a new commit. The `paths` input supports repository-relative `*`, `**`, `?` wildcards and `#` comment lines; leading or trailing slashes and unsupported glob characters (`!`, `{`, `}`, `[`, `]`) fail closed. Match the listed paths to the files your chosen comparison mode (`skills-tree` or `instruction-overlay`) evaluates, and pass `required-cases` to pin the minimum case coverage.
+Pin the reusable workflow `.github/workflows/check-instruction-eval.yml` to a full commit SHA of `frostney/known-good-route` and list the repository's agent-facing paths. Include `edited` in `pull_request.types` so pasting or updating the PR body re-runs the check without a new commit. The `paths` input supports repository-relative `*`, `**`, `?` wildcards and `#` comment lines; leading or trailing slashes and unsupported glob characters (`!`, `{`, `}`, `[`, `]`) fail closed. Set `comparison-mode` (`skills-tree` or `instruction-overlay`) so CI requires the mode matching your paths, and pass `required-cases` to pin the minimum case coverage.
 
 ### Example: dotfiles repository (instruction-overlay mode)
 
@@ -100,6 +100,7 @@ jobs:
   eval-gate:
     uses: frostney/known-good-route/.github/workflows/check-instruction-eval.yml@<full-commit-sha>
     with:
+      comparison-mode: instruction-overlay
       paths: |
         AGENTS.md
         CLAUDE.md
@@ -130,6 +131,7 @@ jobs:
   eval-gate:
     uses: frostney/known-good-route/.github/workflows/check-instruction-eval.yml@<full-commit-sha>
     with:
+      comparison-mode: instruction-overlay
       paths: |
         AGENTS.md
         workflows/*.md
@@ -158,6 +160,7 @@ jobs:
   eval-gate:
     uses: frostney/known-good-route/.github/workflows/check-instruction-eval.yml@<full-commit-sha>
     with:
+      comparison-mode: skills-tree
       paths: |
         .agents/skills/**/SKILL.md
         .agents/skills/**/references/*.md
@@ -176,10 +179,11 @@ The PR eval record is self-attested: CI runs offline without model credentials, 
 2. If no changed file in the pull request diff matches `paths`, the check exits 0 and reports no agent-facing changes. Diffs run with `--no-renames` and `core.quotePath=false` so renamed files and non-ASCII paths are matched verbatim.
 3. When at least one matched file changed, CI extracts the JSON block between `<!-- known-good-route:eval-record:begin -->` and `<!-- known-good-route:eval-record:end -->` in the pull request body.
 4. CI verifies:
-   - `schemaVersion` is `1`, `kind` is `instruction-eval-compare`, `harnessDirty` is `false`, and `usedLocalOverrides` is `false`;
+   - `schemaVersion` is `1`, `kind` is `instruction-eval-compare`, `harnessDirty` is `false`, `usedLocalOverrides` is `false`, and `allowIdentical` is `false`;
+   - when `comparison-mode` is set, `record.comparisonMode` matches it;
    - `authentication` is declared as `native-cli-login` or `provider-proxy` (AI Gateway and API keys are rejected);
    - `recordDigest` matches the SHA-256 of the canonical record fields;
-   - `comparisonMode` and `evaluatedPaths` cover every changed matched instruction file (`skills-tree` covers only non-dot skill directories under the evaluated root and excludes `AGENTS.md`/`CLAUDE.md`);
+   - `comparisonMode` and `evaluatedPaths` cover every changed matched instruction file (`skills-tree` lists the exact evaluated skill directories and excludes `AGENTS.md`/`CLAUDE.md`);
    - `baseSha` matches the pull request base or merge-base, or is an ancestor of the merge-base with no matched instruction file changed between them;
    - `headSha` equals the pull request head, or is an ancestor of head with no later changes to any matched instruction file;
    - `base.total` equals `head.total`, is greater than `0`, and does not exceed `cases x models x efforts`;

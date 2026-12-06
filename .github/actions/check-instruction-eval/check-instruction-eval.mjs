@@ -67,7 +67,7 @@ export function compileGlob(pattern) {
     }
   }
   regex += "$";
-  return new RegExp(regex);
+  return new RegExp(regex, "s");
 }
 
 export function parseLineList(raw) {
@@ -210,6 +210,7 @@ export function computeRecordDigest(record) {
     comparisonMode: record.comparisonMode,
     evaluatedPaths: record.evaluatedPaths,
     usedLocalOverrides: record.usedLocalOverrides,
+    allowIdentical: record.allowIdentical,
     caseSet: record.caseSet,
     cases: record.cases,
     models: record.models,
@@ -260,28 +261,24 @@ export function coversChangedFile(changedFile, mode, evaluatedPaths) {
   if (mode === "instruction-overlay") {
     return evaluatedPaths.some((p) => normalizePath(p) === file);
   }
-  // skills-tree mode loads only immediate non-dot skill directories (<root>/<skill>/...)
-  // and never evaluates root AGENTS.md, CLAUDE.md, or dot-directories such as .agents/.
-  return evaluatedPaths.some((rawRoot) => {
-    const trimmed = String(rawRoot).trim().replaceAll("\\", "/");
+  // skills-tree mode lists the exact evaluated skill directories (e.g. "deliver"
+  // or ".agents/skills/deliver"). Only files inside one of those directories
+  // (excluding AGENTS.md and CLAUDE.md) count as covered.
+  return evaluatedPaths.some((rawDir) => {
+    const trimmed = String(rawDir).trim().replaceAll("\\", "/");
     if (!trimmed || trimmed.startsWith("/") || trimmed.split("/").includes("..")) {
       return false;
     }
-    const root = normalizePath(trimmed).replace(/\/+$/, "");
-    let rel;
-    if (root === "" || root === ".") {
-      rel = file;
-    } else if (file.startsWith(`${root}/`)) {
-      rel = file.slice(root.length + 1);
-    } else {
-      return false;
-    }
+    const dir = normalizePath(trimmed).replace(/\/+$/, "");
+    if (!dir || dir === ".") return false;
+    const dirSegments = dir.split("/");
+    const leafDir = dirSegments[dirSegments.length - 1];
+    if (!leafDir || leafDir.startsWith(".")) return false;
+    if (!file.startsWith(`${dir}/`)) return false;
+    const rel = file.slice(dir.length + 1);
     const segments = rel.split("/");
-    if (segments.length < 2) return false;
-    const skillDir = segments[0];
-    if (!skillDir || skillDir.startsWith(".")) return false;
     const baseName = segments[segments.length - 1];
-    if (baseName === "AGENTS.md" || baseName === "CLAUDE.md") return false;
+    if (!baseName || baseName === "AGENTS.md" || baseName === "CLAUDE.md") return false;
     return true;
   });
 }
@@ -294,7 +291,18 @@ export function checkInstructionEval({
   patterns = DEFAULT_INSTRUCTION_PATHS,
   requireAllPass = false,
   requiredCases = [],
+  expectedComparisonMode = "",
 }) {
+  if (expectedComparisonMode && !VALID_MODES.has(expectedComparisonMode)) {
+    return {
+      ok: false,
+      skipped: false,
+      changedInstructionFiles: [],
+      errors: [
+        `Invalid comparison-mode input "${expectedComparisonMode}" (expected "skills-tree" or "instruction-overlay").`,
+      ],
+    };
+  }
   try {
     patterns.forEach(compileGlob);
   } catch (error) {
@@ -403,6 +411,10 @@ export function checkInstructionEval({
     errors.push(
       `Invalid comparisonMode "${String(record.comparisonMode)}" (expected "skills-tree" or "instruction-overlay").`,
     );
+  } else if (expectedComparisonMode && record.comparisonMode !== expectedComparisonMode) {
+    errors.push(
+      `comparisonMode "${record.comparisonMode}" does not match required comparison-mode "${expectedComparisonMode}".`,
+    );
   }
   if (
     !Array.isArray(record.evaluatedPaths) ||
@@ -416,6 +428,13 @@ export function checkInstructionEval({
   } else if (record.usedLocalOverrides) {
     errors.push(
       "Eval record used local path overrides (--base-skills-root/--head-skills-root/--skills-root/--base-instructions/--head-instructions); CI requires a comparison run directly from committed git refs and the harness commit.",
+    );
+  }
+  if (typeof record.allowIdentical !== "boolean") {
+    errors.push("record.allowIdentical must be a boolean.");
+  } else if (record.allowIdentical) {
+    errors.push(
+      "Eval record was produced with --allow-identical; CI requires a comparison where base and head evaluated inputs differ.",
     );
   }
   if (
@@ -638,6 +657,9 @@ function main() {
     const requiredCases = parseLineList(
       args["required-cases"] ?? process.env.KGR_REQUIRED_CASES ?? "",
     );
+    const expectedComparisonMode = (
+      args["comparison-mode"] ?? process.env.KGR_COMPARISON_MODE ?? ""
+    ).trim();
     const requireAllPass = parseBooleanInput(
       args["require-all-pass"] ?? process.env.KGR_REQUIRE_ALL_PASS,
       "require-all-pass",
@@ -652,6 +674,7 @@ function main() {
       patterns,
       requireAllPass,
       requiredCases,
+      expectedComparisonMode,
     });
 
     if (result.ok) {

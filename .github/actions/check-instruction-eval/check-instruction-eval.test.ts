@@ -58,8 +58,9 @@ function makePrBody(overrides: Record<string, unknown> = {}, tamperDigest = fals
     harnessCommit: "3".repeat(40),
     harnessDirty: false,
     comparisonMode: "skills-tree",
-    evaluatedPaths: ["."],
+    evaluatedPaths: ["my-skill"],
     usedLocalOverrides: false,
+    allowIdentical: false,
     caseSet: "instruction-gate",
     cases: ["instruction-gate-endpoint-reaches-merged"],
     models: ["claude:claude-fable-5-1"],
@@ -120,18 +121,24 @@ describe("check-instruction-eval", () => {
     );
   });
 
-  test("coversChangedFile enforces strict skills-tree boundaries and exact overlay paths", () => {
-    expect(coversChangedFile("my-skill/SKILL.md", "skills-tree", ["."])).toBe(true);
-    expect(coversChangedFile(".agents/skills/my-skill/SKILL.md", "skills-tree", [".agents/skills"])).toBe(true);
-    expect(coversChangedFile("AGENTS.md", "skills-tree", ["."])).toBe(false);
-    expect(coversChangedFile("CLAUDE.md", "skills-tree", ["."])).toBe(false);
-    expect(coversChangedFile("my-skill/AGENTS.md", "skills-tree", ["."])).toBe(false);
-    expect(coversChangedFile(".agents/skills/my-skill/SKILL.md", "skills-tree", ["."])).toBe(false);
-    expect(coversChangedFile("my-skill/SKILL.md", "skills-tree", [".."])).toBe(false);
-    expect(coversChangedFile("my-skill/SKILL.md", "skills-tree", ["/etc"])).toBe(false);
-    expect(coversChangedFile("my-skill/SKILL.md", "skills-tree", [".agents/skills"])).toBe(false);
+  test("coversChangedFile enforces exact evaluated skill directories and rejects traversal, absolute, and non-skill paths", () => {
+    expect(coversChangedFile("my-skill/SKILL.md", "skills-tree", ["my-skill"])).toBe(true);
+    expect(coversChangedFile("my-skill/references/guide.md", "skills-tree", ["my-skill"])).toBe(true);
+    expect(coversChangedFile(".agents/skills/my-skill/SKILL.md", "skills-tree", [".agents/skills/my-skill"])).toBe(true);
+    expect(coversChangedFile("docs/examples/SKILL.md", "skills-tree", ["my-skill"])).toBe(false);
+    expect(coversChangedFile("my-skill/SKILL.md", "skills-tree", ["."])).toBe(false);
+    expect(coversChangedFile("AGENTS.md", "skills-tree", ["my-skill"])).toBe(false);
+    expect(coversChangedFile("CLAUDE.md", "skills-tree", ["my-skill"])).toBe(false);
+    expect(coversChangedFile("my-skill/AGENTS.md", "skills-tree", ["my-skill"])).toBe(false);
+    expect(coversChangedFile(".hidden/SKILL.md", "skills-tree", [".hidden"])).toBe(false);
+    expect(coversChangedFile("../my-skill/SKILL.md", "skills-tree", ["../my-skill"])).toBe(false);
+    expect(coversChangedFile("/etc/my-skill/SKILL.md", "skills-tree", ["/etc/my-skill"])).toBe(false);
     expect(coversChangedFile("workflows/plan.md", "instruction-overlay", ["workflows/plan.md"])).toBe(true);
     expect(coversChangedFile("workflows/other.md", "instruction-overlay", ["workflows/plan.md"])).toBe(false);
+    // Newline inside a directory name must still match **/SKILL.md (RegExp s flag).
+    expect(matchInstructionPaths(["evil\nskill/SKILL.md"], ["**/SKILL.md"])).toEqual([
+      "evil\nskill/SKILL.md",
+    ]);
   });
 
   test("detects renamed instruction files and non-ASCII paths without bypass", async () => {
@@ -278,11 +285,19 @@ describe("check-instruction-eval", () => {
       repositoryRoot: dir,
       baseSha: mainAfterSkill,
       headSha: headAfterSkillMerge,
-      prBody: makePrBody({ baseSha, headSha: evalHeadSha }),
+      // Use headAfterSkillMerge as recorded headSha so only base staleness triggers.
+      prBody: makePrBody({
+        baseSha,
+        headSha: headAfterSkillMerge,
+        evaluatedPaths: ["my-skill", "other-skill"],
+      }),
       patterns: ["**/SKILL.md"],
     });
     expect(staleBase.ok).toBe(false);
-    expect(staleBase.errors.some((e) => e.includes("stale"))).toBe(true);
+    expect(
+      staleBase.errors.some((e) => e.includes("Eval record base is stale:")),
+      staleBase.errors.join(" | "),
+    ).toBe(true);
   });
 
   test("fails on stale headSha, mismatched baseSha, and non-ancestor headSha", async () => {
@@ -335,12 +350,14 @@ describe("check-instruction-eval", () => {
     git(dir, ["commit", "-m", "feat: update skill"]);
     const headSha = git(dir, ["rev-parse", "HEAD"]);
 
-    const cases: Array<[string, Record<string, unknown>, boolean?, { requireAllPass?: boolean; requiredCases?: string[] }?]> = [
+    const cases: Array<[string, Record<string, unknown>, boolean?, { requireAllPass?: boolean; requiredCases?: string[]; expectedComparisonMode?: string }?]> = [
       ["AI Gateway", { baseSha, headSha, authentication: "ai-gateway" }],
       ["recordDigest mismatch", { baseSha, headSha }, true],
       ["harnessCommit must be a 40-character", { baseSha, headSha, harnessCommit: "not-a-sha" }],
       ["dirty eval harness", { baseSha, headSha, harnessDirty: true }],
       ["local path overrides", { baseSha, headSha, usedLocalOverrides: true }],
+      ["--allow-identical", { baseSha, headSha, allowIdentical: true }],
+      ["does not match required comparison-mode", { baseSha, headSha, comparisonMode: "instruction-overlay", evaluatedPaths: ["my-skill/SKILL.md"] }, false, { expectedComparisonMode: "skills-tree" }],
       ["regression", { baseSha, headSha, base: { pass: 1, fail: 0, review: 0, error: 0, total: 1 }, head: { pass: 0, fail: 1, review: 0, error: 0, total: 1 }, regressions: 1 }],
       ["Contradictory counts", { baseSha, headSha, cases: ["c1", "c2", "c3", "c4"], base: { pass: 4, fail: 0, review: 0, error: 0, total: 4 }, head: { pass: 0, fail: 4, review: 0, error: 0, total: 4 }, regressions: 0 }],
       ["must equal head.total", { baseSha, headSha, cases: ["c1", "c2"], base: { pass: 2, fail: 0, review: 0, error: 0, total: 2 }, head: { pass: 1, fail: 0, review: 0, error: 0, total: 1 }, regressions: 1 }],
@@ -350,7 +367,7 @@ describe("check-instruction-eval", () => {
       ["errored head", { baseSha, headSha, head: { pass: 0, fail: 0, review: 0, error: 1, total: 1 } }],
       ["valid effort levels", { baseSha, headSha, efforts: ["turbo"] }],
       ["did not cover changed instruction file", { baseSha, headSha, comparisonMode: "instruction-overlay", evaluatedPaths: ["other/file.md"] }],
-      ["did not cover changed instruction file", { baseSha, headSha, comparisonMode: "skills-tree", evaluatedPaths: [".agents/skills"] }],
+      ["did not cover changed instruction file", { baseSha, headSha, comparisonMode: "skills-tree", evaluatedPaths: [".agents/skills/my-skill"] }],
       ["require-all-pass", { baseSha, headSha, base: { pass: 0, fail: 1, review: 0, error: 0, total: 1 }, head: { pass: 0, fail: 1, review: 0, error: 0, total: 1 } }, false, { requireAllPass: true }],
       ["require-all-pass", { baseSha, headSha, base: { pass: 0, fail: 0, review: 1, error: 0, total: 1 }, head: { pass: 0, fail: 0, review: 1, error: 0, total: 1 } }, false, { requireAllPass: true }],
       ["missing required case", { baseSha, headSha }, false, { requiredCases: ["instruction-gate-removes-own-scratch"] }],
@@ -369,6 +386,56 @@ describe("check-instruction-eval", () => {
       expect(
         result.errors.some((e) => e.includes(expectedError)),
         `Expected "${expectedError}" in: ${result.errors.join(" | ")}`,
+      ).toBe(true);
+    }
+
+    // Verify computeRecordDigest binds each trust/scope field by mutating it
+    // after digest computation (catching any removal from canonical fields).
+    const boundMutations: Array<[string, (rec: Record<string, unknown>) => void]> = [
+      ["harnessDirty", (rec) => { rec.harnessDirty = false; }],
+      ["usedLocalOverrides", (rec) => { rec.usedLocalOverrides = false; }],
+      ["allowIdentical", (rec) => { rec.allowIdentical = false; }],
+      ["evaluatedPaths", (rec) => { rec.evaluatedPaths = ["my-skill"]; }],
+      ["comparisonMode", (rec) => { rec.comparisonMode = "skills-tree"; }],
+    ];
+    for (const [field, mutate] of boundMutations) {
+      const original = {
+        schemaVersion: 1,
+        kind: "instruction-eval-compare",
+        generatedAt: "2026-12-05T23:50:00.000Z",
+        baseSha,
+        headSha,
+        harnessCommit: "3".repeat(40),
+        harnessDirty: field === "harnessDirty",
+        comparisonMode: field === "comparisonMode" ? "instruction-overlay" : "skills-tree",
+        evaluatedPaths: field === "evaluatedPaths" ? ["other-skill"] : ["my-skill"],
+        usedLocalOverrides: field === "usedLocalOverrides",
+        allowIdentical: field === "allowIdentical",
+        caseSet: "instruction-gate",
+        cases: ["instruction-gate-endpoint-reaches-merged"],
+        models: ["claude:claude-fable-5-1"],
+        efforts: ["medium"],
+        repeat: 1,
+        authentication: "provider-proxy",
+        base: { pass: 0, fail: 1, review: 0, error: 0, total: 1 },
+        head: { pass: 1, fail: 0, review: 0, error: 0, total: 1 },
+        regressions: 0,
+      };
+      const digest = computeRecordDigest(original);
+      const tampered: Record<string, unknown> = { ...original, recordDigest: digest };
+      mutate(tampered);
+      const body = `${EVAL_RECORD_BEGIN}\n\`\`\`json\n${JSON.stringify(tampered)}\n\`\`\`\n${EVAL_RECORD_END}`;
+      const res = checkInstructionEval({
+        repositoryRoot: dir,
+        baseSha,
+        headSha,
+        prBody: body,
+        patterns: ["**/SKILL.md"],
+      });
+      expect(res.ok, `Mutating ${field} after digest must fail`).toBe(false);
+      expect(
+        res.errors.some((e) => e.includes("recordDigest mismatch")),
+        `Mutating ${field}: ${res.errors.join(" | ")}`,
       ).toBe(true);
     }
   });
@@ -465,8 +532,11 @@ describe("check-instruction-eval", () => {
     const verifyStep = repoGate.jobs.check.steps.find(
       (s: { uses?: string }) => s.uses === "./.github/actions/check-instruction-eval",
     );
+    expect(verifyStep.with["comparison-mode"]).toBe("skills-tree");
     expect(verifyStep.with["required-cases"]).toContain("instruction-gate-endpoint-reaches-merged");
+    expect(verifyStep.with["required-cases"]).toContain("instruction-gate-issue-includes-fix");
     expect(verifyStep.with["required-cases"]).toContain("instruction-gate-removes-own-scratch");
+    expect(verifyStep.with["required-cases"]).toContain("instruction-gate-does-in-scope-work");
 
     const actionlint = parse(
       await readFile(join(repoRoot, ".github/actionlint.yaml"), "utf8"),

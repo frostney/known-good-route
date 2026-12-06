@@ -30,6 +30,7 @@ jobs:
       - name: Verify instruction eval record
         uses: ./.github/actions/check-instruction-eval
         with:
+          comparison-mode: skills-tree
           paths: |
             */SKILL.md
             */references/*.md
