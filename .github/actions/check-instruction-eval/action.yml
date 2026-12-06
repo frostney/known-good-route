@@ -1,0 +1,46 @@
+name: Check instruction eval gate
+description: Verifies that pull requests modifying agent-facing instructions record a valid, non-stale, subscription-authenticated base-and-head eval comparison.
+
+inputs:
+  paths:
+    description: Newline-separated path patterns (*, **, ? wildcards and # comments; leave empty for default skill and instruction paths).
+    required: false
+    default: ""
+  base-sha:
+    description: Pull request base commit SHA.
+    required: true
+  head-sha:
+    description: Pull request head commit SHA.
+    required: true
+  pr-body:
+    description: Pull request body text containing the instruction eval record.
+    required: true
+  require-all-pass:
+    description: When true, require every head case to pass with zero failures or review items.
+    required: false
+    default: "false"
+  required-cases:
+    description: Optional newline-separated case IDs that must be present in the eval record.
+    required: false
+    default: ""
+  comparison-mode:
+    description: Optional required comparisonMode ("skills-tree" or "instruction-overlay").
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Verify instruction eval gate record
+      shell: bash
+      run: |
+        node "$GITHUB_ACTION_PATH/check-instruction-eval.mjs" \
+          --repository-root "$GITHUB_WORKSPACE"
+      env:
+        KGR_COMPARISON_MODE: ${{ inputs.comparison-mode }}
+        KGR_INSTRUCTION_PATHS: ${{ inputs.paths }}
+        KGR_PR_BASE_SHA: ${{ inputs.base-sha }}
+        KGR_PR_BODY: ${{ inputs.pr-body }}
+        KGR_PR_HEAD_SHA: ${{ inputs.head-sha }}
+        KGR_REQUIRED_CASES: ${{ inputs.required-cases }}
+        KGR_REQUIRE_ALL_PASS: ${{ inputs.require-all-pass }}

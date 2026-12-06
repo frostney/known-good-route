@@ -5,10 +5,11 @@
   "scripts": {
     "check": "bun run typecheck && bun run test && python3 agent-writing/scripts/check_prose.py && python3 -m unittest discover -s agent-writing/tests && python3 -m unittest discover -s address-feedback/tests && python3 -m unittest discover -s agent-behavior-audit/tests && python3 -m unittest discover -s delivery-wait/tests && python3 -m unittest discover -s milestone-rush/tests && python3 -m unittest discover -s git-workflow/tests && python3 -m unittest discover -s template-check/tests && python3 -m unittest discover -s code-review/tests && python3 -m unittest discover -s tests && bun run eval:dry",
     "eval": "bun run evals/run.ts",
+    "eval:compare": "bun run evals/compare.ts",
     "eval:dry": "bun run evals/run.ts --dry-run",
     "eval:calibrate-judge": "bun run evals/judge-calibration.ts",
     "eval:format-calibration": "bun run evals/format-calibration.ts",
-    "test": "bun test --timeout 120000 && bun test --timeout 120000 ./.github/actions/update-project-skills/",
+    "test": "bun test --timeout 120000 && bun test --timeout 120000 ./.github/actions/update-project-skills/ && bun test --timeout 120000 ./.github/actions/check-instruction-eval/",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

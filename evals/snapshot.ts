@@ -114,6 +114,8 @@ export const harnessSupportFiles = [
   // The harness generates each fixture's AGENTS.md block with this generator.
   ".github/actions/update-project-skills/agents-block.mjs",
   ".github/actions/update-project-skills/agents-block.d.mts",
+  ".github/actions/check-instruction-eval/check-instruction-eval.mjs",
+  ".github/actions/check-instruction-eval/check-instruction-eval.d.mts",
 ];
 export async function freezeSnapshot(
   snapshot: string,

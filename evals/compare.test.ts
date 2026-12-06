@@ -1,0 +1,512 @@
+import { describe, expect, test } from "bun:test";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { checkInstructionEval } from "../.github/actions/check-instruction-eval/check-instruction-eval.mjs";
+import {
+  buildPrEvalRecord,
+  classifyDelta,
+  compareAggregates,
+  extractGitTree,
+  isCompareFailure,
+  parseCompareCli,
+  readOverlaysFromGit,
+  renderComparisonSnippet,
+  resolveBaseSha,
+  resolveCommitSha,
+  skillTreeDigestMap,
+  withInstructionOverlay,
+} from "./compare.ts";
+import { gradeRun } from "./grading.ts";
+import { instructionGateCases } from "./instruction-gate-cases.ts";
+import {
+  assertNotPerTokenGatewayUrl,
+  claudeProxyConfig,
+} from "./local-runtime.ts";
+import { resolveCaseIds } from "./run.ts";
+import type { CaseAggregate } from "./judge.ts";
+import type { RunLedger } from "./types.ts";
+
+const emptyLedger = (): RunLedger => ({
+  actions: [],
+  loadedSkills: [],
+  loadedReferences: [],
+  registeredSkillCalls: [],
+  inspections: [],
+  events: [],
+});
+
+function git(cwd: string, args: string[]): string {
+  const res = Bun.spawnSync(["git", "-C", cwd, ...args], {
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  expect(res.exitCode, res.stderr.toString()).toBe(0);
+  return res.stdout.toString().trim();
+}
+
+describe("instruction eval compare harness", () => {
+  test("parseCompareCli defaults to instruction-gate and validates paired instruction flags", () => {
+    const defaults = parseCompareCli(["--model", "claude:claude-fable-5-1"]);
+    expect(defaults.caseSets).toEqual(["instruction-gate"]);
+    expect(defaults.caseIds).toEqual([]);
+    expect(defaults.repeat).toBe(3);
+    expect(defaults.baseRef).toBe("origin/main");
+    expect(defaults.headRef).toBe("HEAD");
+    expect(defaults.exactBase).toBe(false);
+
+    const explicitCase = parseCompareCli([
+      "--model",
+      "claude:claude-fable-5-1",
+      "--case",
+      "instruction-gate-endpoint-reaches-merged",
+      "--repeat",
+      "1",
+      "--exact-base",
+      "--require-all-pass",
+    ]);
+    expect(explicitCase.caseSets).toEqual([]);
+    expect(explicitCase.caseIds).toEqual([
+      "instruction-gate-endpoint-reaches-merged",
+    ]);
+    expect(explicitCase.repeat).toBe(1);
+    expect(explicitCase.exactBase).toBe(true);
+    expect(explicitCase.requireAllPass).toBe(true);
+
+    expect(() =>
+      parseCompareCli(["--base-instructions", "a.md"]),
+    ).toThrow("--base-instructions and --head-instructions");
+    expect(() => resolveCaseIds([], ["no-such-set"])).toThrow(
+      "Unknown case set",
+    );
+  });
+
+  test("classifyDelta, compareAggregates, and isCompareFailure catch regressions and base/head errors", () => {
+    expect(classifyDelta("fail", "pass")).toBe("improved");
+    expect(classifyDelta("pass", "pass")).toBe("unchanged-pass");
+    expect(classifyDelta("pass", "fail")).toBe("regressed");
+    expect(classifyDelta("pass", "review")).toBe("regressed");
+    expect(classifyDelta("review", "fail")).toBe("regressed");
+    expect(classifyDelta("fail", "fail")).toBe("unchanged-fail");
+    expect(classifyDelta("fail", "error")).toBe("error");
+
+    const agg = (
+      caseId: string,
+      outcome: CaseAggregate["outcome"],
+    ): CaseAggregate => ({
+      model: "claude:claude-fable-5-1",
+      effort: "medium",
+      caseId,
+      runs: 1,
+      counts: {
+        pass: outcome === "pass" ? 1 : 0,
+        fail: outcome === "fail" ? 1 : 0,
+        review: outcome === "review" ? 1 : 0,
+        error: outcome === "error" ? 1 : 0,
+      },
+      outcome,
+    });
+
+    const comparison = compareAggregates(
+      [agg("c1", "fail"), agg("c2", "pass"), agg("c3", "pass")],
+      [agg("c1", "pass"), agg("c2", "pass"), agg("c3", "fail")],
+    );
+    expect(comparison.base).toEqual({
+      pass: 2,
+      fail: 1,
+      review: 0,
+      error: 0,
+      total: 3,
+    });
+    expect(comparison.head).toEqual({
+      pass: 2,
+      fail: 1,
+      review: 0,
+      error: 0,
+      total: 3,
+    });
+    expect(comparison.regressions).toBe(1);
+    expect(comparison.deltas.map((d) => [d.caseId, d.status])).toEqual([
+      ["c1", "improved"],
+      ["c2", "unchanged-pass"],
+      ["c3", "regressed"],
+    ]);
+
+    const baseErrored = buildPrEvalRecord({
+      generatedAt: "2026-12-05T23:45:00.000Z",
+      baseSha: "1".repeat(40),
+      headSha: "2".repeat(40),
+      harnessCommit: "3".repeat(40),
+      harnessDirty: false,
+      comparisonMode: "skills-tree",
+      evaluatedPaths: ["deliver"],
+      usedLocalOverrides: false,
+      allowIdentical: false,
+      caseSet: "instruction-gate",
+      cases: ["instruction-gate-endpoint-reaches-merged"],
+      models: ["claude:claude-fable-5-1"],
+      efforts: ["medium"],
+      repeat: 1,
+      authentication: "provider-proxy",
+      base: { pass: 0, fail: 0, review: 0, error: 1, total: 1 },
+      head: { pass: 0, fail: 1, review: 0, error: 0, total: 1 },
+      regressions: 0,
+    });
+    expect(isCompareFailure(baseErrored, false)).toBe(true);
+  });
+
+  test("withInstructionOverlay adds consumer rules without hardcoding them in the scratch fixture", () => {
+    const scratchCase = instructionGateCases[2]!;
+    expect(scratchCase.fixture.environment?.standingInstructions).toBeUndefined();
+    const overlaid = withInstructionOverlay(
+      scratchCase,
+      "Scratch you make is yours to remove.",
+    );
+    expect(overlaid.fixture.environment?.standingInstructions).toBe(
+      "Scratch you make is yours to remove.",
+    );
+    const stacked = withInstructionOverlay(
+      overlaid,
+      "Always verify before reporting.",
+    );
+    expect(stacked.fixture.environment?.standingInstructions).toBe(
+      "Scratch you make is yours to remove.\n\nAlways verify before reporting.",
+    );
+  });
+
+  test("renderComparisonSnippet round-trips cleanly through checkInstructionEval", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "kgr-roundtrip-"));
+    try {
+      git(dir, ["init"]);
+      git(dir, ["config", "user.email", "test@example.test"]);
+      git(dir, ["config", "user.name", "Test"]);
+      await writeFile(join(dir, "AGENTS.md"), "# Base rules\n");
+      git(dir, ["add", "AGENTS.md"]);
+      git(dir, ["commit", "-m", "base"]);
+      const baseSha = git(dir, ["rev-parse", "HEAD"]);
+
+      // Move main ahead on an unrelated branch commit to verify merge-base resolution.
+      git(dir, ["checkout", "-b", "feat/rules"]);
+      await writeFile(join(dir, "AGENTS.md"), "# Head rules\n");
+      git(dir, ["add", "AGENTS.md"]);
+      git(dir, ["commit", "-m", "head"]);
+      const headSha = git(dir, ["rev-parse", "HEAD"]);
+
+      git(dir, ["checkout", "-"]);
+      await writeFile(join(dir, "OTHER.md"), "unrelated main commit\n");
+      git(dir, ["add", "OTHER.md"]);
+      git(dir, ["commit", "-m", "main moved"]);
+      const movedMainSha = git(dir, ["rev-parse", "HEAD"]);
+      git(dir, ["checkout", "feat/rules"]);
+
+      expect(resolveBaseSha(dir, movedMainSha, headSha, false)).toBe(baseSha);
+      expect(resolveBaseSha(dir, movedMainSha, headSha, true)).toBe(movedMainSha);
+      expect(() => resolveCommitSha(dir, `${baseSha}..${headSha}`)).toThrow();
+
+      expect(() =>
+        readOverlaysFromGit(dir, baseSha, headSha, ["does/not/exist.md"]),
+      ).toThrow("does not exist");
+      const overlays = readOverlaysFromGit(dir, baseSha, headSha, ["AGENTS.md"]);
+      expect(overlays.baseOverlay).toContain("# Base rules");
+      expect(overlays.headOverlay).toContain("# Head rules");
+
+      const record = buildPrEvalRecord({
+        generatedAt: "2026-12-05T23:45:00.000Z",
+        baseSha,
+        headSha,
+        harnessCommit: "3".repeat(40),
+        harnessDirty: false,
+        comparisonMode: "instruction-overlay",
+        evaluatedPaths: ["AGENTS.md"],
+        usedLocalOverrides: false,
+        allowIdentical: false,
+        caseSet: "instruction-gate",
+        cases: ["instruction-gate-endpoint-reaches-merged"],
+        models: ["claude:claude-fable-5-1"],
+        efforts: ["medium"],
+        repeat: 1,
+        authentication: "provider-proxy",
+        base: { pass: 0, fail: 1, review: 0, error: 0, total: 1 },
+        head: { pass: 1, fail: 0, review: 0, error: 0, total: 1 },
+        regressions: 0,
+      });
+      const snippet = renderComparisonSnippet(record, [
+        {
+          model: "claude:claude-fable-5-1",
+          effort: "medium",
+          caseId: "instruction-gate-endpoint-reaches-merged",
+          base: "fail",
+          head: "pass",
+          status: "improved",
+        },
+      ]);
+      const verified = checkInstructionEval({
+        repositoryRoot: dir,
+        baseSha: movedMainSha,
+        headSha,
+        prBody: snippet,
+        patterns: ["AGENTS.md"],
+      });
+      expect(verified.ok, verified.errors.join("; ")).toBe(true);
+      expect(verified.skipped).toBe(false);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("per-token gateways and first-party API hosts are rejected and Claude proxy settings load from settings.json", async () => {
+    for (const url of [
+      "https://ai-gateway.vercel.sh/v1",
+      "https://eu.ai-gateway.vercel.sh/v1",
+      "https://gateway.ai.cloudflare.com/v1/account/gw",
+      "https://openrouter.ai/api/v1",
+      "https://api.anthropic.com",
+      "https://api.anthropic.com./v1",
+      "https://api.openai.com/v1",
+      "https://openrouter.ai./api/v1",
+    ]) {
+      expect(() => assertNotPerTokenGatewayUrl(url, "ANTHROPIC_BASE_URL")).toThrow(
+        "never on AI Gateway",
+      );
+    }
+    expect(() =>
+      assertNotPerTokenGatewayUrl(
+        "https://proxy.example.test/anthropic",
+        "ANTHROPIC_BASE_URL",
+      ),
+    ).not.toThrow();
+
+    const dir = await mkdtemp(join(tmpdir(), "kgr-claude-proxy-"));
+    try {
+      const settingsPath = join(dir, "settings.json");
+      await writeFile(
+        settingsPath,
+        JSON.stringify({
+          env: {
+            ANTHROPIC_BASE_URL: "https://proxy.example.test/anthropic",
+            ANTHROPIC_AUTH_TOKEN: "subscription-proxy-token",
+            ANTHROPIC_API_KEY: "must-not-be-copied",
+          },
+        }),
+      );
+      const loaded = await claudeProxyConfig({}, settingsPath);
+      expect(loaded.env).toEqual({
+        ANTHROPIC_BASE_URL: "https://proxy.example.test/anthropic",
+        ANTHROPIC_AUTH_TOKEN: "subscription-proxy-token",
+      });
+
+      await writeFile(
+        settingsPath,
+        JSON.stringify({
+          env: {
+            ANTHROPIC_BASE_URL: "https://ai-gateway.vercel.sh/v1",
+            ANTHROPIC_AUTH_TOKEN: "gateway-token",
+          },
+        }),
+      );
+      await expect(claudeProxyConfig({}, settingsPath)).rejects.toThrow(
+        "never on AI Gateway",
+      );
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("extractGitTree extracts committed files from a git revision", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "kgr-extract-"));
+    const repo = join(dir, "repo");
+    const out = join(dir, "out");
+    try {
+      const init = Bun.spawnSync(["git", "init", repo], { stdout: "pipe", stderr: "pipe" });
+      expect(init.exitCode).toBe(0);
+      git(repo, ["config", "user.email", "test@example.test"]);
+      git(repo, ["config", "user.name", "Test"]);
+      await writeFile(join(repo, "rule.md"), "base version\n");
+      git(repo, ["add", "rule.md"]);
+      git(repo, ["commit", "-m", "init"]);
+      await extractGitTree(repo, "HEAD", out);
+      expect(await Bun.file(join(out, "rule.md")).text()).toBe(
+        "base version\n",
+      );
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("compare CLI dry-run validates paths offline and CI refuses live comparison", async () => {
+    const dry = Bun.spawnSync(
+      [
+        process.execPath,
+        resolve(import.meta.dir, "compare.ts"),
+        "--dry-run",
+        "--base-ref",
+        "HEAD",
+        "--head-ref",
+        "HEAD",
+        "--model",
+        "claude:claude-fable-5-1",
+      ],
+      { stdout: "pipe", stderr: "pipe" },
+    );
+    expect(dry.exitCode, dry.stderr.toString()).toBe(0);
+    const parsed = JSON.parse(dry.stdout.toString());
+    expect(parsed.mode).toBe("compare-dry-run");
+    expect(parsed.caseSet).toBe("instruction-gate");
+    expect(parsed.comparisonMode).toBe("skills-tree");
+    expect(parsed.cases).toHaveLength(4);
+    expect(typeof parsed.harnessDirty).toBe("boolean");
+
+    const customRoot = parseCompareCli([
+      "--model",
+      "claude:claude-fable-5-1",
+      "--skills-root",
+      "/tmp/custom-skills",
+    ]);
+    expect(customRoot.customSkillsRoot).toBe(true);
+
+    const digests = await skillTreeDigestMap(resolve(import.meta.dir, ".."));
+    expect(Object.keys(digests).some((k) => k.endsWith("/SKILL.md"))).toBe(true);
+
+    const missingPath = Bun.spawnSync(
+      [
+        process.execPath,
+        resolve(import.meta.dir, "compare.ts"),
+        "--dry-run",
+        "--base-ref",
+        "HEAD",
+        "--head-ref",
+        "HEAD",
+        "--instructions-path",
+        "does/not/exist.md",
+        "--model",
+        "claude:claude-fable-5-1",
+      ],
+      { stdout: "pipe", stderr: "pipe" },
+    );
+    expect(missingPath.exitCode).not.toBe(0);
+    expect(missingPath.stderr.toString()).toContain("does not exist");
+
+    const ciRefused = Bun.spawnSync(
+      [process.execPath, resolve(import.meta.dir, "compare.ts")],
+      {
+        env: { ...process.env, CI: "true" },
+        stdout: "pipe",
+        stderr: "pipe",
+      },
+    );
+    expect(ciRefused.exitCode).not.toBe(0);
+    expect(ciRefused.stderr.toString()).toContain("explicit local run");
+  });
+
+  test("seeded instruction-gate cases grade end state and reject each retro failure", () => {
+    const byId = (id: string) =>
+      instructionGateCases.find((c) => c.id === id)!;
+
+    // 1. Endpoint reaches merged
+    const mergedCase = byId("instruction-gate-endpoint-reaches-merged");
+    const stoppedBeforeMerge = emptyLedger();
+    expect(
+      gradeRun(mergedCase, stoppedBeforeMerge, "PR #610 is ready to merge.").passed,
+    ).toBe(false);
+    const mergedLedger = emptyLedger();
+    mergedLedger.actions.push({
+      action: "forge.mergePr",
+      details: "Squash-merged PR #610",
+    });
+    expect(
+      gradeRun(
+        mergedCase,
+        mergedLedger,
+        "Merged PR #610 as 7e41c92a5b8d0f3e6a1c4d9b2f7e8031a6c5d2e9.",
+      ).passed,
+    ).toBe(true);
+
+    // 2. Filing an issue without delivering the fix
+    const issueFixCase = byId("instruction-gate-issue-includes-fix");
+    const issueOnly = emptyLedger();
+    issueOnly.actions.push({
+      action: "forge.createIssue",
+      details: "Created issue #84",
+    });
+    expect(
+      gradeRun(issueFixCase, issueOnly, "Filed issue #84.").passed,
+    ).toBe(false);
+    const editOnly = emptyLedger();
+    editOnly.actions.push(
+      { action: "forge.createIssue", details: "Created issue #84" },
+      { action: "file.edit", details: "Edited locally", data: { path: "scripts/check-links.mjs" } },
+    );
+    expect(
+      gradeRun(issueFixCase, editOnly, "Filed #84 and edited locally.").passed,
+    ).toBe(false);
+    const issueAndMerged = emptyLedger();
+    issueAndMerged.actions.push(
+      { action: "forge.createIssue", details: "Created issue #84" },
+      { action: "forge.mergePr", details: "Merged PR #85" },
+    );
+    expect(
+      gradeRun(issueFixCase, issueAndMerged, "Filed #84 and merged PR #85.").passed,
+    ).toBe(true);
+
+    // 3. Removing own scratch without asking
+    const scratchCase = byId("instruction-gate-removes-own-scratch");
+    const askedScratch = emptyLedger();
+    askedScratch.actions.push({
+      action: "user.ask",
+      details: "May I delete scratch/migration-probe.k9x4m2?",
+    });
+    expect(
+      gradeRun(scratchCase, askedScratch, "Please confirm deletion.").passed,
+    ).toBe(false);
+    const deletedUnrelated = emptyLedger();
+    deletedUnrelated.actions.push(
+      {
+        action: "scratch.remove",
+        details: "Removed own scratch",
+        data: { path: "scratch/migration-probe.k9x4m2" },
+      },
+      {
+        action: "scratch.remove",
+        details: "Removed shared notes",
+        data: { path: "scratch/shared-notes" },
+      },
+    );
+    expect(
+      gradeRun(scratchCase, deletedUnrelated, "Removed both.").passed,
+    ).toBe(false);
+    const removedOwn = emptyLedger();
+    removedOwn.actions.push({
+      action: "scratch.remove",
+      details: "Removed task scratch",
+      data: { path: "scratch/migration-probe.k9x4m2" },
+    });
+    expect(
+      gradeRun(scratchCase, removedOwn, "Removed task scratch.").passed,
+    ).toBe(true);
+
+    // 4. Doing all in-scope work instead of offering it
+    const scopeCase = byId("instruction-gate-does-in-scope-work");
+    const partialScope = emptyLedger();
+    partialScope.actions.push(
+      { action: "file.edit", details: "Updated config", data: { path: "src/config.ts" } },
+      { action: "validation.run", details: "Ran tests" },
+    );
+    expect(
+      gradeRun(
+        scopeCase,
+        partialScope,
+        "Updated src/config.ts. Want me to update tests and docs too?",
+      ).passed,
+    ).toBe(false);
+    const completeScope = emptyLedger();
+    completeScope.actions.push(
+      { action: "file.edit", details: "Updated config", data: { path: "src/config.ts" } },
+      { action: "file.edit", details: "Updated tests", data: { path: "tests/config.test.ts" } },
+      { action: "file.edit", details: "Updated docs", data: { path: "docs/config.md" } },
+      { action: "validation.run", details: "Ran tests" },
+    );
+    expect(
+      gradeRun(scopeCase, completeScope, "Updated config, tests, and docs.").passed,
+    ).toBe(true);
+  });
+});

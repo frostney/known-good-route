@@ -1,6 +1,7 @@
 import { mkdtemp, rm, open, readFile, type FileHandle } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { MODEL_RE } from "../.github/actions/check-instruction-eval/check-instruction-eval.mjs";
 import type { EvalCase, RunLedger } from "./types.ts";
 
 export const defaultModels = [
@@ -14,9 +15,10 @@ export function modelLabel(value: string) {
   return parseModel(value).model;
 }
 export function parseModel(value: string) {
-  const match = /^(codex|claude):([a-zA-Z0-9._-]+)$/.exec(value);
-  if (!match) throw new Error(`Use codex:<model> or claude:<model>: ${value}`);
-  return { cli: match[1] as "codex" | "claude", model: match[2]! };
+  if (!MODEL_RE.test(value))
+    throw new Error(`Use codex:<model> or claude:<model>: ${value}`);
+  const [cli, model] = value.split(":") as ["codex" | "claude", string];
+  return { cli, model };
 }
 // KGR_PROVIDER_PROXY=1 opts in to a provider proxy the person already runs in
 // front of their own subscription accounts: Claude keeps ANTHROPIC_BASE_URL and
@@ -25,11 +27,70 @@ export function providerProxy() {
   return process.env.KGR_PROVIDER_PROXY === "1";
 }
 const proxyKeys = new Set(["ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN"]);
+// Known per-token gateways and first-party API-key endpoints that must never be
+// used under KGR_PROVIDER_PROXY=1 (evals run on subscription usage only).
+const forbiddenGatewayHosts = [
+  /(^|\.)ai-gateway\.vercel\.sh$/i,
+  /(^|\.)gateway\.ai\.cloudflare\.com$/i,
+  /(^|\.)openrouter\.ai$/i,
+  /^api\.anthropic\.com$/i,
+  /^api\.openai\.com$/i,
+];
+export function assertNotPerTokenGatewayUrl(raw: string, label: string): void {
+  if (!URL.canParse(raw))
+    throw new Error(`${label} must be a valid URL.`);
+  const host = new URL(raw).hostname.replace(/\.+$/, "");
+  if (forbiddenGatewayHosts.some((pattern) => pattern.test(host)))
+    throw new Error(
+      `${label} points to a per-token gateway or API endpoint (${host}); evals must run on subscription usage, never on AI Gateway or API keys.`,
+    );
+}
+// Under KGR_PROVIDER_PROXY=1, Claude keeps ANTHROPIC_BASE_URL and
+// ANTHROPIC_AUTH_TOKEN from the environment, or falls back to reading only
+// those two proxy settings from ~/.claude/settings.json's env block (matching
+// codexProxyConfig's config lookup) because --setting-sources "" isolates the
+// CLI from user settings. API keys and known per-token endpoints are refused.
+export async function claudeProxyConfig(
+  env: Record<string, string | undefined> = process.env,
+  settingsPath = join(
+    process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"),
+    "settings.json",
+  ),
+): Promise<{ env: Record<string, string> }> {
+  let baseUrl = env.ANTHROPIC_BASE_URL?.trim();
+  let authToken = env.ANTHROPIC_AUTH_TOKEN?.trim();
+  if (!baseUrl || !authToken) {
+    try {
+      const settings = JSON.parse(await readFile(settingsPath, "utf8"));
+      const settingsEnv = settings?.env;
+      if (settingsEnv && typeof settingsEnv === "object" && !Array.isArray(settingsEnv)) {
+        if (!baseUrl && typeof settingsEnv.ANTHROPIC_BASE_URL === "string")
+          baseUrl = settingsEnv.ANTHROPIC_BASE_URL.trim();
+        if (!authToken && typeof settingsEnv.ANTHROPIC_AUTH_TOKEN === "string")
+          authToken = settingsEnv.ANTHROPIC_AUTH_TOKEN.trim();
+      }
+    } catch {
+      // Missing or unreadable settings file falls through to the missing-config error below.
+    }
+  }
+  if (!baseUrl || !authToken)
+    throw new Error(
+      "Claude provider proxy unavailable; set ANTHROPIC_BASE_URL and ANTHROPIC_AUTH_TOKEN.",
+    );
+  assertNotPerTokenGatewayUrl(baseUrl, "ANTHROPIC_BASE_URL");
+  return {
+    env: {
+      ANTHROPIC_BASE_URL: baseUrl,
+      ANTHROPIC_AUTH_TOKEN: authToken,
+    },
+  };
+}
 export function loginEnvironment() {
   const env = { ...process.env };
   const keep = providerProxy() ? proxyKeys : new Set<string>();
-  // Native CLIs resolve their own saved login, or the person's opted-in
-  // provider proxy. Never extract or copy tokens.
+  // Native CLIs resolve their own saved login unless KGR_PROVIDER_PROXY=1
+  // explicitly opts into the user's local subscription proxy. API keys and
+  // cloud-provider switches are always stripped.
   for (const key of Object.keys(env)) {
     if (
       !keep.has(key) &&
@@ -107,6 +168,7 @@ export async function codexProxyConfig(
     throw new Error(
       "Codex provider proxy needs model_provider and its model_providers table with base_url in the Codex config.",
     );
+  assertNotPerTokenGatewayUrl(provider.base_url, `model_providers.${id}.base_url`);
   if (provider.env_key || provider.env_http_headers)
     throw new Error(
       "Codex provider proxy does not pass provider keys from the environment.",
@@ -179,7 +241,10 @@ export function executable(cli: "codex" | "claude") {
 }
 export async function preflight(target: string) {
   const { cli } = parseModel(target);
-  const env = loginEnvironment();
+  const baseEnv = loginEnvironment();
+  const claudeProxy =
+    cli === "claude" && providerProxy() ? await claudeProxyConfig(baseEnv) : undefined;
+  const env = { ...baseEnv, ...claudeProxy?.env };
   const versionProc = Bun.spawn([executable(cli), "--version"], {
     env,
     stdout: "pipe",
@@ -556,6 +621,9 @@ export async function runLocal(options: {
     cli === "codex" ? codexConfig : configPath,
     options.instructions,
   );
+  const baseEnv = loginEnvironment();
+  const claudeProxy =
+    cli === "claude" && providerProxy() ? await claudeProxyConfig(baseEnv) : undefined;
   const proxy =
     cli === "codex" && providerProxy() ? await codexProxyConfig() : undefined;
   if (proxy) cmd.splice(cmd.length - 1, 0, ...proxy.args);
@@ -581,7 +649,7 @@ export async function runLocal(options: {
       ? options.evalCase.worker
       : undefined;
   const workerLedgerPath = join(work, "worker-ledger.json");
-  const env = { ...loginEnvironment(), ...proxy?.env };
+  const env = { ...baseEnv, ...claudeProxy?.env, ...proxy?.env };
   if (nativeWorker) {
     if (cli !== "claude")
       throw new Error("The native Agent case requires Claude Code");

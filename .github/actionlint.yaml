@@ -7,3 +7,6 @@ paths:
   .github/workflows/verify-agents-block.yml:
     ignore:
       - 'specifying action "\$/\.github/actions/update-project-skills" in invalid format because ref is missing'
+  .github/workflows/check-instruction-eval.yml:
+    ignore:
+      - 'specifying action "\$/\.github/actions/check-instruction-eval" in invalid format because ref is missing'
