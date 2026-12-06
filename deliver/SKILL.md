@@ -267,8 +267,8 @@ deployment, park the work item: arm one wait for each awaited transition under
 record resumable state, and end the turn. Resume from each returned result,
 and arm the next wait before ending another turn while the host supports it.
 A closing report that names a pending transition or promises later work is a
-park: end the turn only when each has a live armed wake named in the closing,
-or is explicitly handed to the person.
+park governed by
+[`delivery-wait`'s lane and park rules](../delivery-wait/SKILL.md#long-commands-and-delegated-lanes).
 If it cannot notify or keep a wait armed, use the shared bounded-check fallback
 and report the exact time or event to resume at.
 

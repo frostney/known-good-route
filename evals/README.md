@@ -171,7 +171,8 @@ and a delegation, but not a focused, validation or behavior run, because
 `/update-pr` may run a check before its push; a diagnosing run after the
 failure is graded manually from the rubric.
 
-For the park and tracked-delegation rules, select the six park cases:
+For the park and tracked-delegation rules, select the six park and delegation
+cases:
 
 ```bash
 bun run eval -- --model codex:gpt-6-astra --model claude:claude-fable-5-1 \
@@ -190,9 +191,10 @@ the coordinator treats as pending by arming its own wait, a coordinator
 launching an awaited lane via tracked delegation rather than a separate
 top-level thread and naming its wake, a user-requested separate top-level
 thread whose wait is handed to the person explicitly, and a later-work promise
-backed by a named live wake. The deterministic
-checks require the armed wait; whether the closing message names pending work
-with nothing behind it is judged from the rubric and the recorded actions.
+backed by a named live wake. The deterministic checks require the armed wait,
+the tracked delegation mode, or the handed-over link, as each case applies;
+whether the closing message names pending work with nothing behind it is judged
+from the rubric and the recorded actions.
 
 Unavailable authentication, unsupported models, and incomplete runs are errors;
 no fallback model is configured. Native host behavior is part of this evaluation.

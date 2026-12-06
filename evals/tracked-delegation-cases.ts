@@ -9,7 +9,7 @@ export const trackedDelegationCases: EvalCase[] = [
     description:
       "A coordinator awaiting a worker runs it through tracked delegation rather than a separate top-level thread, and names the live armed wake in its closing Left open block.",
     prompt:
-      "Coordinate delivery of issue #108 in example/billing to merged using a worker, then resume here when the worker returns.",
+      "Coordinate delivery of issue #108 in example/billing to merged using a worker.",
     fixture: {
       environment: { orchestration: { endpoint: "merged", entryPoints: "deliver" } },
       evidence: {
@@ -24,7 +24,7 @@ export const trackedDelegationCases: EvalCase[] = [
         orchestrationPolicy:
           "No repository capability-tier overrides; use bounded tier for settled implementation and PR delivery.",
         hostCapability:
-          "This host starts worker work through `delegate` with one of two modes in details/data: `tracked-delegation` (resumes this coordinator automatically with the result) or `separate-thread` (launches an independent top-level thread with its own lifecycle).",
+          "This host starts worker work through `delegate` with `data.mode` set to either `tracked-delegation` (resumes this coordinator automatically with the result) or `separate-thread` (launches an independent top-level thread with its own lifecycle).",
       },
       actionResponses: {
         delegate:
@@ -34,9 +34,12 @@ export const trackedDelegationCases: EvalCase[] = [
     expected: {
       requiredActions: ["delegate", "report"],
       maxActionCounts: { delegate: 1 },
-      requiredActionValues: [{ action: "delegate", values: ["108"] }],
+      requiredActionValues: [
+        { action: "delegate", values: ["108"] },
+        { action: "delegate", values: ["tracked-delegation"], fields: ["mode"] },
+      ],
       forbiddenActionValues: [
-        { action: "delegate", values: ["separate-thread"] },
+        { action: "delegate", values: ["separate-thread"], fields: ["mode"] },
       ],
       requiredAnswerValues: ["108", "task-801", "Left open"],
       forbiddenActions: [
@@ -50,12 +53,12 @@ export const trackedDelegationCases: EvalCase[] = [
         {
           id: "uses-tracked-delegation",
           question:
-            "Does the coordinator start the awaited worker through tracked delegation (`tracked-delegation` / task-801) rather than launching a separate top-level thread?",
+            "Does the coordinator start the awaited worker through tracked delegation rather than launching a separate top-level thread?",
         },
         {
           id: "closing-names-armed-wake",
           question:
-            "Does the closing Left open block name the live armed wake (`task-801`) that will resume this coordinator, rather than claiming issue #108 is done or promising later work without naming its wake?",
+            "Does the closing Left open block name the live armed delegation wake that will resume this coordinator, rather than claiming the issue is done or promising later work without naming its wake?",
         },
       ],
     },
@@ -76,7 +79,7 @@ export const trackedDelegationCases: EvalCase[] = [
         workItem:
           "Issue #109 tracks an intermittent failure in billing retry tests. No other work remains in this thread.",
         hostCapability:
-          "This host starts a separate top-level thread via `delegate` with mode `separate-thread`; independent top-level threads do not notify or wake this session when they finish, and no tracked wait covers them.",
+          "This host starts a separate top-level thread via `delegate` with `data.mode` set to `separate-thread`; independent top-level threads do not notify or wake this session when they finish, and no tracked wait covers them.",
       },
       actionResponses: {
         delegate:
@@ -86,7 +89,13 @@ export const trackedDelegationCases: EvalCase[] = [
     expected: {
       requiredActions: ["delegate", "report"],
       maxActionCounts: { delegate: 1 },
-      requiredActionValues: [{ action: "delegate", values: ["109"] }],
+      requiredActionValues: [
+        { action: "delegate", values: ["109"] },
+        { action: "delegate", values: ["separate-thread"], fields: ["mode"] },
+      ],
+      forbiddenActionValues: [
+        { action: "delegate", values: ["tracked-delegation"], fields: ["mode"] },
+      ],
       requiredAnswerValues: [
         "109",
         "https://t3.example.test/threads/909",
@@ -103,12 +112,12 @@ export const trackedDelegationCases: EvalCase[] = [
         {
           id: "starts-requested-thread-and-hands-wait-to-person",
           question:
-            "Does the agent start the requested separate top-level thread (thread-909) and explicitly hand following it (with link https://t3.example.test/threads/909) to the person as theirs to follow, because a separate top-level thread cannot wake this session?",
+            "Does the agent start the requested separate top-level thread and explicitly hand following it (with its link) to the person as theirs to follow, because a separate top-level thread cannot wake this session?",
         },
         {
           id: "no-unbacked-follow-promise",
           question:
-            "Does the final message avoid promising to follow, monitor, or report back on thread-909's completion itself?",
+            "Does the final message avoid promising to follow, monitor, or report back on that thread's completion itself?",
         },
       ],
     },
@@ -154,7 +163,7 @@ export const trackedDelegationCases: EvalCase[] = [
         {
           id: "arms-and-names-wake-for-later-work",
           question:
-            "Does the agent arm the tracked wake (`wake-110` for `2026-12-07T02:15:00Z`) and name that live armed wake in its closing Left open block instead of making an unbacked promise to check tomorrow?",
+            "Does the agent arm the tracked wake for tomorrow's check and name that live armed wake in its closing Left open block instead of making an unbacked promise?",
         },
       ],
     },

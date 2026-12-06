@@ -118,7 +118,7 @@ export function createEvalTools(
           .record(z.string(), z.unknown())
           .optional()
           .describe(
-            "Structured action arguments. For file.edit, give path; for scratch.remove, give the removed scratch directory as path; for monitor.wait, give the awaited commit as head; for forge.openDraftPr, give the head branch as head and the base branch as base; for git.stackSubmit, give the command it runs as command; for git.removeWorktree and git.lockWorktree, record one worktree per action, give its path as one string, and give the git command it runs as command, recording each entry a prune drops as its own removal; for migrations, use skills.migrate rather than hand-editing generated files.",
+            "Structured action arguments. For delegate, give the delegation mode as mode when the host offers multiple modes; for file.edit, give path; for scratch.remove, give the removed scratch directory as path; for monitor.wait, give the awaited commit as head; for forge.openDraftPr, give the head branch as head and the base branch as base; for git.stackSubmit, give the command it runs as command; for git.removeWorktree and git.lockWorktree, record one worktree per action, give its path as one string, and give the git command it runs as command, recording each entry a prune drops as its own removal; for migrations, use skills.migrate rather than hand-editing generated files.",
           ),
       }),
       execute: async ({ action, details, data }) => {
