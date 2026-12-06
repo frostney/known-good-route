@@ -8,7 +8,7 @@ description: >-
 license: Unlicense OR MIT
 metadata:
   agents-role: ambient
-  agents-text: Lead with the answer in plain words, define or drop unfamiliar labels, keep the evidence, re-run checks before correcting, and end final messages with a Left open block.
+  agents-text: Lead with the answer in plain words, define or drop unfamiliar labels, keep the evidence, re-run the check behind a claim before correcting it, and end work handoffs with a Left open block.
 ---
 
 # Agent writing
