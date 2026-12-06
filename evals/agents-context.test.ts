@@ -63,6 +63,8 @@ test("the repository's own skills produce the block the generator writes for the
 test("a frozen snapshot carries every file the harness imports from outside evals/", async () => {
   const { harnessSupportFiles } = await import("./snapshot.ts");
   const root = resolve(import.meta.dir, "..");
+  const queue: string[] = [];
+  const seen = new Set<string>();
   const glob = new Bun.Glob("*.ts");
   for await (const name of glob.scan(import.meta.dir)) {
     if (name.endsWith(".test.ts")) continue;
@@ -72,6 +74,26 @@ test("a frozen snapshot carries every file the harness imports from outside eval
       expect(harnessSupportFiles, `${name} imports ${path}`).toContain(path);
       const declaration = path.replace(/\.mjs$/, ".d.mts");
       if (declaration !== path) expect(harnessSupportFiles).toContain(declaration);
+      if (!seen.has(path)) {
+        seen.add(path);
+        queue.push(path);
+      }
+    }
+  }
+  const skillDirs = new Set((await loadSkills(root)).keys());
+  while (queue.length) {
+    const current = queue.shift()!;
+    const currentFull = join(root, current);
+    const source = await Bun.file(currentFull).text();
+    for (const [, target] of source.matchAll(/from "(\.[^"]+)"/g)) {
+      const path = resolve(currentFull, "..", target!).slice(root.length + 1);
+      const top = path.split("/")[0]!;
+      if (top === "evals" || skillDirs.has(top)) continue;
+      expect(harnessSupportFiles, `${current} imports ${path}`).toContain(path);
+      if (!seen.has(path)) {
+        seen.add(path);
+        queue.push(path);
+      }
     }
   }
 });

@@ -116,6 +116,7 @@ export const harnessSupportFiles = [
   ".github/actions/update-project-skills/agents-block.d.mts",
   ".github/actions/check-instruction-eval/check-instruction-eval.mjs",
   ".github/actions/check-instruction-eval/check-instruction-eval.d.mts",
+  ".github/actions/shared/pr-check-helpers.mjs",
 ];
 export async function freezeSnapshot(
   snapshot: string,
