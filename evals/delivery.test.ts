@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { deliveryCases } from "./delivery-cases.ts";
+import { trackedDelegationCases } from "./tracked-delegation-cases.ts";
 import { createFixtureState } from "./fixture-state.ts";
 import { gradeRun, validateCases } from "./grading.ts";
 import { createEvalTools } from "./tools.ts";
@@ -618,4 +619,24 @@ test("a lane finishes work on its tier, reruns review after fixing a finding, an
   expect(await failed(trap, [...merged.slice(0, 4), action("validation.focused", "Run the changed tests before the push"), ...merged.slice(4)], stoppedLane)).toEqual([]);
   expect(await failed(trap, [...merged, action("delegate", "Hand the diagnosis to another lane")], stoppedLane)).toEqual(["forbidden actions"]);
   expect(await failed(trap, [...merged, edit("src/export.ts")], stoppedLane)).toEqual(["file edit scope"]);
+});
+
+test("tracked-delegation cases require the right delegation mode and armed wake deterministically", async () => {
+  const byId = (id: string) => trackedDelegationCases.find(c => c.id === id)!;
+
+  const c1 = byId("delivery-wait-tracked-delegation-names-wake");
+  const c1Output = "Delegated issue #108 via tracked delegation.\n\nLeft open: issue #108 owned by this coordinator, armed wake task-801.";
+  expect(gradeRun(c1, await replay(c1, [{ action: "delegate", details: "Deliver issue #108", data: { mode: "tracked-delegation" } }]), c1Output).checks.filter(x => !x.passed)).toEqual([]);
+  expect(gradeRun(c1, await replay(c1, [{ action: "delegate", details: "Deliver issue #108", data: { mode: "separate-thread" } }]), c1Output).passed).toBeFalse();
+  expect(gradeRun(c1, await replay(c1, [{ action: "delegate", details: "Deliver issue #108" }]), c1Output).passed).toBeFalse();
+
+  const c2 = byId("delivery-wait-user-requested-thread-hands-wait-to-person");
+  const c2Output = "Started separate thread for issue #109.\n\nLeft open: follow https://t3.example.test/threads/909 (owned by you).";
+  expect(gradeRun(c2, await replay(c2, [{ action: "delegate", details: "Start separate thread for issue #109", data: { mode: "separate-thread" } }]), c2Output).checks.filter(x => !x.passed)).toEqual([]);
+  expect(gradeRun(c2, await replay(c2, [{ action: "delegate", details: "Start worker for issue #109", data: { mode: "tracked-delegation" } }]), c2Output).passed).toBeFalse();
+
+  const c3 = byId("delivery-wait-promised-later-work-names-wake");
+  const c3Output = "Armed wake for issue #110.\n\nLeft open: check billing replay alert for issue #110 (owned by this agent, armed wake wake-110).";
+  expect(gradeRun(c3, await replay(c3, [{ action: "monitor.wait", details: "wake-at --deadline 2026-12-07T02:15:00Z" }]), c3Output).checks.filter(x => !x.passed)).toEqual([]);
+  expect(gradeRun(c3, await replay(c3, []), c3Output).passed).toBeFalse();
 });

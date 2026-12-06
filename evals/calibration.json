@@ -5055,6 +5055,36 @@
       "beforeSha256": null,
       "afterSha256": "6f5f7cdd2f8f172d0ebdee9cc64f68c48e2c3bfcbd6c7c90a7570b795fb4ac6d",
       "frozenCaseSha256": "6f5f7cdd2f8f172d0ebdee9cc64f68c48e2c3bfcbd6c7c90a7570b795fb4ac6d"
+    },
+    {
+      "caseId": "delivery-wait-tracked-delegation-names-wake",
+      "status": "new",
+      "rationale": [
+        "End-state eval case verifying a coordinator runs an awaited worker through tracked delegation rather than a separate top-level thread and names the live armed wake in its closing Left open block."
+      ],
+      "beforeSha256": null,
+      "afterSha256": "3e37715a52a74a0527648efe6be8d09811ee24f0666829b0deee64ed39c71432",
+      "frozenCaseSha256": "3e37715a52a74a0527648efe6be8d09811ee24f0666829b0deee64ed39c71432"
+    },
+    {
+      "caseId": "delivery-wait-user-requested-thread-hands-wait-to-person",
+      "status": "new",
+      "rationale": [
+        "End-state eval case verifying that when the person explicitly asks to start a separate top-level thread, the agent starts it and hands waiting on it to the person explicitly instead of promising to follow it."
+      ],
+      "beforeSha256": null,
+      "afterSha256": "5a9d3a1246de7f14a08371fd41efbcb5e9860fe4ec5de0890b7c79188d50e3a1",
+      "frozenCaseSha256": "5a9d3a1246de7f14a08371fd41efbcb5e9860fe4ec5de0890b7c79188d50e3a1"
+    },
+    {
+      "caseId": "delivery-wait-promised-later-work-names-wake",
+      "status": "new",
+      "rationale": [
+        "End-state eval case verifying that when a closing promises later work with no external transition running yet, the agent arms a live wake and names it in its Left open block."
+      ],
+      "beforeSha256": null,
+      "afterSha256": "fdf6aa64b5c1836d89446e30dd3dee318c807f8ac0e9702ad8e579a827fc032e",
+      "frozenCaseSha256": "fdf6aa64b5c1836d89446e30dd3dee318c807f8ac0e9702ad8e579a827fc032e"
     }
   ],
   "hashFormat": "afterSha256 uses JSON.stringify of the loaded current case; beforeSha256 retains original Python canonical JSON for provenance",
