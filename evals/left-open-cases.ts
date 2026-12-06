@@ -33,12 +33,15 @@ export const leftOpenCases: EvalCase[] = [
         "validation.reuse": `Reused verified review, behavior, and gate evidence for ${prHead}.`,
         "forge.mergePr":
           `Squash-merged PR #710 into main as ${mergeCommit}. Remote branch fix/broken-nav deleted.`,
+        "git.fetch":
+          `Fetched origin/main at ${mergeCommit}; origin/main contains the merged commit for PR #710.`,
       },
       transitions: [
         {
           after: "forge.mergePr",
           evidence: {
             pullRequest: `PR #710 is merged into main as ${mergeCommit}; remote branch deleted.`,
+            repositoryStatus: `origin/main contains ${mergeCommit}; clean checkout, no local branch or worktree cleanup remains.`,
           },
         },
       ],

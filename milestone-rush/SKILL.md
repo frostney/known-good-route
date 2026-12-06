@@ -221,5 +221,7 @@ If the milestone stays open, close with the
 [Left open block](../agent-writing/SKILL.md#end-with-a-left-open-block), naming
 the remaining work and the steps that still lead to closure. If the milestone
 closed, ask in the report whether to run `/run-retro` (invoke it only after
-explicit approval) and close with `Left open: nothing` (the optional retro offer
-is not an open item).
+explicit approval) and close with the
+[Left open block](../agent-writing/SKILL.md#end-with-a-left-open-block):
+`Left open: nothing` unless kept worktrees, preserved state, or deferred
+follow-ups remain (the optional retro offer is not an open item).

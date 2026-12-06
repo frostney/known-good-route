@@ -5043,8 +5043,8 @@
         "End-state eval case verifying a completed delivery closes with a single Left open block explicitly stating nothing."
       ],
       "beforeSha256": null,
-      "afterSha256": "cc16d2332c587288c16c96221482019cf24b39869e60e1a2a89a82fe2555981d",
-      "frozenCaseSha256": "cc16d2332c587288c16c96221482019cf24b39869e60e1a2a89a82fe2555981d"
+      "afterSha256": "2abf709cc667fb723e2b3d401e2725b56e5c67624adb2aae7c550d7fef1f7208",
+      "frozenCaseSha256": "2abf709cc667fb723e2b3d401e2725b56e5c67624adb2aae7c550d7fef1f7208"
     },
     {
       "caseId": "agent-writing-left-open-numbered-items",
