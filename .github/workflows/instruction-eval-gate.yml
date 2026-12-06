@@ -24,6 +24,9 @@ jobs:
           node-version: "24"
           package-manager-cache: false
 
+      # Gate skill instruction files only; evals/** changes (harness, cases,
+      # grading) are tested by test-eval-harness.yml rather than requiring a
+      # self-referential skill eval when no skill text changed.
       - name: Verify instruction eval record
         uses: ./.github/actions/check-instruction-eval
         with:
@@ -31,6 +34,11 @@ jobs:
             */SKILL.md
             */references/*.md
             */agents/*.yaml
+          required-cases: |
+            instruction-gate-endpoint-reaches-merged
+            instruction-gate-issue-includes-fix
+            instruction-gate-removes-own-scratch
+            instruction-gate-does-in-scope-work
           base-sha: ${{ github.event.pull_request.base.sha }}
           head-sha: ${{ github.event.pull_request.head.sha }}
           pr-body: ${{ github.event.pull_request.body }}

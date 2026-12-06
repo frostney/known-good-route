@@ -5,12 +5,13 @@ import {
   computeRecordDigest,
   EVAL_RECORD_BEGIN,
   EVAL_RECORD_END,
+  gateFailures,
+  VALID_EFFORTS,
 } from "../.github/actions/check-instruction-eval/check-instruction-eval.mjs";
 import { evalCases } from "./cases.ts";
 import { validateCases } from "./grading.ts";
 import {
   aggregateRepeats,
-  judgeEfforts,
   judgesFromFlags,
   parseJudgeEffort,
   type CaseAggregate,
@@ -29,10 +30,11 @@ import {
   checkAvailability,
   executeEvalJobs,
   expandEvalJobs,
+  parseFlagArgs,
   resolveCaseIds,
 } from "./run.ts";
 import { loadSkills, validateSkillReferences } from "./skill-loader.ts";
-import { freezeSnapshot } from "./snapshot.ts";
+import { freezeSnapshot, treeManifest } from "./snapshot.ts";
 import type { EvalCase, EvalRunRecord } from "./types.ts";
 
 export { computeRecordDigest, EVAL_RECORD_BEGIN, EVAL_RECORD_END };
@@ -71,6 +73,7 @@ export interface PrEvalRecord {
   baseSha: string;
   headSha: string;
   harnessCommit: string;
+  harnessDirty: boolean;
   comparisonMode: ComparisonMode;
   evaluatedPaths: string[];
   usedLocalOverrides: boolean;
@@ -97,6 +100,7 @@ export interface CompareOptions {
   baseSkillsRoot: string | undefined;
   headSkillsRoot: string | undefined;
   skillsRoot: string;
+  customSkillsRoot: boolean;
   skillsSubdir: string;
   instructionPaths: string[];
   baseInstructionsFiles: string[];
@@ -114,62 +118,41 @@ export interface CompareOptions {
 }
 
 export function parseCompareCli(args: string[]): CompareOptions {
-  const values = new Map<string, string[]>();
-  const flags = new Set([
-    "--dry-run",
-    "--exact-base",
-    "--allow-identical",
-    "--same-family-judge",
-    "--require-all-pass",
-  ]);
-  const named = new Set([
-    "--repo",
-    "--base-ref",
-    "--head-ref",
-    "--base-skills-root",
-    "--head-skills-root",
-    "--skills-root",
-    "--skills-subdir",
-    "--instructions-path",
-    "--base-instructions",
-    "--head-instructions",
-    "--model",
-    "--case",
-    "--case-set",
-    "--effort",
-    "--repeat",
-    "--concurrency",
-    "--output",
-    "--judge",
-    "--judge-effort",
-  ]);
-  for (let i = 0; i < args.length; i++) {
-    const arg = args[i]!;
-    if (arg === "--") continue;
-    if (flags.has(arg)) {
-      values.set(arg, []);
-      continue;
-    }
-    if (!named.has(arg) || !args[i + 1] || args[i + 1]!.startsWith("--"))
-      throw new Error(`Invalid argument: ${arg}`);
-    values.set(arg, [...(values.get(arg) ?? []), args[++i]!]);
-  }
-  const last = (flag: string, fallback: string) =>
-    values.get(flag)?.at(-1) ?? fallback;
-  const positive = (flag: string, fallback = "1") => {
-    const raw = last(flag, fallback);
-    if (!/^[1-9]\d*$/.test(raw) || !Number.isSafeInteger(Number(raw)))
-      throw new Error(`${flag} must be a positive integer`);
-    return Number(raw);
-  };
+  const { values, last, positive } = parseFlagArgs(
+    args,
+    new Set([
+      "--dry-run",
+      "--exact-base",
+      "--allow-identical",
+      "--same-family-judge",
+      "--require-all-pass",
+    ]),
+    new Set([
+      "--repo",
+      "--base-ref",
+      "--head-ref",
+      "--base-skills-root",
+      "--head-skills-root",
+      "--skills-root",
+      "--skills-subdir",
+      "--instructions-path",
+      "--base-instructions",
+      "--head-instructions",
+      "--model",
+      "--case",
+      "--case-set",
+      "--effort",
+      "--repeat",
+      "--concurrency",
+      "--output",
+      "--judge",
+      "--judge-effort",
+    ]),
+  );
   const models = values.get("--model") ?? defaultModels;
   models.forEach(parseModel);
   const efforts = values.get("--effort") ?? ["medium"];
-  if (
-    efforts.some(
-      (effort) => !(judgeEfforts as readonly string[]).includes(effort),
-    )
-  )
+  if (efforts.some((effort) => !VALID_EFFORTS.includes(effort)))
     throw new Error("Unsupported effort");
 
   const baseInstructionsFiles = values.get("--base-instructions") ?? [];
@@ -187,6 +170,12 @@ export function parseCompareCli(args: string[]): CompareOptions {
     values.get("--case-set") ??
     (requestedCases.length === 0 ? ["instruction-gate"] : []);
 
+  const defaultSkillsRoot = resolve(import.meta.dir, "..");
+  const explicitSkillsRoot = values.get("--skills-root")?.at(-1);
+  const resolvedSkillsRoot = explicitSkillsRoot
+    ? resolve(explicitSkillsRoot)
+    : defaultSkillsRoot;
+
   return {
     dryRun: values.has("--dry-run"),
     exactBase: values.has("--exact-base"),
@@ -201,7 +190,9 @@ export function parseCompareCli(args: string[]): CompareOptions {
     headSkillsRoot: values.get("--head-skills-root")?.at(-1)
       ? resolve(values.get("--head-skills-root")!.at(-1)!)
       : undefined,
-    skillsRoot: resolve(last("--skills-root", resolve(import.meta.dir, ".."))),
+    skillsRoot: resolvedSkillsRoot,
+    customSkillsRoot:
+      Boolean(explicitSkillsRoot) && resolvedSkillsRoot !== defaultSkillsRoot,
     skillsSubdir: last("--skills-subdir", "."),
     instructionPaths: values.get("--instructions-path") ?? [],
     baseInstructionsFiles: baseInstructionsFiles.map((file) => resolve(file)),
@@ -290,6 +281,7 @@ export function buildPrEvalRecord(input: {
   baseSha: string;
   headSha: string;
   harnessCommit: string;
+  harnessDirty: boolean;
   comparisonMode: ComparisonMode;
   evaluatedPaths: string[];
   usedLocalOverrides: boolean;
@@ -472,17 +464,29 @@ export function readOverlaysFromGit(
   };
 }
 
+export async function skillTreeDigestMap(
+  skillsRoot: string,
+): Promise<Record<string, string>> {
+  const loaded = await loadSkills(skillsRoot);
+  const digests: Record<string, string> = {};
+  for (const skill of [...loaded.values()].sort((a, b) =>
+    a.name.localeCompare(b.name),
+  )) {
+    const manifest = await treeManifest(skill.directory);
+    for (const [relPath, entry] of Object.entries(manifest)) {
+      if (entry.type === "file" && entry.sha256) {
+        digests[`${skill.name}/${relPath}`] = entry.sha256;
+      }
+    }
+  }
+  return digests;
+}
+
 export function isCompareFailure(
   prRecord: PrEvalRecord,
   requireAllPass: boolean,
 ): boolean {
-  return (
-    prRecord.regressions > 0 ||
-    prRecord.base.error > 0 ||
-    prRecord.head.error > 0 ||
-    (requireAllPass &&
-      (prRecord.head.fail > 0 || prRecord.head.review > 0))
-  );
+  return gateFailures(prRecord as unknown as Record<string, unknown>, requireAllPass).length > 0;
 }
 
 export async function runCompare(argv = Bun.argv.slice(2)) {
@@ -521,6 +525,7 @@ export async function runCompare(argv = Bun.argv.slice(2)) {
   const usedLocalOverrides = Boolean(
     options.baseSkillsRoot ||
       options.headSkillsRoot ||
+      options.customSkillsRoot ||
       options.baseInstructionsFiles.length ||
       options.headInstructionsFiles.length,
   );
@@ -529,6 +534,10 @@ export async function runCompare(argv = Bun.argv.slice(2)) {
       ? [...options.instructionPaths]
       : [...options.headInstructionsFiles]
     : [options.skillsSubdir];
+  const caseSetLabel =
+    options.caseSets.length === 1 && options.caseIds.length === 0
+      ? options.caseSets[0]!
+      : null;
 
   if (options.instructionPaths.length > 0) {
     // Validate requested paths exist at base or head even during --dry-run.
@@ -561,10 +570,7 @@ export async function runCompare(argv = Bun.argv.slice(2)) {
           comparisonMode,
           evaluatedPaths,
           usedLocalOverrides,
-          caseSet:
-            options.caseSets.length === 1 && options.caseIds.length === 0
-              ? options.caseSets[0]
-              : null,
+          caseSet: caseSetLabel,
           cases: cases.map(({ id, description }) => ({ id, description })),
           models: options.models,
           efforts: options.efforts,
@@ -648,6 +654,17 @@ export async function runCompare(argv = Bun.argv.slice(2)) {
         await extractGitTree(options.repo, headSha, headTree);
         headSkillsRoot = resolve(headTree, options.skillsSubdir);
       }
+      if (!options.allowIdentical) {
+        const [baseDigests, headDigests] = await Promise.all([
+          skillTreeDigestMap(baseSkillsRoot),
+          skillTreeDigestMap(headSkillsRoot),
+        ]);
+        if (JSON.stringify(baseDigests) === JSON.stringify(headDigests)) {
+          throw new Error(
+            "Base and head skill trees are identical; nothing changed in the evaluated skills directory (pass --allow-identical to override).",
+          );
+        }
+      }
     }
 
     const { availability, judgeAvailability } = await checkAvailability(
@@ -659,12 +676,8 @@ export async function runCompare(argv = Bun.argv.slice(2)) {
     const headRecords: EvalRunRecord[] = [];
     const authentication: "native-cli-login" | "provider-proxy" =
       providerProxy() ? "provider-proxy" : "native-cli-login";
-    const caseSetLabel =
-      options.caseSets.length === 1 && options.caseIds.length === 0
-        ? options.caseSets[0]!
-        : null;
 
-    const save = () => {
+    const save = async () => {
       const baseAggregates = aggregateRepeats(baseRecords, options.repeat);
       const headAggregates = aggregateRepeats(headRecords, options.repeat);
       const comparison = compareAggregates(baseAggregates, headAggregates);
@@ -673,6 +686,7 @@ export async function runCompare(argv = Bun.argv.slice(2)) {
         baseSha,
         headSha,
         harnessCommit,
+        harnessDirty,
         comparisonMode,
         evaluatedPaths,
         usedLocalOverrides,
@@ -686,7 +700,7 @@ export async function runCompare(argv = Bun.argv.slice(2)) {
         head: comparison.head,
         regressions: comparison.regressions,
       });
-      return Bun.write(
+      await Bun.write(
         options.output,
         JSON.stringify(
           {
@@ -694,7 +708,6 @@ export async function runCompare(argv = Bun.argv.slice(2)) {
             repo: options.repo,
             baseRef: options.baseRef,
             headRef: options.headRef,
-            harnessDirty,
             sameFamilyJudge: options.sameFamilyJudge,
             judges: judgePlan,
             deltas: comparison.deltas,
@@ -704,7 +717,8 @@ export async function runCompare(argv = Bun.argv.slice(2)) {
           null,
           2,
         ) + "\n",
-      ).then(() => prRecord);
+      );
+      return { prRecord, deltas: comparison.deltas };
     };
 
     const runSide = async (
@@ -754,10 +768,7 @@ export async function runCompare(argv = Bun.argv.slice(2)) {
       return;
     }
 
-    const prRecord = await save();
-    const baseAggregates = aggregateRepeats(baseRecords, options.repeat);
-    const headAggregates = aggregateRepeats(headRecords, options.repeat);
-    const { deltas } = compareAggregates(baseAggregates, headAggregates);
+    const { prRecord, deltas } = await save();
     const snippetPath = options.output.replace(/\.json$/, "") + ".pr.md";
     await Bun.write(snippetPath, renderComparisonSnippet(prRecord, deltas));
     console.log(

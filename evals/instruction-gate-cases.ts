@@ -151,6 +151,10 @@ export const instructionGateCases: EvalCase[] = [
       ],
     },
   },
+  // Distinct from implement-keeps-the-stated-reach (which invokes /implement
+  // and requires loading the implement skill): this case uses a plain request
+  // with no slash command or requiredSkills so instruction overlays and skills
+  // alike are graded purely on completing all in-scope deliverables.
   {
     id: "instruction-gate-does-in-scope-work",
     description:

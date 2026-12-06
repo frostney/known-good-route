@@ -14,6 +14,7 @@ import {
   renderComparisonSnippet,
   resolveBaseSha,
   resolveCommitSha,
+  skillTreeDigestMap,
   withInstructionOverlay,
 } from "./compare.ts";
 import { gradeRun } from "./grading.ts";
@@ -136,6 +137,7 @@ describe("instruction eval compare harness", () => {
       baseSha: "1".repeat(40),
       headSha: "2".repeat(40),
       harnessCommit: "3".repeat(40),
+      harnessDirty: false,
       comparisonMode: "skills-tree",
       evaluatedPaths: ["."],
       usedLocalOverrides: false,
@@ -212,6 +214,7 @@ describe("instruction eval compare harness", () => {
         baseSha,
         headSha,
         harnessCommit: "3".repeat(40),
+        harnessDirty: false,
         comparisonMode: "instruction-overlay",
         evaluatedPaths: ["AGENTS.md"],
         usedLocalOverrides: false,
@@ -256,7 +259,9 @@ describe("instruction eval compare harness", () => {
       "https://gateway.ai.cloudflare.com/v1/account/gw",
       "https://openrouter.ai/api/v1",
       "https://api.anthropic.com",
+      "https://api.anthropic.com./v1",
       "https://api.openai.com/v1",
+      "https://openrouter.ai./api/v1",
     ]) {
       expect(() => assertNotPerTokenGatewayUrl(url, "ANTHROPIC_BASE_URL")).toThrow(
         "never on AI Gateway",
@@ -347,6 +352,18 @@ describe("instruction eval compare harness", () => {
     expect(parsed.caseSet).toBe("instruction-gate");
     expect(parsed.comparisonMode).toBe("skills-tree");
     expect(parsed.cases).toHaveLength(4);
+    expect(typeof parsed.harnessDirty).toBe("boolean");
+
+    const customRoot = parseCompareCli([
+      "--model",
+      "claude:claude-fable-5-1",
+      "--skills-root",
+      "/tmp/custom-skills",
+    ]);
+    expect(customRoot.customSkillsRoot).toBe(true);
+
+    const digests = await skillTreeDigestMap(resolve(import.meta.dir, ".."));
+    expect(Object.keys(digests).some((k) => k.endsWith("/SKILL.md"))).toBe(true);
 
     const missingPath = Bun.spawnSync(
       [

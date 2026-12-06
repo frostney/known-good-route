@@ -12,13 +12,17 @@ export const DEFAULT_INSTRUCTION_PATHS = [
   "**/references/*.md",
   "**/AGENTS.md",
   "**/CLAUDE.md",
-  "CLAUDE.md",
-  "AGENTS.md",
 ];
 
-const VALID_EFFORTS = new Set(["low", "medium", "high", "xhigh", "max"]);
+export const VALID_EFFORTS = ["low", "medium", "high", "xhigh", "max"];
+export const MODEL_RE = /^(codex|claude):[a-zA-Z0-9._-]+$/;
+
+const VALID_EFFORT_SET = new Set(VALID_EFFORTS);
 const VALID_MODES = new Set(["skills-tree", "instruction-overlay"]);
 const UNSUPPORTED_GLOB_CHARS = /[!{}[\]]/;
+const SHA1_RE = /^[0-9a-f]{40}$/;
+const SHA256_RE = /^[0-9a-f]{64}$/;
+const ALLOWED_AUTH = new Set(["native-cli-login", "provider-proxy"]);
 
 function normalizePath(value) {
   return value.replaceAll("\\", "/").replace(/^\.\//, "");
@@ -28,6 +32,11 @@ export function compileGlob(pattern) {
   const normalized = normalizePath(pattern.trim());
   if (!normalized) {
     throw new Error("Empty path pattern is not allowed.");
+  }
+  if (normalized.startsWith("/") || normalized.endsWith("/")) {
+    throw new Error(
+      `Invalid path pattern "${pattern}": patterns must be repository-relative with no leading or trailing slash.`,
+    );
   }
   if (UNSUPPORTED_GLOB_CHARS.test(normalized)) {
     throw new Error(
@@ -61,14 +70,19 @@ export function compileGlob(pattern) {
   return new RegExp(regex);
 }
 
+export function parseLineList(raw) {
+  if (!raw || !raw.trim()) return [];
+  return raw
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0 && !line.startsWith("#"));
+}
+
 export function parsePathPatterns(raw) {
   if (raw === undefined || raw === null || raw.trim() === "") {
     return [...DEFAULT_INSTRUCTION_PATHS];
   }
-  const patterns = raw
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0 && !line.startsWith("#"));
+  const patterns = parseLineList(raw);
   if (patterns.length === 0) {
     throw new Error(
       "Configured paths input contains only comments or blank lines; supply at least one path pattern or leave it empty for defaults.",
@@ -79,12 +93,11 @@ export function parsePathPatterns(raw) {
   return patterns;
 }
 
-export function parseLineList(raw) {
-  if (!raw || !raw.trim()) return [];
-  return raw
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0 && !line.startsWith("#"));
+export function parseBooleanInput(raw, name, fallback = false) {
+  if (raw === undefined || raw === null || raw === "") return fallback;
+  if (raw === "true") return true;
+  if (raw === "false") return false;
+  throw new Error(`${name} must be "true" or "false" (got ${JSON.stringify(raw)}).`);
 }
 
 export function matchInstructionPaths(files, patterns) {
@@ -126,11 +139,6 @@ export function extractEvalRecordBlock(prBody) {
   }
 }
 
-const SHA1_RE = /^[0-9a-f]{40}$/;
-const SHA256_RE = /^[0-9a-f]{64}$/;
-const MODEL_RE = /^(codex|claude):[a-zA-Z0-9._-]+$/;
-const ALLOWED_AUTH = new Set(["native-cli-login", "provider-proxy"]);
-
 function isNonNegativeInt(value) {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
@@ -160,6 +168,36 @@ function validateCounts(counts, label, errors) {
   return true;
 }
 
+export function gateFailures(record, requireAllPass = false) {
+  const errors = [];
+  if (isNonNegativeInt(record.regressions) && record.regressions > 0) {
+    errors.push(
+      `Eval comparison reported ${record.regressions} regression(s) from base to head.`,
+    );
+  }
+  if (record.base && isNonNegativeInt(record.base.error) && record.base.error > 0) {
+    errors.push(
+      `Eval comparison reported ${record.base.error} errored base case(s); rerun against a working baseline.`,
+    );
+  }
+  if (record.head && isNonNegativeInt(record.head.error) && record.head.error > 0) {
+    errors.push(
+      `Eval comparison reported ${record.head.error} errored head case(s); fix the error and rerun.`,
+    );
+  }
+  if (
+    requireAllPass &&
+    record.head &&
+    ((isNonNegativeInt(record.head.fail) && record.head.fail > 0) ||
+      (isNonNegativeInt(record.head.review) && record.head.review > 0))
+  ) {
+    errors.push(
+      `require-all-pass is enabled, but head has ${record.head.fail} failure(s) and ${record.head.review} review item(s).`,
+    );
+  }
+  return errors;
+}
+
 export function computeRecordDigest(record) {
   const canonical = {
     schemaVersion: record.schemaVersion,
@@ -168,6 +206,7 @@ export function computeRecordDigest(record) {
     baseSha: record.baseSha,
     headSha: record.headSha,
     harnessCommit: record.harnessCommit,
+    harnessDirty: record.harnessDirty,
     comparisonMode: record.comparisonMode,
     evaluatedPaths: record.evaluatedPaths,
     usedLocalOverrides: record.usedLocalOverrides,
@@ -190,32 +229,60 @@ function runGit(repo, args) {
   });
   return {
     status: proc.status ?? 1,
-    stdout: (proc.stdout ?? "").trim(),
+    stdout: proc.stdout ?? "",
     stderr: (proc.stderr ?? "").trim(),
   };
 }
 
 function gitChangedFiles(repo, fromRef, toRef, threeDot = false) {
   const range = threeDot ? `${fromRef}...${toRef}` : `${fromRef}..${toRef}`;
-  const result = runGit(repo, ["diff", "--name-only", range]);
+  // Disable path quoting and rename detection so non-ASCII paths and renamed
+  // instruction files are always matched verbatim.
+  const result = runGit(repo, [
+    "-c",
+    "core.quotePath=false",
+    "diff",
+    "--name-only",
+    "--no-renames",
+    "-z",
+    range,
+  ]);
   if (result.status !== 0) {
     return { error: `git diff --name-only ${range} failed: ${result.stderr}` };
   }
   return {
-    files: result.stdout ? result.stdout.split(/\r?\n/).filter(Boolean) : [],
+    files: result.stdout ? result.stdout.split("\0").filter(Boolean) : [],
   };
 }
 
-function coversChangedFile(changedFile, mode, evaluatedPaths) {
+export function coversChangedFile(changedFile, mode, evaluatedPaths) {
   const file = normalizePath(changedFile);
   if (mode === "instruction-overlay") {
     return evaluatedPaths.some((p) => normalizePath(p) === file);
   }
-  // skills-tree mode: evaluatedPaths holds the skills subdirectory (e.g. "." or ".agents/skills").
+  // skills-tree mode loads only immediate non-dot skill directories (<root>/<skill>/...)
+  // and never evaluates root AGENTS.md, CLAUDE.md, or dot-directories such as .agents/.
   return evaluatedPaths.some((rawRoot) => {
-    const root = normalizePath(rawRoot).replace(/\/+$/, "");
-    if (root === "" || root === ".") return true;
-    return file === root || file.startsWith(`${root}/`);
+    const trimmed = String(rawRoot).trim().replaceAll("\\", "/");
+    if (!trimmed || trimmed.startsWith("/") || trimmed.split("/").includes("..")) {
+      return false;
+    }
+    const root = normalizePath(trimmed).replace(/\/+$/, "");
+    let rel;
+    if (root === "" || root === ".") {
+      rel = file;
+    } else if (file.startsWith(`${root}/`)) {
+      rel = file.slice(root.length + 1);
+    } else {
+      return false;
+    }
+    const segments = rel.split("/");
+    if (segments.length < 2) return false;
+    const skillDir = segments[0];
+    if (!skillDir || skillDir.startsWith(".")) return false;
+    const baseName = segments[segments.length - 1];
+    if (baseName === "AGENTS.md" || baseName === "CLAUDE.md") return false;
+    return true;
   });
 }
 
@@ -325,6 +392,13 @@ export function checkInstructionEval({
     errors.push("record.headSha must be a 40-character lowercase hex SHA.");
   if (typeof record.harnessCommit !== "string" || !SHA1_RE.test(record.harnessCommit))
     errors.push("record.harnessCommit must be a 40-character lowercase hex SHA.");
+  if (typeof record.harnessDirty !== "boolean") {
+    errors.push("record.harnessDirty must be a boolean.");
+  } else if (record.harnessDirty) {
+    errors.push(
+      "Eval record was produced from a dirty eval harness checkout; commit or clean the harness tree before running.",
+    );
+  }
   if (typeof record.comparisonMode !== "string" || !VALID_MODES.has(record.comparisonMode)) {
     errors.push(
       `Invalid comparisonMode "${String(record.comparisonMode)}" (expected "skills-tree" or "instruction-overlay").`,
@@ -341,7 +415,7 @@ export function checkInstructionEval({
     errors.push("record.usedLocalOverrides must be a boolean.");
   } else if (record.usedLocalOverrides) {
     errors.push(
-      "Eval record used local path overrides (--base-skills-root/--head-skills-root/--base-instructions/--head-instructions); CI requires a comparison run directly from committed git refs.",
+      "Eval record used local path overrides (--base-skills-root/--head-skills-root/--skills-root/--base-instructions/--head-instructions); CI requires a comparison run directly from committed git refs and the harness commit.",
     );
   }
   if (
@@ -359,9 +433,9 @@ export function checkInstructionEval({
   if (
     !Array.isArray(record.efforts) ||
     record.efforts.length === 0 ||
-    !record.efforts.every((item) => typeof item === "string" && VALID_EFFORTS.has(item))
+    !record.efforts.every((item) => typeof item === "string" && VALID_EFFORT_SET.has(item))
   )
-    errors.push("record.efforts must be a non-empty array of valid effort levels (low, medium, high, xhigh, max).");
+    errors.push(`record.efforts must be a non-empty array of valid effort levels (${VALID_EFFORTS.join(", ")}).`);
   if (!isNonNegativeInt(record.repeat) || record.repeat < 1)
     errors.push("record.repeat must be a positive integer.");
   if (!isNonNegativeInt(record.regressions))
@@ -374,6 +448,19 @@ export function checkInstructionEval({
       errors.push(
         `base.total (${record.base.total}) must equal head.total (${record.head.total}).`,
       );
+    }
+    if (
+      Array.isArray(record.cases) &&
+      Array.isArray(record.models) &&
+      Array.isArray(record.efforts)
+    ) {
+      const maxTotal =
+        record.cases.length * record.models.length * record.efforts.length;
+      if (record.base.total > maxTotal) {
+        errors.push(
+          `base.total (${record.base.total}) exceeds cases x models x efforts (${maxTotal}).`,
+        );
+      }
     }
     if (
       isNonNegativeInt(record.regressions) &&
@@ -422,37 +509,54 @@ export function checkInstructionEval({
     }
   }
 
-  if (isNonNegativeInt(record.regressions) && record.regressions > 0) {
-    errors.push(
-      `Eval comparison reported ${record.regressions} regression(s) from base to head.`,
-    );
-  }
-  if (baseOk && record.base.error > 0) {
-    errors.push(
-      `Eval comparison reported ${record.base.error} errored base case(s); rerun against a working baseline.`,
-    );
-  }
-  if (headOk && record.head.error > 0) {
-    errors.push(
-      `Eval comparison reported ${record.head.error} errored head case(s); fix the error and rerun.`,
-    );
-  }
-  if (requireAllPass && headOk && (record.head.fail > 0 || record.head.review > 0)) {
-    errors.push(
-      `require-all-pass is enabled, but head has ${record.head.fail} failure(s) and ${record.head.review} review item(s).`,
-    );
+  if (baseOk && headOk) {
+    errors.push(...gateFailures(record, requireAllPass));
   }
 
   if (typeof record.baseSha === "string" && SHA1_RE.test(record.baseSha)) {
-    const mergeBase = runGit(repositoryRoot, ["merge-base", baseSha, headSha]);
-    const validBases = new Set([baseSha]);
-    if (mergeBase.status === 0 && SHA1_RE.test(mergeBase.stdout)) {
-      validBases.add(mergeBase.stdout);
-    }
-    if (!validBases.has(record.baseSha)) {
-      errors.push(
-        `record.baseSha (${record.baseSha}) does not match the PR base (${baseSha}) or merge-base (${mergeBase.stdout || "unknown"}).`,
-      );
+    const mergeBaseResult = runGit(repositoryRoot, ["merge-base", baseSha, headSha]);
+    const mergeBaseSha =
+      mergeBaseResult.status === 0 && SHA1_RE.test(mergeBaseResult.stdout.trim())
+        ? mergeBaseResult.stdout.trim()
+        : null;
+    const exactMatch =
+      record.baseSha === baseSha ||
+      (mergeBaseSha !== null && record.baseSha === mergeBaseSha);
+    if (!exactMatch) {
+      // Allow an earlier ancestor of the current merge-base only if no matched
+      // instruction file changed between record.baseSha and mergeBaseSha.
+      const referenceBase = mergeBaseSha ?? baseSha;
+      const baseAncestor = runGit(repositoryRoot, [
+        "merge-base",
+        "--is-ancestor",
+        record.baseSha,
+        referenceBase,
+      ]);
+      if (baseAncestor.status !== 0) {
+        errors.push(
+          `record.baseSha (${record.baseSha}) does not match the PR base (${baseSha}) or merge-base (${mergeBaseSha || "unknown"}).`,
+        );
+      } else {
+        const baseChanges = gitChangedFiles(
+          repositoryRoot,
+          record.baseSha,
+          referenceBase,
+          false,
+        );
+        if (baseChanges.error) {
+          errors.push(baseChanges.error);
+        } else {
+          const movedInstructionFiles = matchInstructionPaths(
+            baseChanges.files,
+            patterns,
+          );
+          if (movedInstructionFiles.length > 0) {
+            errors.push(
+              `Eval record base is stale: matched instruction files changed between recorded baseSha ${record.baseSha} and ${referenceBase} (${movedInstructionFiles.join(", ")}). Rerun \`bun run eval:compare\`.`,
+            );
+          }
+        }
+      }
     }
   }
 
@@ -534,9 +638,11 @@ function main() {
     const requiredCases = parseLineList(
       args["required-cases"] ?? process.env.KGR_REQUIRED_CASES ?? "",
     );
-    const requireAllPass =
-      (args["require-all-pass"] ?? process.env.KGR_REQUIRE_ALL_PASS ?? "false") ===
-      "true";
+    const requireAllPass = parseBooleanInput(
+      args["require-all-pass"] ?? process.env.KGR_REQUIRE_ALL_PASS,
+      "require-all-pass",
+      false,
+    );
 
     const result = checkInstructionEval({
       repositoryRoot,

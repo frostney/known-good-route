@@ -1,6 +1,7 @@
 import { mkdtemp, rm, open, readFile, type FileHandle } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { MODEL_RE } from "../.github/actions/check-instruction-eval/check-instruction-eval.mjs";
 import type { EvalCase, RunLedger } from "./types.ts";
 
 export const defaultModels = [
@@ -14,9 +15,10 @@ export function modelLabel(value: string) {
   return parseModel(value).model;
 }
 export function parseModel(value: string) {
-  const match = /^(codex|claude):([a-zA-Z0-9._-]+)$/.exec(value);
-  if (!match) throw new Error(`Use codex:<model> or claude:<model>: ${value}`);
-  return { cli: match[1] as "codex" | "claude", model: match[2]! };
+  if (!MODEL_RE.test(value))
+    throw new Error(`Use codex:<model> or claude:<model>: ${value}`);
+  const [cli, model] = value.split(":") as ["codex" | "claude", string];
+  return { cli, model };
 }
 // KGR_PROVIDER_PROXY=1 opts in to a provider proxy the person already runs in
 // front of their own subscription accounts: Claude keeps ANTHROPIC_BASE_URL and
@@ -37,7 +39,7 @@ const forbiddenGatewayHosts = [
 export function assertNotPerTokenGatewayUrl(raw: string, label: string): void {
   if (!URL.canParse(raw))
     throw new Error(`${label} must be a valid URL.`);
-  const host = new URL(raw).hostname;
+  const host = new URL(raw).hostname.replace(/\.+$/, "");
   if (forbiddenGatewayHosts.some((pattern) => pattern.test(host)))
     throw new Error(
       `${label} points to a per-token gateway or API endpoint (${host}); evals must run on subscription usage, never on AI Gateway or API keys.`,

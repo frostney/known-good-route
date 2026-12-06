@@ -43,21 +43,12 @@ import {
 } from "./skill-loader.ts";
 import type { EvalCase, EvalRunRecord, RunLedger } from "./types.ts";
 
-export function parseCli(args: string[]) {
+export function parseFlagArgs(
+  args: string[],
+  flags: Set<string>,
+  named: Set<string>,
+) {
   const values = new Map<string, string[]>();
-  const flags = new Set(["--dry-run", "--same-family-judge"]);
-  const named = new Set([
-    "--model",
-    "--case",
-    "--case-set",
-    "--effort",
-    "--skills-root",
-    "--repeat",
-    "--concurrency",
-    "--output",
-    "--judge",
-    "--judge-effort",
-  ]);
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!;
     if (arg === "--") continue;
@@ -77,6 +68,26 @@ export function parseCli(args: string[]) {
       throw new Error(`${flag} must be a positive integer`);
     return Number(raw);
   };
+  return { values, last, positive };
+}
+
+export function parseCli(args: string[]) {
+  const { values, last, positive } = parseFlagArgs(
+    args,
+    new Set(["--dry-run", "--same-family-judge"]),
+    new Set([
+      "--model",
+      "--case",
+      "--case-set",
+      "--effort",
+      "--skills-root",
+      "--repeat",
+      "--concurrency",
+      "--output",
+      "--judge",
+      "--judge-effort",
+    ]),
+  );
   const models = values.get("--model") ?? defaultModels;
   models.forEach(parseModel);
   const efforts = values.get("--effort") ?? ["medium"];
