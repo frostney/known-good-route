@@ -1,8 +1,27 @@
 #!/usr/bin/env node
 import { createHash } from "node:crypto";
-import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import {
+  extractMarkedBlock,
+  normalizePath,
+  parseArgs,
+  readPrInputs,
+  reportResult,
+  requireFullShas,
+  runGit,
+  SHA1_RE,
+} from "../shared/pr-check-helpers.mjs";
+
+const ALLOWED_FLAGS = new Set([
+  "repository-root",
+  "base-sha",
+  "head-sha",
+  "pr-body-file",
+  "paths",
+  "required-cases",
+  "comparison-mode",
+  "require-all-pass",
+]);
 
 export const EVAL_RECORD_BEGIN = "<!-- known-good-route:eval-record:begin -->";
 export const EVAL_RECORD_END = "<!-- known-good-route:eval-record:end -->";
@@ -20,13 +39,8 @@ export const MODEL_RE = /^(codex|claude):[a-zA-Z0-9._-]+$/;
 const VALID_EFFORT_SET = new Set(VALID_EFFORTS);
 const VALID_MODES = new Set(["skills-tree", "instruction-overlay"]);
 const UNSUPPORTED_GLOB_CHARS = /[!{}[\]]/;
-const SHA1_RE = /^[0-9a-f]{40}$/;
 const SHA256_RE = /^[0-9a-f]{64}$/;
 const ALLOWED_AUTH = new Set(["native-cli-login", "provider-proxy"]);
-
-function normalizePath(value) {
-  return value.replaceAll("\\", "/").replace(/^\.\//, "");
-}
 
 export function compileGlob(pattern) {
   const normalized = normalizePath(pattern.trim());
@@ -108,25 +122,9 @@ export function matchInstructionPaths(files, patterns) {
 }
 
 export function extractEvalRecordBlock(prBody) {
-  const body = prBody ?? "";
-  const beginIndex = body.indexOf(EVAL_RECORD_BEGIN);
-  if (beginIndex < 0) return { found: false };
-  if (body.indexOf(EVAL_RECORD_BEGIN, beginIndex + EVAL_RECORD_BEGIN.length) >= 0) {
-    return {
-      found: true,
-      error: `Pull request body contains more than one ${EVAL_RECORD_BEGIN} marker.`,
-    };
-  }
-  const endIndex = body.indexOf(EVAL_RECORD_END, beginIndex + EVAL_RECORD_BEGIN.length);
-  if (endIndex < 0) {
-    return {
-      found: true,
-      error: `Pull request body has ${EVAL_RECORD_BEGIN} without a closing ${EVAL_RECORD_END}.`,
-    };
-  }
-  const inner = body
-    .slice(beginIndex + EVAL_RECORD_BEGIN.length, endIndex)
-    .trim();
+  const block = extractMarkedBlock(prBody, EVAL_RECORD_BEGIN, EVAL_RECORD_END);
+  if (!block.found || block.error) return block;
+  const inner = block.text;
   const fenced = /^```(?:json)?\s*\r?\n([\s\S]*?)\r?\n```$/i.exec(inner);
   const rawJson = fenced ? fenced[1].trim() : inner;
   try {
@@ -224,17 +222,6 @@ export function computeRecordDigest(record) {
   return createHash("sha256").update(JSON.stringify(canonical)).digest("hex");
 }
 
-function runGit(repo, args) {
-  const proc = spawnSync("git", ["-C", repo, ...args], {
-    encoding: "utf8",
-  });
-  return {
-    status: proc.status ?? 1,
-    stdout: proc.stdout ?? "",
-    stderr: (proc.stderr ?? "").trim(),
-  };
-}
-
 function gitChangedFiles(repo, fromRef, toRef, threeDot = false) {
   const range = threeDot ? `${fromRef}...${toRef}` : `${fromRef}..${toRef}`;
   // Disable path quoting and rename detection so non-ASCII paths and renamed
@@ -314,14 +301,13 @@ export function checkInstructionEval({
     };
   }
 
-  if (!SHA1_RE.test(baseSha) || !SHA1_RE.test(headSha)) {
+  const shaError = requireFullShas(baseSha, headSha);
+  if (shaError) {
     return {
       ok: false,
       skipped: false,
       changedInstructionFiles: [],
-      errors: [
-        `baseSha (${baseSha}) and headSha (${headSha}) must be full 40-character commit SHAs.`,
-      ],
+      errors: [shaError],
     };
   }
 
@@ -625,32 +611,16 @@ export function checkInstructionEval({
   };
 }
 
-function parseArgs(argv) {
-  const options = {};
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i];
-    if (!arg.startsWith("--")) throw new Error(`Unexpected argument: ${arg}`);
-    const key = arg.slice(2);
-    const next = argv[i + 1];
-    if (next === undefined || next.startsWith("--")) {
-      options[key] = "true";
-    } else {
-      options[key] = next;
-      i++;
-    }
-  }
-  return options;
-}
-
 function main() {
   try {
-    const args = parseArgs(process.argv.slice(2));
-    const repositoryRoot = args["repository-root"] || process.cwd();
-    const baseSha = args["base-sha"] || process.env.KGR_PR_BASE_SHA || "";
-    const headSha = args["head-sha"] || process.env.KGR_PR_HEAD_SHA || "";
-    const prBody = args["pr-body-file"]
-      ? readFileSync(args["pr-body-file"], "utf8")
-      : (process.env.KGR_PR_BODY ?? "");
+    const args = parseArgs(process.argv.slice(2), ALLOWED_FLAGS);
+    if (args.help === "true") {
+      console.log(
+        "Usage: check-instruction-eval.mjs [--repository-root DIR] [--base-sha SHA] [--head-sha SHA] [--pr-body-file FILE] [--paths PATTERNS] [--required-cases IDS] [--comparison-mode MODE] [--require-all-pass BOOL]",
+      );
+      process.exit(0);
+    }
+    const { repositoryRoot, baseSha, headSha, prBody } = readPrInputs(args);
     const patterns = parsePathPatterns(
       args.paths ?? process.env.KGR_INSTRUCTION_PATHS ?? "",
     );
@@ -676,15 +646,7 @@ function main() {
       requiredCases,
       expectedComparisonMode,
     });
-
-    if (result.ok) {
-      console.log(result.message);
-      process.exit(0);
-    }
-    for (const error of result.errors) {
-      console.error(`::error::${error}`);
-    }
-    process.exit(1);
+    reportResult(result);
   } catch (error) {
     console.error(`::error::${error instanceof Error ? error.message : String(error)}`);
     process.exit(1);

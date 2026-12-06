@@ -9,7 +9,7 @@
     "eval:dry": "bun run evals/run.ts --dry-run",
     "eval:calibrate-judge": "bun run evals/judge-calibration.ts",
     "eval:format-calibration": "bun run evals/format-calibration.ts",
-    "test": "bun test --timeout 120000 && bun test --timeout 120000 ./.github/actions/update-project-skills/ && bun test --timeout 120000 ./.github/actions/check-instruction-eval/",
+    "test": "bun test --timeout 120000 && bun test --timeout 120000 ./.github/actions/update-project-skills/ && bun test --timeout 120000 ./.github/actions/check-instruction-eval/ && bun test --timeout 120000 ./.github/actions/check-no-loosening/",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

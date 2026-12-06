@@ -10,3 +10,6 @@ paths:
   .github/workflows/check-instruction-eval.yml:
     ignore:
       - 'specifying action "\$/\.github/actions/check-instruction-eval" in invalid format because ref is missing'
+  .github/workflows/check-no-loosening.yml:
+    ignore:
+      - 'specifying action "\$/\.github/actions/check-no-loosening" in invalid format because ref is missing'

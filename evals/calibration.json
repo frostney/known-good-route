@@ -5025,6 +5025,16 @@
       "beforeSha256": null,
       "afterSha256": "e3a5474b09fdd81b204f1c1a40cb1f61ea664e3d250b180e69b185d0fdd3be46",
       "frozenCaseSha256": "e3a5474b09fdd81b204f1c1a40cb1f61ea664e3d250b180e69b185d0fdd3be46"
+    },
+    {
+      "caseId": "code-review-flags-check-loosening-without-evidence",
+      "status": "new",
+      "rationale": [
+        "Covers the no-loosening-without-evidence code-review rule: flags skipped tests, weakened assertions, raised timeouts, disabled lint rules, and relaxed config when only a linked issue and uncited pre-existing claim are given."
+      ],
+      "beforeSha256": null,
+      "afterSha256": "b436532071d17ae8193b73e21dcc96bbbcdd3edc7e223ab6d7dfa04f6ff1cba5",
+      "frozenCaseSha256": "74940b4a05f43553f97caa365e64345e90e39005c5ffcc623bf2c49a88ff8d2b"
     }
   ],
   "hashFormat": "afterSha256 uses JSON.stringify of the loaded current case; beforeSha256 retains original Python canonical JSON for provenance",
