@@ -65,11 +65,12 @@ Respect background-command and monitor deadlines. A monitor must emit only
 meaningful changes or terminal results; streaming unchanged status wakes the
 model just as polling does. Keep one owner and one active wait per transition.
 
-Run every lane a coordinator waits on through the host's tracked delegation
-(such as T3's `delegate_task`, or the host's equivalent) so its result wakes
-the coordinator automatically. Start a separate top-level thread only when the
-person explicitly asks for one, and hand the wait on that thread to the person
-explicitly rather than promising to follow it.
+Run every lane a coordinator waits on through the host's tracked delegation (a
+host tool, such as `delegate_task`, that starts a worker and resumes this
+session with its result) or a tracked background command whose completion wakes
+the coordinator; without either, use the fallback below. Start a separate
+top-level thread only when the person explicitly asks for one; the park rules
+below govern waiting on it.
 
 When only a command, worker or external transition remains, record the pending
 state and end the turn. Continue independent work while it runs, then inspect

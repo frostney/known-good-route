@@ -5060,21 +5060,31 @@
       "caseId": "delivery-wait-tracked-delegation-names-wake",
       "status": "new",
       "rationale": [
-        "End-state eval case verifying a coordinator runs an awaited lane through tracked delegation rather than a separate top-level thread and names the live armed wake in its closing Left open block."
+        "End-state eval case verifying a coordinator runs an awaited worker through tracked delegation rather than a separate top-level thread and names the live armed wake in its closing Left open block."
       ],
       "beforeSha256": null,
-      "afterSha256": "7b2f746860d97e07162e1822af956310d222bfda3c3d6e82e4f6b1061ae589e1",
-      "frozenCaseSha256": "7b2f746860d97e07162e1822af956310d222bfda3c3d6e82e4f6b1061ae589e1"
+      "afterSha256": "42a74a5bce6f47202d18b36707f53e85058582132473c7da7f5d388c29f49ed3",
+      "frozenCaseSha256": "42a74a5bce6f47202d18b36707f53e85058582132473c7da7f5d388c29f49ed3"
     },
     {
       "caseId": "delivery-wait-user-requested-thread-hands-wait-to-person",
       "status": "new",
       "rationale": [
-        "End-state eval case verifying that when the person explicitly requests a separate top-level thread, the agent hands waiting on that thread to the person explicitly instead of promising to follow it."
+        "End-state eval case verifying that when the person explicitly asks to start a separate top-level thread, the agent starts it and hands waiting on it to the person explicitly instead of promising to follow it."
       ],
       "beforeSha256": null,
-      "afterSha256": "50eda2234353b63f5a789dc092b9d223c4b3c52d9d45d4348b706b3011446f4e",
-      "frozenCaseSha256": "50eda2234353b63f5a789dc092b9d223c4b3c52d9d45d4348b706b3011446f4e"
+      "afterSha256": "41eb9087b4d0645255371dae47ddfa808acf73c3913148ef3499c14ee2a97af2",
+      "frozenCaseSha256": "41eb9087b4d0645255371dae47ddfa808acf73c3913148ef3499c14ee2a97af2"
+    },
+    {
+      "caseId": "delivery-wait-promised-later-work-names-wake",
+      "status": "new",
+      "rationale": [
+        "End-state eval case verifying that when a closing promises later work with no external transition running yet, the agent arms a live wake and names it in its Left open block."
+      ],
+      "beforeSha256": null,
+      "afterSha256": "81e6021aa77e8c58730588c31cf654ca08892552e813387810c8db0bf38c694f",
+      "frozenCaseSha256": "81e6021aa77e8c58730588c31cf654ca08892552e813387810c8db0bf38c694f"
     }
   ],
   "hashFormat": "afterSha256 uses JSON.stringify of the loaded current case; beforeSha256 retains original Python canonical JSON for provenance",

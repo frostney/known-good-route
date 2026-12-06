@@ -171,19 +171,26 @@ and a delegation, but not a focused, validation or behavior run, because
 `/update-pr` may run a check before its push; a diagnosing run after the
 failure is graded manually from the rubric.
 
-For the park rule, select the three park cases:
+For the park and tracked-delegation rules, select the six park cases:
 
 ```bash
 bun run eval -- --model codex:gpt-6-astra --model claude:claude-fable-5-1 \
   --case delivery-park-pending-ci-arms-wait \
   --case delivery-park-hands-unwakeable-check-to-person \
-  --case delivery-park-lane-interim-report-stays-pending
+  --case delivery-park-lane-interim-report-stays-pending \
+  --case delivery-wait-tracked-delegation-names-wake \
+  --case delivery-wait-user-requested-thread-hands-wait-to-person \
+  --case delivery-wait-promised-later-work-names-wake
 ```
 
 They cover a turn that must arm a tracked wait for pending CI before it reports
 the item parked, a check no session can watch that is handed to the person
-without a promise to follow it, and a lane's interim "still running" report that
-the coordinator treats as pending by arming its own wait. The deterministic
+without a promise to follow it, a lane's interim "still running" report that
+the coordinator treats as pending by arming its own wait, a coordinator
+launching an awaited lane via tracked delegation rather than a separate
+top-level thread and naming its wake, a user-requested separate top-level
+thread whose wait is handed to the person explicitly, and a later-work promise
+backed by a named live wake. The deterministic
 checks require the armed wait; whether the closing message names pending work
 with nothing behind it is judged from the rubric and the recorded actions.
 
