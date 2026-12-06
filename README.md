@@ -279,6 +279,9 @@ and evaluates them on the intended workload.
   repositories) are gated by a base-and-head eval comparison on subscription
   usage and checked in CI; see
   [instruction eval gate](docs/instruction-eval-gate.md).
+- Check and test loosening without concrete evidence that the check itself is
+  wrong is flagged by `/code-review` and a reusable CI workflow; see
+  [no loosening without evidence](docs/no-loosening-check.md).
 - **Workflow skills** state the outcome, true gates, authorization boundaries,
   and stop rules before exact mechanics. Preserve procedural detail only where
   sequencing is load-bearing.

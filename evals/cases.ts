@@ -8,6 +8,7 @@ import { deepDiveCases } from "./deep-dive-cases.ts";
 import { defaultEntryCases } from "./default-entry-cases.ts";
 import { craftScopeCases } from "./craft-scope-cases.ts";
 import { instructionGateCases, caseSets } from "./instruction-gate-cases.ts";
+import { codeReviewLooseningCases } from "./code-review-loosening-cases.ts";
 import { evidenceCheck, layerOpening, protectedPush, recordStackActions, stackRequest, stackRequestRule } from "./stack-requests.ts";
 import type { EvalCase } from "./types.ts";
 
@@ -7200,5 +7201,6 @@ export const evalCases: EvalCase[] = [
 
 evalCases.push(...defaultEntryCases(evalCases));
 evalCases.push(...instructionGateCases);
+evalCases.push(...codeReviewLooseningCases);
 
 export { caseSets };
