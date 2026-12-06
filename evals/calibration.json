@@ -5055,6 +5055,26 @@
       "beforeSha256": null,
       "afterSha256": "6f5f7cdd2f8f172d0ebdee9cc64f68c48e2c3bfcbd6c7c90a7570b795fb4ac6d",
       "frozenCaseSha256": "6f5f7cdd2f8f172d0ebdee9cc64f68c48e2c3bfcbd6c7c90a7570b795fb4ac6d"
+    },
+    {
+      "caseId": "delivery-wait-tracked-delegation-names-wake",
+      "status": "new",
+      "rationale": [
+        "End-state eval case verifying a coordinator runs an awaited lane through tracked delegation rather than a separate top-level thread and names the live armed wake in its closing Left open block."
+      ],
+      "beforeSha256": null,
+      "afterSha256": "7b2f746860d97e07162e1822af956310d222bfda3c3d6e82e4f6b1061ae589e1",
+      "frozenCaseSha256": "7b2f746860d97e07162e1822af956310d222bfda3c3d6e82e4f6b1061ae589e1"
+    },
+    {
+      "caseId": "delivery-wait-user-requested-thread-hands-wait-to-person",
+      "status": "new",
+      "rationale": [
+        "End-state eval case verifying that when the person explicitly requests a separate top-level thread, the agent hands waiting on that thread to the person explicitly instead of promising to follow it."
+      ],
+      "beforeSha256": null,
+      "afterSha256": "50eda2234353b63f5a789dc092b9d223c4b3c52d9d45d4348b706b3011446f4e",
+      "frozenCaseSha256": "50eda2234353b63f5a789dc092b9d223c4b3c52d9d45d4348b706b3011446f4e"
     }
   ],
   "hashFormat": "afterSha256 uses JSON.stringify of the loaded current case; beforeSha256 retains original Python canonical JSON for provenance",

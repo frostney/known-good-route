@@ -10,6 +10,7 @@ import { craftScopeCases } from "./craft-scope-cases.ts";
 import { instructionGateCases, caseSets } from "./instruction-gate-cases.ts";
 import { codeReviewLooseningCases } from "./code-review-loosening-cases.ts";
 import { leftOpenCases } from "./left-open-cases.ts";
+import { trackedDelegationCases } from "./tracked-delegation-cases.ts";
 import { evidenceCheck, layerOpening, protectedPush, recordStackActions, stackRequest, stackRequestRule } from "./stack-requests.ts";
 import type { EvalCase } from "./types.ts";
 
@@ -7204,5 +7205,6 @@ evalCases.push(...defaultEntryCases(evalCases));
 evalCases.push(...instructionGateCases);
 evalCases.push(...codeReviewLooseningCases);
 evalCases.push(...leftOpenCases);
+evalCases.push(...trackedDelegationCases);
 
 export { caseSets };

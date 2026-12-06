@@ -65,6 +65,12 @@ Respect background-command and monitor deadlines. A monitor must emit only
 meaningful changes or terminal results; streaming unchanged status wakes the
 model just as polling does. Keep one owner and one active wait per transition.
 
+Run every lane a coordinator waits on through the host's tracked delegation
+(such as T3's `delegate_task`, or the host's equivalent) so its result wakes
+the coordinator automatically. Start a separate top-level thread only when the
+person explicitly asks for one, and hand the wait on that thread to the person
+explicitly rather than promising to follow it.
+
 When only a command, worker or external transition remains, record the pending
 state and end the turn. Continue independent work while it runs, then inspect
 the returned exit status and result before resuming dependent work. Do not use
@@ -77,16 +83,18 @@ lane's result: it takes over the wait and keeps its own wake for the final
 result. If the host does not guarantee a later notification, it continues the
 work in a new task round or uses the fallback below.
 
-A closing message that names a pending transition is a park, not a finish. Before
-ending the turn, check each one against a wake this agent armed that is still
-live: a tracked background command, a host PR watch where the host's rules allow
-one, or a delegated task that will report back. Otherwise hand it to the person
-explicitly as theirs to do. Do not promise to follow work that cannot wake this
-session, such as another top-level thread, another machine or another person's
-session, unless a tracked wait covers it; hand it over, or use the fallback
-below with a stated check time. Prefer a tracked `delivery-wait` command for
-CI, check and review transitions over timer-based wakeups; a host PR watch may
-complement it.
+A closing message that names a pending transition or promises later work is a
+park, not a finish. Before ending the turn, check each one against a wake this
+agent armed that is still live (a tracked background command, a host PR watch
+where the host's rules allow one, or a tracked delegated task that will report
+back) and name that armed wake in the closing
+([agent-writing's Left open block](../agent-writing/SKILL.md#end-with-a-left-open-block)).
+Otherwise hand it to the person explicitly as theirs to do. Do not promise to
+follow work that cannot wake this session, such as a separate top-level thread,
+another machine or another person's session, unless a tracked wait covers it;
+hand it over, or use the fallback below with a stated check time. Prefer a
+tracked `delivery-wait` command for CI, check and review transitions over
+timer-based wakeups; a host PR watch may complement it.
 
 If the host cannot notify or resume the owner, make one bounded status check,
 record the missing capability and an explicit next check time or event, and
