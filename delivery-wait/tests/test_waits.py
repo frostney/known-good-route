@@ -2092,6 +2092,7 @@ class WaitCommandsTest(unittest.TestCase):
     def reset_census(self) -> None:
         """Start a subtest with a fresh fake census and no saved checkpoint."""
         self.counter.with_name("counter.census").unlink(missing_ok=True)
+        Path(f"{self.counter}.commits").unlink(missing_ok=True)
         shutil.rmtree(self.directory / ".agent", ignore_errors=True)
 
     def census_wait(self, *extra: str, deadline: str | None = None) -> tuple[subprocess.CompletedProcess[str], dict]:
@@ -2139,8 +2140,8 @@ class WaitCommandsTest(unittest.TestCase):
 
     MERGE = "ecaaad4ed6e5f3f849cd7a828e4755b5b8fe5256"
 
-    def commit_wait(self, *extra: str, head: str | None = None, command: str = "wait") -> tuple[subprocess.CompletedProcess[str], dict]:
-        timing = ("--deadline", self.deadline(), "--interval", "0.01") if command == "wait" else ()
+    def commit_wait(self, *extra: str, head: str | None = None, command: str = "wait", deadline: str | None = None) -> tuple[subprocess.CompletedProcess[str], dict]:
+        timing = ("--deadline", deadline or self.deadline(), "--interval", "0.01") if command == "wait" else ()
         return self.run_json(
             DELIVERY, command, "checks-terminal", "--repo", "owner/repo", "--head", head or self.MERGE, *extra, *timing,
         )
@@ -2281,13 +2282,42 @@ class WaitCommandsTest(unittest.TestCase):
         self.assertEqual(output["state"], "satisfied", output["reason"])
         self.assertEqual(len(output["observation"]["checks"]), 1)
 
-    def test_unnamed_checks_arriving_do_not_stop_the_census_confirming(self) -> None:
-        previews = [self.deploy_status(f"preview-{n}", "PENDING") for n in range(3)]
-        self.write_scenario(commitsByRequest=[self.merge_commit([self.deploy_status(), *previews[:n]]) for n in (1, 2, 3)],
+    def test_statuses_arriving_on_a_commit_hold_the_census_until_they_settle(self) -> None:
+        # Every commit status counts, named or not: a pending one holds the
+        # census, and statuses still arriving delay its confirmation.
+        pending = [self.deploy_status(f"preview-{n}", "PENDING") for n in range(3)]
+        self.write_scenario(commitsByRequest=[self.merge_commit([self.deploy_status(), *pending[:n]]) for n in (1, 2, 3)],
                             census=[census(self.merge_run(101, "push"))])
-        _, output = self.commit_wait("--all-workflows", "--check", "deploy")
+        _, output = self.commit_wait("--all-workflows", deadline=self.short_deadline())
+        self.assertEqual(output["state"], "timed-out", output["reason"])
+        self.assertIn("checks are not terminal: preview-0", output["reason"])
+        self.reset_census()
+        passed = [self.deploy_status(f"preview-{n}") for n in range(3)]
+        self.write_scenario(commitsByRequest=[self.merge_commit([self.deploy_status(), *passed[:n]]) for n in (1, 2, 3)],
+                            census=[census(self.merge_run(101, "push"))])
+        _, output = self.commit_wait("--all-workflows")
         self.assertEqual(output["state"], "satisfied", output["reason"])
-        self.assertEqual(output["metrics"]["observations"], 2)
+        self.assertEqual(output["metrics"]["observations"], 4)
+
+    def test_a_failed_status_nobody_named_fails_a_commit_census(self) -> None:
+        # The deployment's status on a merge commit counts without a --check,
+        # through GraphQL and through the REST fallback alike.
+        self.write_scenario(commit=self.merge_commit([self.deploy_status("Vercel", "FAILURE")]),
+                            census=[census(self.merge_run(101, "push"))])
+        _, output = self.commit_wait("--all-workflows")
+        self.assertEqual(output["state"], "changed", output["reason"])
+        self.assertIn("check Vercel: failure", output["reason"])
+        self.reset_census()
+        self.counter.unlink()  # GraphQL refuses the first call only.
+        self.write_scenario(
+            graphqlRateLimited=True, restCommit={"sha": self.MERGE},
+            restStatuses=[{"context": "Vercel", "state": "failure", "created_at": "2026-08-12T08:00:00Z"}],
+            census=[census(self.merge_run(101, "push"))],
+        )
+        _, output = self.commit_wait("--all-workflows")
+        self.assertEqual(output["state"], "changed", output["reason"])
+        self.assertIn("check Vercel: failure", output["reason"])
+        self.assertGreaterEqual(output["metrics"]["rateLimitFallbacks"], 1)
 
     def test_a_rerun_waits_for_active_unbound_runs_on_the_commit(self) -> None:
         older = self.merge_run(101, "push")
@@ -4007,6 +4037,70 @@ class WaitCommandsTest(unittest.TestCase):
         _, output = self.census_wait("--check", "Vercel")
         self.assertEqual(output["state"], "satisfied")
         self.assertEqual(output["observation"]["checks"][0]["name"], "Vercel")
+
+    def test_all_workflows_judges_a_commit_status_nobody_named(self) -> None:
+        # A Vercel preview reports through a commit status, which no workflow run shows.
+        workflows = census(workflow_run(101, matrix_jobs(2)))
+        failed = {"__typename": "StatusContext", "id": "status-Vercel", "context": "Vercel", "state": "FAILURE",
+                  "targetUrl": "https://example.invalid", "createdAt": "2026-08-12T08:00:00Z"}
+        self.write_scenario(pull=pull("b111111111111111111111111111111111111111", [failed]), census=[workflows])
+        _, output = self.census_wait()
+        self.assertEqual(output["state"], "changed", output["reason"])
+        self.assertIn("check Vercel: failure", output["reason"])
+        self.reset_census()
+        self.write_scenario(pull=pull("b111111111111111111111111111111111111111", [{**failed, "state": "PENDING"}]), census=[workflows])
+        _, output = self.census_wait(deadline=self.short_deadline())
+        self.assertEqual(output["state"], "timed-out", output["reason"])
+        self.reset_census()
+        self.write_scenario(pull=pull("b111111111111111111111111111111111111111", [{**failed, "state": "SUCCESS"}]), census=[workflows])
+        _, output = self.census_wait()
+        self.assertEqual(output["state"], "satisfied", output["reason"])
+
+    def test_all_workflows_judges_other_apps_check_runs_and_leaves_actions_checks_to_the_jobs(self) -> None:
+        workflows = census(workflow_run(101, matrix_jobs(2)))
+        actions = check("build", "COMPLETED", "SUCCESS", app="github-actions", event="pull_request", suite_id=101)
+        review = check("Agent Review", "COMPLETED", "NEUTRAL", app="vercel")
+        self.write_scenario(
+            pull=pull("b111111111111111111111111111111111111111", [actions, review, check("Preview Comments", "QUEUED", None, app="vercel")]),
+            census=[workflows],
+        )
+        _, output = self.census_wait(deadline=self.short_deadline())
+        self.assertEqual(output["state"], "timed-out", output["reason"])
+        self.reset_census()
+        self.write_scenario(
+            pull=pull("b111111111111111111111111111111111111111", [actions, review, check("Preview Comments", "COMPLETED", "SUCCESS", app="vercel")]),
+            census=[workflows],
+        )
+        _, output = self.census_wait()
+        self.assertEqual(output["state"], "satisfied", output["reason"])
+        self.assertIn("the checks Agent Review, Preview Comments on the head succeeded", output["reason"])
+        self.assertEqual(sorted(item["name"] for item in output["observation"]["checks"]), ["Agent Review", "Preview Comments"])
+
+    def test_a_status_named_like_an_actions_job_is_judged_and_the_job_left_to_its_run(self) -> None:
+        workflows = census(workflow_run(101, matrix_jobs(2)))
+        actions = check("build", "COMPLETED", "SUCCESS", app="github-actions", event="pull_request", suite_id=101)
+        status = {"__typename": "StatusContext", "id": "status-build", "context": "build", "state": "PENDING",
+                  "targetUrl": "https://example.invalid", "createdAt": "2026-08-12T08:00:00Z"}
+        self.write_scenario(pull=pull("b111111111111111111111111111111111111111", [actions, status]), census=[workflows])
+        _, output = self.census_wait(deadline=self.short_deadline())
+        self.assertEqual(output["state"], "timed-out", output["reason"])
+        self.assertIn("checks are not terminal: build", output["reason"])
+        self.reset_census()
+        self.write_scenario(pull=pull("b111111111111111111111111111111111111111", [actions, {**status, "state": "SUCCESS"}]), census=[workflows])
+        _, output = self.census_wait()
+        self.assertEqual(output["state"], "satisfied", output["reason"])
+        self.assertEqual([item["source"] for item in output["observation"]["checks"]], ["status"])
+
+    def test_only_github_actions_checks_are_left_to_the_run_census(self) -> None:
+        import delivery_wait
+        self.assertTrue(delivery_wait.is_actions_check({"source": "github-actions/7/pull_request", "event": "pull_request"}))
+        self.assertTrue(delivery_wait.is_actions_check({"source": "github-actions"}))
+        # GraphQL gives no app for one the token cannot see; its run's event still marks it.
+        self.assertTrue(delivery_wait.is_actions_check({"source": "7/pull_request", "event": "pull_request"}))
+        self.assertFalse(delivery_wait.is_actions_check({"source": "status"}))
+        self.assertFalse(delivery_wait.is_actions_check({"source": "vercel", "event": None}))
+        self.assertFalse(delivery_wait.is_actions_check({"source": "github-actions-helper", "event": None}))
+        self.assertFalse(delivery_wait.is_actions_check({"source": "", "event": None}))
 
     def test_all_workflows_reports_a_failed_named_check_at_once_and_once(self) -> None:
         self.write_scenario(

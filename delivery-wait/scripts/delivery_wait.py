@@ -373,8 +373,8 @@ def attribute_actions_checks(
     """Give a named GitHub Actions check GraphQL did not tie to its workflow run that run's workflow and event.
 
     The commit's run listing names each suite's run, so an unbound run's check
-    is left out here too. Only checks in NAMES decide, so only they are looked
-    up: another app's or workflow's check never holds a wait.
+    is left out here too. Only Actions checks in NAMES are looked up: the
+    census judges the other Actions checks through their jobs.
     """
     unknown = [
         check for check in checks
@@ -547,10 +547,14 @@ def classify_pr(
     missing = expected_checks - set(observed)
     if missing:
         return "waiting", f"expected checks have not appeared: {', '.join(sorted(missing))}"
-    if not expected_checks or not all(
-        check_is_terminal(check) for name in expected_checks for check in observed[name]
-    ):
+    if not expected_checks:
         return "waiting", "checks are not terminal"
+    pending = sorted(
+        name for name in expected_checks
+        if not all(check_is_terminal(check) for check in observed[name])
+    )
+    if pending:
+        return "waiting", f"checks are not terminal: {', '.join(pending)}"
     dispatched = sorted(
         name for name in expected_checks
         if "state" in observation and any(check.get("event") == "workflow_dispatch" for check in observed[name])
@@ -1010,7 +1014,12 @@ def workflow_census(
         expected.note(observed)
     observation: dict[str, Any] = {"head": observed}
     if checks:
-        observation["checks"] = snapshot["checks"]
+        # The jobs below stand for the Actions check runs, so only the named
+        # ones are kept, with every commit status and other app's check run.
+        observation["checks"] = [
+            check for check in snapshot["checks"]
+            if check.get("name") in names or not is_actions_check(check)
+        ]
     if observed != head:
         return observation
     runs = head_runs(gh, repo, head, rest_page_size, listing)
@@ -1310,20 +1319,17 @@ def cancelled_duplicates(observation: dict[str, Any], older_run: str) -> list[di
     ]
 
 
-def census_digest(observation: dict[str, Any], checks: set[str]) -> str:
+def census_digest(observation: dict[str, Any]) -> str:
     """The digest two observations must share to confirm a stable census.
 
-    It covers the runs and the named CHECKS. Where the run listing lagged,
-    the runs are the same however they were read, so `listingLag` is left
-    out. Unbound runs are left out too: they
-    keep arriving on a default-branch commit, for example one repository
-    dispatch for each preview deployment, and decide nothing about it. So are
-    checks nobody named, which decide nothing either.
+    It covers the runs and the checks the census judges, which are the only
+    checks `workflow_census` keeps. Where the run listing lagged, the runs are
+    the same however they were read, so `listingLag` is left out. Unbound runs
+    are left out too: they keep arriving on a default-branch commit, for
+    example one repository dispatch for each preview deployment, and decide
+    nothing about it.
     """
-    kept = {key: value for key, value in observation.items() if key not in {"unboundRuns", "listingLag"}}
-    if "checks" in kept:
-        kept["checks"] = [check for check in kept["checks"] if check.get("name") in checks]
-    return stable_digest(kept)
+    return stable_digest({key: value for key, value in observation.items() if key not in {"unboundRuns", "listingLag"}})
 
 
 def deciding_runs(observation: dict[str, Any]) -> list[dict[str, Any]]:
@@ -1407,12 +1413,25 @@ def stalled_reason(stalled: dict[str, Any], repo: str) -> str:
     return reason
 
 
+def is_actions_check(check: dict[str, Any]) -> bool:
+    """Whether a GitHub Actions workflow run produced CHECK.
+
+    An Actions check run's source starts with the app slug `github-actions`;
+    one whose app the token cannot see still names its run's event.
+    """
+    return str(check.get("source") or "").split("/")[0] == "github-actions" or check.get("event") is not None
+
+
 class WorkflowCensusGate:
     """Classify a workflow census; success needs two identical observations.
 
     A job added by a later matrix or `needs` stage keeps its run in progress,
     and a run triggered after another run finishes appears only later, so one
     all-success snapshot cannot establish the complete census.
+
+    The run census sees only GitHub Actions, so every commit status and other
+    app's check run on the head, such as a Vercel deployment's, is judged as if
+    it were named.
     """
 
     def __init__(self, head: str, checks: set[str], confirm: bool, repo: str, silent: SilentHead | None = None) -> None:
@@ -1423,6 +1442,10 @@ class WorkflowCensusGate:
         self.confirm = confirm
         self.previous: str | None = None
 
+    def judged(self, observation: dict[str, Any]) -> set[str]:
+        """The check names OBSERVATION is judged by: the named ones and every check `workflow_census` kept."""
+        return self.checks | {str(check.get("name")) for check in observation.get("checks", [])}
+
     def failures(self, observation: dict[str, Any]) -> list[str]:
         failures = workflow_failures(observation, self.repo)
         observed = checks_by_name(self.fresh(observation))
@@ -1430,7 +1453,7 @@ class WorkflowCensusGate:
             f"check {name}: " + ", ".join(sorted({
                 str(check.get("conclusion")).lower() for check in observed[name] if check_failed(check)
             }))
-            for name in failed_checks(self.checks, observed)
+            for name in failed_checks(self.judged(observation), observed)
         ]
         return failures
 
@@ -1539,7 +1562,7 @@ class WorkflowCensusGate:
             if not self.confirm:
                 self.previous = None
                 return "waiting", f"{reason}, once wait confirms the census is stable"
-            digest = census_digest(observation, self.checks)
+            digest = census_digest(observation)
             confirmed = digest == self.previous
             self.previous = digest
             if not confirmed:
@@ -1587,17 +1610,21 @@ class WorkflowCensusGate:
                 f"{len(pending_runs)} of {len(runs)} workflow runs and "
                 f"{len(pending_jobs)} of {len(jobs)} jobs are not terminal"
             )
-        elif self.checks:
-            state, check_reason = classify_pr("checks-terminal", self.head, self.checks, self.fresh(observation))
+        elif self.judged(observation):
+            state, check_reason = classify_pr("checks-terminal", self.head, self.judged(observation), self.fresh(observation))
             if state != "satisfied":
                 reason = check_reason
         if reason:
             self.previous = None
             return "waiting", reason
-        summary = f"{len(runs)} workflow runs and {len(jobs)} jobs"
+        judged = sorted(self.judged(observation))
+        summary = (
+            f"{len(runs)} workflow runs, {len(jobs)} jobs and the checks {', '.join(judged)}" if judged
+            else f"{len(runs)} workflow runs and {len(jobs)} jobs"
+        )
         if not self.confirm:
             return "waiting", f"all {summary} succeeded in this snapshot; only wait can confirm the census is stable"
-        digest = census_digest(observation, self.checks)
+        digest = census_digest(observation)
         confirmed = digest == self.previous
         self.previous = digest
         if not confirmed:
@@ -1725,7 +1752,8 @@ def parser() -> argparse.ArgumentParser:
         sub.add_argument("--check", action="append", default=[], help="check or status context that must pass; repeat for each")
         sub.add_argument("--all-workflows", action="store_true", help=(
             "every GitHub Actions run and job on the head must pass, except runs GitHub records on the "
-            "default branch's latest commit whatever started them (unboundRuns), such as repository_dispatch"
+            "default branch's latest commit whatever started them (unboundRuns), such as repository_dispatch, "
+            "and so must every commit status and other app's check run on it, such as Vercel's"
         ))
         sub.add_argument("--rest-page-size", type=int, choices=range(1, 101), default=100, metavar="1..100")
         sub.add_argument("--json", action="store_true")
@@ -1802,7 +1830,7 @@ def main() -> int:
             restarting = RestartedWorkflows(gh, args.repo)
             if args.kind == "checks-terminal" and not pull_request:
                 if args.all_workflows:
-                    observe = lambda: workflow_census(gh, args.repo, None, args.head, bool(args.check), args.rest_page_size, names=set(args.check), restarting=restarting)
+                    observe = lambda: workflow_census(gh, args.repo, None, args.head, True, args.rest_page_size, names=set(args.check), restarting=restarting)
                     gate = WorkflowCensusGate(args.head, set(args.check), args.command == "wait", args.repo)
                     classify = gate
                 else:
@@ -1813,7 +1841,7 @@ def main() -> int:
                 silent_head = SilentHead(tracking=args.command == "wait")
                 if args.all_workflows:
                     observe = lambda: expected_head.annotate(
-                        workflow_census(gh, args.repo, args.pr, args.head, bool(args.check), args.rest_page_size, expected_head, set(args.check), silent_head, restarting)
+                        workflow_census(gh, args.repo, args.pr, args.head, True, args.rest_page_size, expected_head, set(args.check), silent_head, restarting)
                     )
                     gate = WorkflowCensusGate(args.head, set(args.check), args.command == "wait", args.repo, silent_head)
                     classify = gate
