@@ -373,8 +373,8 @@ def attribute_actions_checks(
     """Give a named GitHub Actions check GraphQL did not tie to its workflow run that run's workflow and event.
 
     The commit's run listing names each suite's run, so an unbound run's check
-    is left out here too. Only checks in NAMES decide, so only they are looked
-    up: another app's or workflow's check never holds a wait.
+    is left out here too. Only Actions checks in NAMES are looked up: the
+    census judges the other Actions checks through their jobs.
     """
     unknown = [
         check for check in checks
@@ -547,10 +547,14 @@ def classify_pr(
     missing = expected_checks - set(observed)
     if missing:
         return "waiting", f"expected checks have not appeared: {', '.join(sorted(missing))}"
-    if not expected_checks or not all(
-        check_is_terminal(check) for name in expected_checks for check in observed[name]
-    ):
+    if not expected_checks:
         return "waiting", "checks are not terminal"
+    pending = sorted(
+        name for name in expected_checks
+        if not all(check_is_terminal(check) for check in observed[name])
+    )
+    if pending:
+        return "waiting", f"checks are not terminal: {', '.join(pending)}"
     dispatched = sorted(
         name for name in expected_checks
         if "state" in observation and any(check.get("event") == "workflow_dispatch" for check in observed[name])
@@ -1014,7 +1018,7 @@ def workflow_census(
         # ones are kept, with every commit status and other app's check run.
         observation["checks"] = [
             check for check in snapshot["checks"]
-            if check.get("name") in names or not str(check.get("source") or "").startswith("github-actions")
+            if check.get("name") in names or not is_actions_check(check)
         ]
     if observed != head:
         return observation
@@ -1412,12 +1416,18 @@ def stalled_reason(stalled: dict[str, Any], repo: str) -> str:
     return reason
 
 
+def is_actions_check(check: dict[str, Any]) -> bool:
+    """Whether a GitHub Actions workflow run produced CHECK.
+
+    An Actions check run's source starts with the app slug `github-actions`;
+    one whose app the token cannot see still names its run's event.
+    """
+    return str(check.get("source") or "").split("/")[0] == "github-actions" or check.get("event") is not None
+
+
 def other_app_checks(observation: dict[str, Any]) -> set[str]:
     """The names of OBSERVATION's checks that GitHub Actions did not produce: commit statuses and other apps' check runs."""
-    return {
-        str(check.get("name")) for check in observation.get("checks", [])
-        if not str(check.get("source") or "").startswith("github-actions")
-    }
+    return {str(check.get("name")) for check in observation.get("checks", []) if not is_actions_check(check)}
 
 
 class WorkflowCensusGate:
