@@ -2290,6 +2290,7 @@ class WaitCommandsTest(unittest.TestCase):
                             census=[census(self.merge_run(101, "push"))])
         _, output = self.commit_wait("--all-workflows", deadline=self.short_deadline())
         self.assertEqual(output["state"], "timed-out", output["reason"])
+        self.assertIn("checks are not terminal: preview-0", output["reason"])
         self.reset_census()
         passed = [self.deploy_status(f"preview-{n}") for n in range(3)]
         self.write_scenario(commitsByRequest=[self.merge_commit([self.deploy_status(), *passed[:n]]) for n in (1, 2, 3)],
@@ -4072,6 +4073,7 @@ class WaitCommandsTest(unittest.TestCase):
         )
         _, output = self.census_wait()
         self.assertEqual(output["state"], "satisfied", output["reason"])
+        self.assertIn("the checks Agent Review, Preview Comments on the head succeeded", output["reason"])
         self.assertEqual(sorted(item["name"] for item in output["observation"]["checks"]), ["Agent Review", "Preview Comments"])
 
     def test_a_status_named_like_an_actions_job_is_judged_and_the_job_left_to_its_run(self) -> None:

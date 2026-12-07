@@ -1319,20 +1319,17 @@ def cancelled_duplicates(observation: dict[str, Any], older_run: str) -> list[di
     ]
 
 
-def census_digest(observation: dict[str, Any], checks: set[str]) -> str:
+def census_digest(observation: dict[str, Any]) -> str:
     """The digest two observations must share to confirm a stable census.
 
-    It covers the runs and CHECKS, the checks the census judges. Where the run listing lagged,
-    the runs are the same however they were read, so `listingLag` is left
-    out. Unbound runs are left out too: they
-    keep arriving on a default-branch commit, for example one repository
-    dispatch for each preview deployment, and decide nothing about it. So are
-    the other checks, which decide nothing either.
+    It covers the runs and the checks the census judges, which are the only
+    checks `workflow_census` keeps. Where the run listing lagged, the runs are
+    the same however they were read, so `listingLag` is left out. Unbound runs
+    are left out too: they keep arriving on a default-branch commit, for
+    example one repository dispatch for each preview deployment, and decide
+    nothing about it.
     """
-    kept = {key: value for key, value in observation.items() if key not in {"unboundRuns", "listingLag"}}
-    if "checks" in kept:
-        kept["checks"] = [check for check in kept["checks"] if check.get("name") in checks]
-    return stable_digest(kept)
+    return stable_digest({key: value for key, value in observation.items() if key not in {"unboundRuns", "listingLag"}})
 
 
 def deciding_runs(observation: dict[str, Any]) -> list[dict[str, Any]]:
@@ -1425,11 +1422,6 @@ def is_actions_check(check: dict[str, Any]) -> bool:
     return str(check.get("source") or "").split("/")[0] == "github-actions" or check.get("event") is not None
 
 
-def other_app_checks(observation: dict[str, Any]) -> set[str]:
-    """The names of OBSERVATION's checks that GitHub Actions did not produce: commit statuses and other apps' check runs."""
-    return {str(check.get("name")) for check in observation.get("checks", []) if not is_actions_check(check)}
-
-
 class WorkflowCensusGate:
     """Classify a workflow census; success needs two identical observations.
 
@@ -1451,8 +1443,8 @@ class WorkflowCensusGate:
         self.previous: str | None = None
 
     def judged(self, observation: dict[str, Any]) -> set[str]:
-        """The check names OBSERVATION is judged by: the named ones and every other app's."""
-        return self.checks | other_app_checks(observation)
+        """The check names OBSERVATION is judged by: the named ones and every check `workflow_census` kept."""
+        return self.checks | {str(check.get("name")) for check in observation.get("checks", [])}
 
     def failures(self, observation: dict[str, Any]) -> list[str]:
         failures = workflow_failures(observation, self.repo)
@@ -1570,7 +1562,7 @@ class WorkflowCensusGate:
             if not self.confirm:
                 self.previous = None
                 return "waiting", f"{reason}, once wait confirms the census is stable"
-            digest = census_digest(observation, self.judged(observation))
+            digest = census_digest(observation)
             confirmed = digest == self.previous
             self.previous = digest
             if not confirmed:
@@ -1625,10 +1617,14 @@ class WorkflowCensusGate:
         if reason:
             self.previous = None
             return "waiting", reason
-        summary = f"{len(runs)} workflow runs and {len(jobs)} jobs"
+        judged = sorted(self.judged(observation))
+        summary = (
+            f"{len(runs)} workflow runs, {len(jobs)} jobs and the checks {', '.join(judged)}" if judged
+            else f"{len(runs)} workflow runs and {len(jobs)} jobs"
+        )
         if not self.confirm:
             return "waiting", f"all {summary} succeeded in this snapshot; only wait can confirm the census is stable"
-        digest = census_digest(observation, self.judged(observation))
+        digest = census_digest(observation)
         confirmed = digest == self.previous
         self.previous = digest
         if not confirmed:
