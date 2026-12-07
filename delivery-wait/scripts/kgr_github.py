@@ -375,14 +375,89 @@ class Gh:
             duration = f"{timeout:.1f}s" if timeout != self.timeout else f"{self.timeout}s"
             raise TransientError(f"gh request timed out after {duration}") from error
 
+    HTTP_STATUS_RE = re.compile(r"\bHTTP (\d{3})\b", re.IGNORECASE)
+    RATE_LIMIT_MARKERS = ("rate limit", "rate-limit", "quota")
+    GRAPHQL_BACKEND_MARKERS = (
+        "something went wrong while executing your query",
+        "timed out",
+    )
+    TIMEOUT_MARKERS = (
+        "timed out",
+        "i/o timeout",
+        "tls handshake timeout",
+        "context deadline exceeded",
+        "timeout awaiting response headers",
+        "client.timeout exceeded",
+    )
+    # Transport, HTTP/2 stream, truncated-stream, and gateway drop markers.
+    TRANSIENT_MARKERS = (
+        *TIMEOUT_MARKERS,
+        "something went wrong while executing your query",
+        "connection reset",
+        "temporary failure",
+        "could not resolve host",
+        "bad gateway",
+        "service unavailable",
+        "gateway timeout",
+        "unexpected end of json input",
+        "unexpected eof",
+        "stream error: stream id",
+        "http2: transport:",
+        "http2: client connection",
+        "http2: server sent goaway",
+        "network is unreachable",
+        "broken pipe",
+    )
+
+    @classmethod
+    def _is_rate_limited_text(cls, lowered: str) -> bool:
+        return any(marker in lowered for marker in cls.RATE_LIMIT_MARKERS)
+
+    @classmethod
+    def _is_transient_text(cls, lowered: str) -> bool:
+        if any(marker in lowered for marker in cls.TRANSIENT_MARKERS):
+            return True
+        if lowered.endswith(": eof"):
+            return True
+        if "error connecting to " in lowered and "check your internet connection" in lowered:
+            return True
+        return False
+
+    @classmethod
+    def _classify_graphql_errors(cls, errors: Any) -> None:
+        message = json.dumps(errors, sort_keys=True)
+        lowered = message.lower()
+        if cls._is_rate_limited_text(lowered):
+            raise RateLimited(message)
+        if isinstance(errors, list) and errors and all(
+            isinstance(err, dict)
+            and str(err.get("type") or "").upper() != "NOT_FOUND"
+            and any(
+                marker in str(err.get("message") or "").lower()
+                for marker in cls.GRAPHQL_BACKEND_MARKERS
+            )
+            for err in errors
+        ):
+            raise TransientError(f"GitHub GraphQL transient error: {message}")
+        raise WaitError(f"GitHub GraphQL error: {message}")
+
     @staticmethod
-    def fail(completed: subprocess.CompletedProcess[str], body: str | None = None) -> None:
+    def fail(
+        completed: subprocess.CompletedProcess[str],
+        body: str | None = None,
+        status: int | None = None,
+    ) -> None:
         message = (completed.stderr or (completed.stdout if body is None else body)).strip()
         lowered = message.lower()
-        if "rate limit" in lowered or "rate-limit" in lowered or "quota" in lowered or "http 429" in lowered:
+        if status is None:
+            match = Gh.HTTP_STATUS_RE.search(message)
+            if match:
+                status = int(match.group(1))
+        if status == 429 or Gh._is_rate_limited_text(lowered):
             raise RateLimited(message or "GitHub API rate limit exceeded")
-        if any(marker in lowered for marker in ("timeout", "timed out", "connection reset", "temporary failure", "could not resolve host", "http 502", "http 503", "http 504")):
-            raise TransientError(message or "temporary GitHub transport failure")
+        client_error = status is not None and 400 <= status < 500 and status != 408
+        if status in (408, 502, 503, 504) or (not client_error and Gh._is_transient_text(lowered)):
+            raise TransientError(message or (f"temporary GitHub HTTP {status} failure" if status else "temporary GitHub transport failure"))
         raise WaitError(message or f"gh exited {completed.returncode}")
 
     @staticmethod
@@ -392,17 +467,26 @@ class Gh:
         except json.JSONDecodeError as error:
             raise WaitError("gh returned malformed JSON") from error
         if isinstance(payload, dict) and payload.get("errors"):
-            message = json.dumps(payload["errors"], sort_keys=True)
-            lowered = message.lower()
-            if "rate limit" in lowered or "rate-limit" in lowered or "quota" in lowered:
-                raise RateLimited(message)
-            raise WaitError(f"GitHub GraphQL error: {message}")
+            Gh._classify_graphql_errors(payload["errors"])
         return payload
 
     def run(self, args: list[str], stdin: str | None = None) -> Any:
         completed = self.call(args, stdin)
         if completed.returncode != 0:
-            self.fail(completed)
+            match = self.HTTP_STATUS_RE.search(completed.stderr or "")
+            status = int(match.group(1)) if match else None
+            if status is None or status < 400:
+                # Real `gh api graphql` exits 1 with HTTP 200 when the response
+                # contains `errors`, printing the JSON payload (with `type`) on stdout.
+                text = completed.stdout.strip()
+                if text.startswith("{"):
+                    try:
+                        payload = json.loads(text)
+                    except json.JSONDecodeError:
+                        payload = None
+                    if isinstance(payload, dict) and payload.get("errors"):
+                        self._classify_graphql_errors(payload["errors"])
+            self.fail(completed, status=status)
         return self.decode(completed.stdout)
 
     def note_rate(self, headers: dict[str, str], spent: bool = True) -> None:
@@ -487,10 +571,10 @@ class Gh:
             self.spent += 1
             self.note_rate(headers)
             if status in (403, 429) and "retry-after" not in headers and headers.get("x-ratelimit-remaining") != "0":
-                if status == 429 or "rate limit" in (completed.stderr + body).lower():
+                if status == 429 or self._is_rate_limited_text((completed.stderr + body).lower()):
                     self.retry_at = max(self.retry_at or 0.0, time.time() + SECONDARY_BACKOFF)
         if completed.returncode != 0 or status is None or not 200 <= status < 300:
-            self.fail(completed, body)
+            self.fail(completed, body, status=status)
         payload = self.decode(body)
         link = NEXT_LINK.search(headers.get("link", ""))
         following = link.group(1) if link else None
