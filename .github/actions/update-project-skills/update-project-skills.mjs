@@ -344,7 +344,7 @@ export function parseDeletionCheckFailures(output) {
   return [...sources].sort();
 }
 
-// Agent-home overrides the skills CLI checks when detecting non-universal
+// Agent-home overrides checked by `skills@1.5.23` when detecting non-universal
 // agents whose project directories sit outside `.agents/skills`.
 const AGENT_HOME_ENV_VARS = [
   "APPDATA",
@@ -356,18 +356,24 @@ const AGENT_HOME_ENV_VARS = [
   "VIBE_HOME",
 ];
 
+function hasEnvKeyIgnoreCase(env, name) {
+  const lower = name.toLowerCase();
+  return Object.keys(env).some((key) => key.toLowerCase() === lower);
+}
+
 function unexpectedStageEntries(stageWork) {
+  const [agentsRoot, skillsLeaf] = SKILLS_DIRECTORY.split("/");
   const unexpected = [];
   for (const entry of readdirSync(stageWork)) {
-    if (entry !== LOCK_FILE && entry !== ".agents") {
+    if (entry !== LOCK_FILE && entry !== agentsRoot) {
       unexpected.push(entry);
     }
   }
-  const agentsDir = join(stageWork, ".agents");
+  const agentsDir = join(stageWork, agentsRoot);
   if (existsSync(agentsDir)) {
     for (const entry of readdirSync(agentsDir)) {
-      if (entry !== "skills") {
-        unexpected.push(`.agents/${entry}`);
+      if (entry !== skillsLeaf) {
+        unexpected.push(`${agentsRoot}/${entry}`);
       }
     }
   }
@@ -381,15 +387,17 @@ function unexpectedStageEntries(stageWork) {
 // knows. Running the CLI in an isolated workspace that holds only
 // `skills-lock.json` and `.agents/skills`, with empty HOME/XDG_CONFIG_HOME and
 // an empty CODEX_HOME, makes Codex (whose project directory is `.agents/skills`)
-// the sole detected agent while preserving `update`'s upstream deletion checks.
+// the only detected agent on hosted runners while preserving `update`'s
+// upstream deletion checks; anything else written fails the stray-path check.
 function defaultSkillsRunner(args, cwd, cliVersion) {
   const staging = mkdtempSync(join(tmpdir(), "kgr-skills-stage-"));
   const work = join(staging, "work");
   const home = join(staging, "home");
   const configHome = join(staging, "config");
   const codexHome = join(staging, "codex");
+  const [agentsRoot] = SKILLS_DIRECTORY.split("/");
   try {
-    mkdirSync(join(work, ".agents"), { recursive: true });
+    mkdirSync(join(work, agentsRoot), { recursive: true });
     mkdirSync(home, { recursive: true });
     mkdirSync(configHome, { recursive: true });
     mkdirSync(codexHome, { recursive: true });
@@ -400,13 +408,30 @@ function defaultSkillsRunner(args, cwd, cliVersion) {
     });
     const env = { ...process.env };
     const realHome = process.env.HOME || homedir();
-    if (!env.npm_config_cache && realHome) {
+    const realConfigHome = process.env.XDG_CONFIG_HOME || (realHome ? join(realHome, ".config") : "");
+    if (!hasEnvKeyIgnoreCase(env, "npm_config_cache") && realHome) {
       env.npm_config_cache = join(realHome, ".npm");
     }
-    if (!env.GIT_CONFIG_GLOBAL && realHome) {
-      const globalGitConfig = join(realHome, ".gitconfig");
-      if (existsSync(globalGitConfig)) {
+    if (!hasEnvKeyIgnoreCase(env, "npm_config_userconfig") && realHome) {
+      const userNpmrc = join(realHome, ".npmrc");
+      if (existsSync(userNpmrc)) {
+        env.npm_config_userconfig = userNpmrc;
+      }
+    }
+    if (!env.GIT_CONFIG_GLOBAL) {
+      const gitCandidates = [
+        realHome ? join(realHome, ".gitconfig") : "",
+        realConfigHome ? join(realConfigHome, "git", "config") : "",
+      ].filter(Boolean);
+      const globalGitConfig = gitCandidates.find((candidate) => existsSync(candidate));
+      if (globalGitConfig) {
         env.GIT_CONFIG_GLOBAL = globalGitConfig;
+      }
+    }
+    if (!env.GH_CONFIG_DIR && realConfigHome) {
+      const realGhConfig = join(realConfigHome, "gh");
+      if (existsSync(realGhConfig)) {
+        env.GH_CONFIG_DIR = realGhConfig;
       }
     }
     for (const name of AGENT_HOME_ENV_VARS) {
@@ -434,12 +459,12 @@ function defaultSkillsRunner(args, cwd, cliVersion) {
       const stray = unexpectedStageEntries(work);
       if (stray.length > 0) {
         throw new Error(
-          `Skills refresh changed files outside its generated scope: ${stray.join(", ")}`,
+          `Skills CLI wrote outside ${SKILLS_DIRECTORY} and ${LOCK_FILE} in its isolated workspace: ${stray.join(", ")}`,
         );
       }
       if (!existsSync(join(work, LOCK_FILE)) || !existsSync(join(work, SKILLS_DIRECTORY))) {
         throw new Error(
-          "Skills refresh removed the canonical inventory or skills-lock.json",
+          `Skills CLI removed ${SKILLS_DIRECTORY} or ${LOCK_FILE} in its isolated workspace`,
         );
       }
       cpSync(join(work, LOCK_FILE), join(cwd, LOCK_FILE));
