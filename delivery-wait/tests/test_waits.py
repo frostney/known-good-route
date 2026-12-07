@@ -3,8 +3,9 @@
 
 from __future__ import annotations
 
-import json
 import hashlib
+import io
+import json
 import os
 import shutil
 import stat
@@ -1209,10 +1210,19 @@ class WaitCommandsTest(unittest.TestCase):
         )[1]
 
     def test_pr_merged_reports_a_merge(self) -> None:
-        self.write_scenario(pull=pull("b111111111111111111111111111111111111111", [], merged=True))
+        head = "b111111111111111111111111111111111111111"
+        self.write_scenario(pull=pull(head, [], merged=True))
         output = self.merge_wait()
         self.assertEqual(output["state"], "satisfied")
         self.assertEqual(output["observation"]["mergeCommit"], "merge-sha")
+        self.assertEqual(output["reason"], "pull request merged (mergeCommit merge-sha)")
+        # Without a mergeCommit, the reason omits the parenthetical.
+        no_commit = pull(head, [], merged=True)
+        no_commit["mergeCommit"] = None
+        self.write_scenario(pull=no_commit)
+        inspected = self.merge_wait("inspect")
+        self.assertEqual(inspected["state"], "satisfied")
+        self.assertEqual(inspected["reason"], "pull request merged")
 
     def test_pr_merged_keeps_waiting_on_an_open_pull_request(self) -> None:
         self.write_scenario(pull=pull("b111111111111111111111111111111111111111", []))
@@ -3411,6 +3421,40 @@ class WaitCommandsTest(unittest.TestCase):
                 self.assertEqual(named["state"], expected_state, named["reason"])
                 self.assertIn(expected_text, named["reason"])
                 self.assertGreaterEqual(named["metrics"]["rateLimitFallbacks"], 1)
+
+    def test_emit_front_loads_state_and_reason_ahead_of_large_observations(self) -> None:
+        large_obs = {
+            "runs": [{"id": i, "name": f"job-{i}", "jobs": ({"name": "step", "id": i * 10},)} for i in range(250)],
+        }
+        envelope = kgr_github.result_envelope(
+            "checks-terminal",
+            "satisfied",
+            {"repo": "example-org/app", "pr": 7},
+            large_obs,
+            kgr_github.Metrics(time.monotonic()),
+            "all 250 workflow runs succeeded",
+        )
+        buf = io.StringIO()
+        with unittest.mock.patch("sys.stdout", buf):
+            kgr_github.emit(envelope, as_json=True)
+        raw = buf.getvalue().strip()
+        self.assertGreater(len(raw), 10_000)
+        self.assertTrue(raw.startswith('{"state":"satisfied","reason":"all 250 workflow runs succeeded",'), raw[:200])
+        self.assertLess(raw.index('"state"'), raw.index('"observation"'))
+        self.assertLess(raw.index('"reason"'), raw.index('"observation"'))
+        parsed = json.loads(raw)
+        self.assertEqual(
+            list(parsed.keys()),
+            ["state", "reason", "kind", "timestamp", "schemaVersion", "identity", "metrics", "observation"],
+        )
+        # Nested dicts (including inside tuples) stay deterministically sorted.
+        self.assertEqual(list(parsed["identity"].keys()), ["pr", "repo"])
+        self.assertEqual(list(parsed["observation"]["runs"][0]["jobs"][0].keys()), ["id", "name"])
+
+        plain = io.StringIO()
+        with unittest.mock.patch("sys.stdout", plain):
+            kgr_github.emit(envelope, as_json=False)
+        self.assertEqual(plain.getvalue(), "satisfied: all 250 workflow runs succeeded\n")
 
     def test_a_paced_wait_stops_promptly_when_asked(self) -> None:
         reset = int(datetime.now(timezone.utc).timestamp() + 3600)

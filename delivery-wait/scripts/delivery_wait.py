@@ -591,7 +591,9 @@ def classify_pr(
         return head
     if kind == "pr-merged":
         if observation.get("merged"):
-            return "satisfied", "pull request merged"
+            merge_commit = observation.get("mergeCommit")
+            note = f" (mergeCommit {merge_commit})" if merge_commit else ""
+            return "satisfied", f"pull request merged{note}"
         if observation.get("state") == "CLOSED":
             return "changed", "pull request was closed without merging"
         return "waiting", "pull request remains open"
