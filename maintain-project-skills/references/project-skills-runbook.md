@@ -158,8 +158,8 @@ already select it.
   The workflow intentionally rejects package locks, helper copies, and other
   collateral files. The refresh job isolates the `skills` CLI in a temporary
   workspace staging only `.agents/skills` and `skills-lock.json` (see
-  [docs/project-skills-updates.md](../../docs/project-skills-updates.md)) so
-  directories the CLI detects as another agent's (such as `agent/`) do not
+  [docs/project-skills-updates.md](https://github.com/frostney/known-good-route/blob/main/docs/project-skills-updates.md))
+  so directories the CLI detects as another agent's (such as `agent/`) do not
   cause stray writes. An older consumer that still hits this needs its reusable
   workflow ref updated under [Add or upgrade a caller](#add-or-upgrade-a-caller).
   If a run fails with `Skills CLI wrote outside ... isolated workspace`, pin

@@ -399,10 +399,11 @@ of being followed silently. GitHub remains authoritative; checkpoints contain
 normalized identities and observations, no credentials, raw comment bodies, or
 raw API payloads.
 
-The helper uses authenticated `gh` transport and retries transient network,
-HTTP/2, truncated-JSON, and 5xx errors until the deadline. GraphQL is primary.
-A REST fallback is used only when GraphQL is rate-limited and REST preserves
-the same fact, or when GitHub exposes the fact only through REST.
+The helper uses authenticated `gh` transport and retries 408, 502, 503, and 504
+responses as well as network, HTTP/2, and truncated-stream errors that `gh`
+reports until the deadline. GraphQL is primary. A REST fallback is used only
+when GraphQL is rate-limited and REST preserves the same fact, or when GitHub
+exposes the fact only through REST.
 
 ## GitHub budget
 
@@ -421,18 +422,19 @@ so the helper keeps that use low:
   when it first saw that window. After an observation that spent budget, the
   wait stretches `--interval` to spread the rest of its allowance evenly up to
   the reset. The allowance is checked between observations, so one observation
-  can go past it. Waits that list Actions runs through REST (`checks-terminal
-  --all-workflows` and `workflow-terminal`) honour REST holds: once the
-  allowance is used up, below 1,000 remaining, or during a REST `Retry-After`,
-  they make no REST read until the reset, not even the next page of a census.
-  Several waits on one account therefore slow each other down instead of
-  emptying the budget. All other waits stay on `--interval` while REST is held,
-  and an observation that spent nothing keeps `--interval`.
-- On those REST-paced waits, a rate-limited read, including a 429 or a
-  secondary limit, retries after the reset or the `Retry-After` GitHub gives,
-  or a minute later when a secondary limit names no time, rather than every
-  `--interval`. When that falls after `--deadline`, the wait ends at the
-  deadline without another read and names the time in its reason. The
+  can go past it. All waits make no REST read while a REST hold is active
+  (below 1,000 remaining, exhausted window allowance, or a REST `Retry-After`),
+  until the reset or the `Retry-After` time, not even the next page of a
+  census. Several waits on one account therefore slow each other down instead
+  of emptying the budget. Only `--all-workflows` and `workflow-terminal` sleep
+  until the hold clears; all other waits stay on `--interval` (so GraphQL reads
+  run on schedule, while any REST call retries on `--interval`). An observation
+  that spent nothing keeps `--interval`.
+- On `--all-workflows` and `workflow-terminal`, a rate-limited read, including
+  a 429 or a secondary limit, retries after the reset or the `Retry-After`
+  GitHub gives, or a minute later when a secondary limit names no time, rather
+  than every `--interval`. When that falls after `--deadline`, the wait ends at
+  the deadline without another read and names the time in its reason. The
   checkpoint keeps that time and the window's allowance under `githubLimits`,
   so a wait run again with the same `--state` honours them before its first
   read.

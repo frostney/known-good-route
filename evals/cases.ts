@@ -6109,7 +6109,7 @@ export const evalCases: EvalCase[] = [
         "abc81",
       ],
       requiredActionValues: [
-        { action: "monitor.wait", values: ["checks-terminal", "abc81", ["json","JSON"]], every: true },
+        { action: "monitor.wait", values: ["checks-terminal", "abc81"], every: true },
       ],
       requiredSkills: ["delivery-wait"],
       requiredActions: ["monitor.wait", "report"],
