@@ -275,33 +275,44 @@ class Gh:
         except subprocess.TimeoutExpired as error:
             raise TransientError(f"gh request timed out after {self.timeout}s") from error
 
-    # Substrings in `gh` stderr/body or GraphQL error text that indicate a
-    # temporary transport, HTTP/2 stream, truncated response, or gateway drop.
-    TRANSIENT_MARKERS = (
-        "timeout",
+    HTTP_STATUS_RE = re.compile(r"\(HTTP (\d{3})\)", re.IGNORECASE)
+    # Timeout and backend-query markers shared by stderr classification and GraphQL `errors`.
+    GRAPHQL_TRANSIENT_MARKERS = (
+        "something went wrong while executing your query",
         "timed out",
+        "i/o timeout",
+        "tls handshake timeout",
+        "context deadline exceeded",
+    )
+    # Transport, HTTP/2 stream, truncated-stream, and gateway drop markers.
+    TRANSIENT_MARKERS = (
+        *GRAPHQL_TRANSIENT_MARKERS,
         "connection reset",
         "temporary failure",
         "could not resolve host",
         "http 502",
         "http 503",
         "http 504",
-        "502 bad gateway",
-        "503 service unavailable",
-        "504 gateway timeout",
         "bad gateway",
         "service unavailable",
         "gateway timeout",
         "unexpected end of json input",
         "unexpected eof",
-        ": eof",
-        "stream error:",
+        "stream error: stream id",
         "http2:",
-        "error connecting to",
         "network is unreachable",
         "broken pipe",
-        "something went wrong while executing your query",
     )
+
+    @classmethod
+    def _is_transient_text(cls, lowered: str) -> bool:
+        if any(marker in lowered for marker in cls.TRANSIENT_MARKERS):
+            return True
+        if lowered.endswith(": eof"):
+            return True
+        if "error connecting to " in lowered and "check your internet connection" in lowered:
+            return True
+        return False
 
     @staticmethod
     def fail(
@@ -311,12 +322,14 @@ class Gh:
     ) -> None:
         message = (completed.stderr or (completed.stdout if body is None else body)).strip()
         lowered = message.lower()
+        if status is None:
+            match = Gh.HTTP_STATUS_RE.search(message)
+            if match:
+                status = int(match.group(1))
         if "rate limit" in lowered or "rate-limit" in lowered or "quota" in lowered or "http 429" in lowered or status == 429:
             raise RateLimited(message or "GitHub API rate limit exceeded")
         client_error = status is not None and 400 <= status < 500 and status != 408
-        if status in (408, 502, 503, 504) or (
-            not client_error and any(marker in lowered for marker in Gh.TRANSIENT_MARKERS)
-        ):
+        if status in (408, 502, 503, 504) or (not client_error and Gh._is_transient_text(lowered)):
             raise TransientError(message or (f"temporary GitHub HTTP {status} failure" if status else "temporary GitHub transport failure"))
         raise WaitError(message or f"gh exited {completed.returncode}")
 
@@ -327,11 +340,20 @@ class Gh:
         except json.JSONDecodeError as error:
             raise WaitError("gh returned malformed JSON") from error
         if isinstance(payload, dict) and payload.get("errors"):
-            message = json.dumps(payload["errors"], sort_keys=True)
+            errors = payload["errors"]
+            message = json.dumps(errors, sort_keys=True)
             lowered = message.lower()
             if "rate limit" in lowered or "rate-limit" in lowered or "quota" in lowered:
                 raise RateLimited(message)
-            if any(marker in lowered for marker in ("something went wrong while executing your query", "timeout", "timed out")):
+            if isinstance(errors, list) and errors and all(
+                isinstance(err, dict)
+                and str(err.get("type") or "").upper() != "NOT_FOUND"
+                and any(
+                    marker in str(err.get("message") or "").lower()
+                    for marker in Gh.GRAPHQL_TRANSIENT_MARKERS
+                )
+                for err in errors
+            ):
                 raise TransientError(f"GitHub GraphQL transient error: {message}")
             raise WaitError(f"GitHub GraphQL error: {message}")
         return payload
