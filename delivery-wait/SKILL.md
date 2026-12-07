@@ -25,10 +25,15 @@ longer. These rules keep a wait armed for as long as the transition needs:
   it exits, run the wait that way. Then end the turn, or continue only work
   independent of the awaited state. If that capability is absent, use the
   fallback below; never hold the turn open with a blocking wait.
-- Set each invocation's `--deadline` inside the host's limit for one command,
-  and keep the time the caller gives up on the transition separately. A
-  `timed-out` result before that time means: run the wait again with the same
-  `--state`. That resumes one wait; it is not a heartbeat.
+- Match `--deadline` to how the wait runs. A backgrounded wait is not bound by
+  the foreground one-command limit, so give it a deadline near the host's
+  background-command limit (for example `90m`–`110m` inside a 2-hour background
+  limit) so a long CI run finishes in one invocation instead of timing out and
+  spending resume turns. Keep a foreground wait's `--deadline` inside the
+  host's foreground one-command limit. Keep the time the caller gives up on the
+  transition separately. A `timed-out` result before that time means: run the
+  wait again with the same `--state`. That resumes one wait; it is not a
+  heartbeat.
 - Run the helper as the whole command, with nothing piped or chained after it,
   so the exit status the host reports is the helper's own. A host notice that
   the command finished says only that it ended; the result envelope says what
@@ -116,7 +121,12 @@ optional state path. `--deadline` takes an absolute ISO 8601 time with a
 timezone, such as `2026-12-04T12:00:00Z`, or a duration from now, such as
 `45m`, `2h` or `1h30m`; every wait requires one. The command reconciles any saved state with fresh
 GitHub state, waits while nothing relevant changes, and exits with one result.
-Use `--json` from workflow skills; human output is for direct terminal use.
+Omit `--json` for routine waits that only need the verdict and reason: the
+default one-line output (`<state>: <reason>`, including `(mergeCommit <sha>)`
+for `pr-merged`) keeps tool output small while `--state` keeps the full JSON
+envelope on disk. Pass `--json` when the caller needs structured observation
+fields directly; `emit` places `state` and `reason` first ahead of
+`observation` so truncated single-line reads still show the verdict.
 Skills default state files beneath `.agent/waits/`, which the consuming
 repository must gitignore; another harness may supply any private state path
 through `--state`.
@@ -160,7 +170,13 @@ requires its own identity flags, which `--help` also lists:
     It waits while there is no run, or while any run or job is queued, in
     progress, waiting, pending or requested. It reports `changed` as soon as a
     run or job ends in failure, cancelled, timed out, action required or
-    another non-success conclusion, except a cancelled duplicate run, below.
+    another non-success conclusion, except a cancelled duplicate run, below, or
+    when an open pull request has a merge conflict (`mergeable=CONFLICTING` or
+    `mergeStateStatus=DIRTY`, even if a non-PR run passed). While an open pull
+    request's mergeability is `UNKNOWN`, the wait never reports `satisfied` and
+    stays `waiting` (a `workflow_dispatch` run does not clear uncomputed
+    mergeability; close and reopen the pull request so GitHub recomputes it).
+    Merged and closed pull requests are not blocked by mergeability.
     It reports `satisfied` only when every run
     and job succeeded, was skipped or was neutral, and two consecutive
     observations one interval apart show the same runs, jobs and named checks. Jobs added by later
@@ -248,9 +264,9 @@ requires its own identity flags, which `--help` also lists:
     type filters are not evaluated. A wait resumed after a `stalled` result
     reports it again only after two more minutes with no run from the resume,
     so a reopened pull request's runs have time to appear. A
-    run on the head ends the silence. Ten minutes with no run while GitHub has
-    computed mergeability goes on waiting: the repository may run nothing for
-    the pull request.
+    run on the head ends the silence. Ten minutes with no run while GitHub
+    reports `MERGEABLE` goes on waiting: the repository may run nothing for
+    the pull request (`CONFLICTING`/`DIRTY` reports `changed` at once).
   - GitHub's run listing filtered by a commit can leave out its runs for an
     hour after they finished, while the commit's check suites name them, as
     seen on 2 Dec 2026. GitHub Actions gives every workflow run a check suite
@@ -271,7 +287,9 @@ requires its own identity flags, which `--help` also lists:
     needs; the wait then also requires those contexts to succeed.
   - A named check passes when it ends in success, skipped or neutral. The wait
     reports `changed` as soon as one named check ends any other way, even
-    while the rest still run. Check runs that share a name count once per
+    while the rest still run, or when an open pull request has a merge conflict
+    (`CONFLICTING` or `DIRTY`); an open pull request with `UNKNOWN`
+    mergeability stays `waiting` instead of reporting `satisfied`. Check runs that share a name count once per
     source: their app and, for GitHub Actions, their workflow and triggering
     event. A workflow that runs on both `push` and `pull_request` therefore
     needs both runs to pass. From one source only the newest check suite
@@ -309,9 +327,12 @@ an existing wait can resume with a different REST page size.
 
 ## Results
 
-`--json` prints one envelope whose `state` is the result. Only `satisfied`
+`--json` prints one envelope with `state` and `reason` first (ahead of
+`observation`); without `--json`, the helper prints `<state>: <reason>` on one
+line (with `(mergeCommit <sha>)` for `pr-merged`). Only `satisfied`
 establishes the awaited fact. `changed` means a check or workflow reached a
-non-success terminal result or other relevant state moved; inspect it before
+non-success terminal result, an open pull request has a merge conflict, or
+other relevant state moved; inspect it before
 deciding. `recoverable`, from `checks-terminal --all-workflows`, means a run
 is a cancelled duplicate whose older run passed, nothing else has failed and
 no other run on the head is still running. Each such run's
@@ -331,8 +352,10 @@ and reopen the pull request (`gh pr close N --repo REPO`, then
 same head. A run dispatched with `gh workflow run FILE --repo REPO --ref BRANCH`
 is an early signal only: GitHub does not evaluate the checks of a
 `workflow_dispatch` run for a pull request's required status checks, so a
-dispatched run leaves a required check expected and the pull request blocked
-while the census reads it as passing. Read what a workflow's
+dispatched run leaves a required check expected and the pull request blocked.
+While mergeability stays `UNKNOWN`, even a passing `workflow_dispatch` run does
+not produce `satisfied`: close and reopen the pull request so GitHub recomputes
+mergeability. Read what a workflow's
 `workflow_dispatch` does first, since a dispatch can do more than its pull
 request run, such as deploying, and a dispatched run whose jobs all skipped is
 no evidence. A held run is a different case: a pull request opened or updated
@@ -402,7 +425,11 @@ so the helper keeps that use low:
   nothing more until the reset. With fewer than 1,000 requests left it makes
   no REST read at all until the reset, not even the next page of a census. Several waits on one account therefore slow each other
   down instead of emptying the budget. An observation that spent nothing
-  keeps `--interval`.
+  keeps `--interval`, and REST holds (`below_reserve`, exhausted window
+  allowance, REST `Retry-After`) do not delay GraphQL-only waits (`pr-merged`,
+  `tag-target`, `release-assets`, or GraphQL-only `checks-terminal --check`).
+  Every wait also enforces `--deadline` inside each observation so a multi-page
+  census never starts a new request past its deadline.
 - A rate-limited read, including a 429 or a secondary limit, retries after
   the reset or the `Retry-After` GitHub gives, or a minute later when a
   secondary limit names no time, rather than every `--interval`. When that falls after `--deadline`, the wait ends at the

@@ -163,8 +163,10 @@ readiness. Recording a walkthrough does not replace behavior testing.
     requirement gaps are resolved.
 12. Invoke `delivery-wait`'s `wait checks-terminal` operation, under its
     [running rules](../delivery-wait/SKILL.md#running-a-wait), with
-    the repository, PR number, exact head, `--all-workflows`, absolute deadline
-    and `--json`. `--all-workflows` waits for every GitHub Actions run and job
+    the repository, PR number, exact head, `--all-workflows`, and a deadline
+    near the host's background-command limit (or an absolute ISO 8601 time;
+    keep `--json` when structured fields are needed, or omit it for compact
+    one-line output while `--state` holds the full JSON). `--all-workflows` waits for every GitHub Actions run and job
     on the head, including jobs that later stages add. Add one `--check` per
     commit status or other app's check that applies, such as a deployment
     preview. Do not build the `--check` list from the checks visible when the
