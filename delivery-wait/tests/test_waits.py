@@ -722,17 +722,17 @@ class WaitCommandsTest(unittest.TestCase):
         # A commit GitHub does not know yet is given the same grace.
         self.write_scenario(pull=pull("a000000000000000000000000000000000000000", []))
         state = self.directory / "wait.json"
-        output = self.lagging_head_wait(state=state, seconds=0.3)
+        output = self.lagging_head_wait(state=state, seconds=-1)
         self.assertEqual(output["state"], "timed-out")
         self.assertEqual(output["observation"]["headLag"]["relation"], "missing")
 
     def test_a_resumed_wait_keeps_the_grace_its_first_lagging_observation_started(self) -> None:
         self.write_scenario(pull=pull("a000000000000000000000000000000000000000", []), compare={"a000000000000000000000000000000000000000...b111111111111111111111111111111111111111": {"status": "ahead"}})
         state = self.directory / "wait.json"
-        first = self.lagging_head_wait(state=state, seconds=0.3)
+        first = self.lagging_head_wait(state=state, seconds=-1)
         self.assertEqual(first["state"], "timed-out")
         since = first["observation"]["headLag"]["since"]
-        second = self.lagging_head_wait(state=state, seconds=0.3)
+        second = self.lagging_head_wait(state=state, seconds=-1)
         self.assertEqual(second["state"], "timed-out")
         self.assertEqual(second["observation"]["headLag"]["since"], since)
         # Once the grace has passed, a head that never moved invalidates the wait.
@@ -752,7 +752,7 @@ class WaitCommandsTest(unittest.TestCase):
         # Seen by this wait, then replaced: even an ancestor is not a lag.
         self.write_scenario(pull=pull("b111111111111111111111111111111111111111", [check("CI", "IN_PROGRESS", None)]))
         state = self.directory / "wait.json"
-        self.assertEqual(self.lagging_head_wait(state=state, seconds=0.3)["state"], "timed-out")
+        self.assertEqual(self.lagging_head_wait(state=state, seconds=-1)["state"], "timed-out")
         self.write_scenario(pull=pull("a000000000000000000000000000000000000000", []), compare={"a000000000000000000000000000000000000000...b111111111111111111111111111111111111111": {"status": "ahead"}})
         output = self.lagging_head_wait(state=state)
         self.assertEqual(output["state"], "invalidated")
@@ -778,7 +778,7 @@ class WaitCommandsTest(unittest.TestCase):
         incomplete = {"runPages": [{"total_count": 2, "workflow_runs": []}], "jobPages": {}}
         self.write_scenario(pull=pull("b111111111111111111111111111111111111111", []), census=[incomplete])
         state = self.directory / "wait.json"
-        self.assertEqual(self.lagging_head_wait("--all-workflows", state=state, seconds=0.3)["state"], "timed-out")
+        self.assertEqual(self.lagging_head_wait("--all-workflows", state=state, seconds=-1)["state"], "timed-out")
         self.assertEqual(json.loads(state.read_text()).get("expectedHead", {}).get("seen"), True)
         self.write_scenario(pull=pull("a000000000000000000000000000000000000000", []), census=[incomplete], compare={"a000000000000000000000000000000000000000...b111111111111111111111111111111111111111": {"status": "ahead"}})
         output = self.lagging_head_wait("--all-workflows", state=state)
@@ -830,7 +830,7 @@ class WaitCommandsTest(unittest.TestCase):
     def grace_nearly_over(self, state: Path, seconds_left: float) -> datetime:
         """A checkpoint of a lagging wait whose grace ends SECONDS_LEFT from now, which it returns."""
         self.write_scenario(pull=pull("a000000000000000000000000000000000000000", []), compare={"a000000000000000000000000000000000000000...b111111111111111111111111111111111111111": {"status": "ahead"}})
-        self.lagging_head_wait(state=state, seconds=0.3)
+        self.lagging_head_wait(state=state, seconds=-1)
         checkpoint = json.loads(state.read_text())
         since = datetime.now(timezone.utc) - timedelta(seconds=HEAD_GRACE - seconds_left)
         checkpoint["expectedHead"]["since"] = since.isoformat().replace("+00:00", "Z")
@@ -901,13 +901,13 @@ class WaitCommandsTest(unittest.TestCase):
     def test_a_checkpoint_digest_of_no_head_is_no_baseline(self) -> None:
         self.write_scenario(pull=pull("b111111111111111111111111111111111111111", [check("CI", "IN_PROGRESS", None)]))
         state = self.directory / "wait.json"
-        self.lagging_head_wait(state=state, seconds=0.3)
+        self.lagging_head_wait(state=state, seconds=-1)
         checkpoint = json.loads(state.read_text())
         checkpoint.pop("expectedHead", None)
         checkpoint["observation"] = {"head": None, "checks": []}
         checkpoint["digest"] = "0" * 64
         state.write_text(json.dumps(checkpoint))
-        self.assertEqual(self.lagging_head_wait(state=state, seconds=0.3)["state"], "timed-out")
+        self.assertEqual(self.lagging_head_wait(state=state, seconds=-1)["state"], "timed-out")
 
     def test_a_checkpoint_digest_of_another_head_is_no_baseline(self) -> None:
         # An earlier helper saved the stale head's digest when it invalidated the wait.
@@ -916,7 +916,7 @@ class WaitCommandsTest(unittest.TestCase):
             with self.subTest(selector=selector):
                 state = self.directory / f"{selector[0]}.json"
                 self.write_scenario(pull=pull("a000000000000000000000000000000000000000", []), compare={"a000000000000000000000000000000000000000...b111111111111111111111111111111111111111": {"status": "ahead"}})
-                self.lagging_head_wait(*selector, state=state, seconds=0.3)
+                self.lagging_head_wait(*selector, state=state, seconds=-1)
                 checkpoint = json.loads(state.read_text())
                 checkpoint["observation"].pop("headLag")
                 checkpoint["digest"] = "0" * 64
@@ -935,7 +935,7 @@ class WaitCommandsTest(unittest.TestCase):
     def test_a_lagging_head_is_looked_at_again_when_its_grace_ends(self) -> None:
         self.write_scenario(pull=pull("a000000000000000000000000000000000000000", []), compare={"a000000000000000000000000000000000000000...b111111111111111111111111111111111111111": {"status": "ahead"}})
         state = self.directory / "wait.json"
-        self.lagging_head_wait(state=state, seconds=0.3)
+        self.lagging_head_wait(state=state, seconds=-1)
         checkpoint = json.loads(state.read_text())
         almost = datetime.now(timezone.utc) - timedelta(seconds=HEAD_GRACE - STARTUP_ROOM)
         checkpoint["expectedHead"]["since"] = almost.isoformat().replace("+00:00", "Z")
@@ -1226,7 +1226,7 @@ class WaitCommandsTest(unittest.TestCase):
 
     def test_pr_merged_keeps_waiting_on_an_open_pull_request(self) -> None:
         self.write_scenario(pull=pull("b111111111111111111111111111111111111111", []))
-        output = self.merge_wait(seconds=0.3)
+        output = self.merge_wait(seconds=-1)
         self.assertEqual(output["state"], "timed-out")
         # A wait that ends unmet says what it was still waiting for.
         self.assertEqual(output["reason"], "deadline reached; pull request remains open")
@@ -1261,8 +1261,7 @@ class WaitCommandsTest(unittest.TestCase):
     def write_digestless_checkpoint(self, *arguments: str) -> None:
         """Leave the checkpoint a run writes when GitHub never answered."""
         self.write_scenario(transientFailures=10**6)
-        deadline = (datetime.now(timezone.utc) + timedelta(seconds=0.3)).isoformat()
-        _, first = self.run_json(*arguments, "--deadline", deadline)
+        _, first = self.run_json(*arguments, "--deadline", self.short_deadline())
         self.assertEqual(first["state"], "timed-out")
         self.assertGreater(first["metrics"]["retries"], 0)
         self.assertIsNone(json.loads(Path(arguments[-1]).read_text())["digest"])
@@ -1286,8 +1285,7 @@ class WaitCommandsTest(unittest.TestCase):
         )
         self.write_digestless_checkpoint(*arguments)
         self.write_scenario(pull=pull("b111111111111111111111111111111111111111", []))
-        deadline = (datetime.now(timezone.utc) + timedelta(seconds=0.3)).isoformat()
-        _, output = self.run_json(*arguments, "--deadline", deadline)
+        _, output = self.run_json(*arguments, "--deadline", self.short_deadline())
         self.assertEqual(output["state"], "timed-out")
 
     def test_wake_at_waits_for_each_deadline_despite_an_earlier_wake(self) -> None:
@@ -1416,7 +1414,7 @@ class WaitCommandsTest(unittest.TestCase):
     def test_a_checkpoint_held_past_the_deadline_reports_the_holder_and_its_last_reason(self) -> None:
         self.write_scenario(pull=pull("b111111111111111111111111111111111111111", [check("CI", "IN_PROGRESS", None)]))
         state = self.directory / "wait.json"
-        first = self.checks_wait(state, "0.3s")
+        first = self.checks_wait(state, self.short_deadline())
         self.assertEqual(first["state"], "timed-out")
         waiting_for = json.loads(state.read_text())["reason"]
         holder = self.hold_checkpoint(state)
@@ -1696,24 +1694,23 @@ class WaitCommandsTest(unittest.TestCase):
         self.assertEqual(inspected["observation"]["headLag"]["relation"], "ancestor")
         # An inspection keeps the whole census its callers read, such as the threads.
         self.assertEqual(inspected["observation"]["threads"], [])
-        output = self.review_wait(self.directory / "review.json", seconds=0.3)
+        output = self.review_wait(self.directory / "review.json", seconds=-1)
         self.assertEqual(output["state"], "timed-out")
         self.assertEqual(output["observation"]["headLag"]["relation"], "ancestor")
         self.assertNotIn("automations", output["observation"])
 
     def test_a_review_wait_confirms_another_head_by_its_head_alone(self) -> None:
-        # GitHub answers two review censuses, one for each observation (the second at the deadline),
-        # and refuses any more: each observation confirms the lagging head by its head alone.
+        # GitHub answers two review censuses, one for each observation, and refuses any more:
+        # each observation confirms the lagging head by its head alone (never a second review census).
         self.write_scenario(
             reviewHeadsByRequest=["a000000000000000000000000000000000000000"], compare={"a000000000000000000000000000000000000000...b111111111111111111111111111111111111111": {"status": "ahead"}}, reviewQueriesAllowed=2,
         )
-        deadline = (datetime.now(timezone.utc) + timedelta(seconds=0.3)).isoformat()
-        output = self.run_json(
-            REVIEW, "wait", "--repo", "owner/repo", "--pr", "7", "--head", "b111111111111111111111111111111111111111", "--policy", str(self.policy),
-            "--deadline", deadline, "--interval", "5", "--state", str(self.directory / "review.json"),
-        )[1]
-        self.assertEqual(output["state"], "timed-out", output["reason"])
-        self.assertEqual(output["observation"]["headLag"]["relation"], "ancestor")
+        state = self.directory / "review.json"
+        for _ in range(2):
+            output = self.review_wait(state, seconds=-1)
+            self.assertEqual(output["state"], "timed-out", output["reason"])
+            self.assertEqual(output["observation"]["headLag"]["relation"], "ancestor")
+        self.assertEqual(self.counter.with_name("counter.review-queries").read_text(), "2")
 
     def test_a_review_wait_counts_the_expected_head_its_confirmation_saw(self) -> None:
         # The census sees head-0, its confirmation head-1, and then GitHub shows a force-push replacing head-1.
@@ -1729,13 +1726,13 @@ class WaitCommandsTest(unittest.TestCase):
         self.write_scenario(
             reviewHeadsByRequest=["a000000000000000000000000000000000000000"], compare={"a000000000000000000000000000000000000000...b111111111111111111111111111111111111111": {"status": "ahead"}}, reviewQueriesAllowed=0,
         )
-        output = self.review_wait(self.directory / "review.json", seconds=0.3)
+        output = self.review_wait(self.directory / "review.json", seconds=-1)
         self.assertEqual(output["state"], "timed-out", output["reason"])
         self.assertEqual(output["observation"]["headLag"]["relation"], "ancestor")
         # The expected head's census is still required.
         self.write_scenario(reviewQueriesAllowed=0)
         self.counter.with_name("counter.review-queries").unlink(missing_ok=True)
-        output = self.review_wait(self.directory / "expected.json", seconds=0.3)
+        output = self.review_wait(self.directory / "expected.json", seconds=-1)
         self.assertEqual(output["state"], "operational-error")
 
     def test_a_review_wait_classifies_another_head_when_its_census_times_out(self) -> None:
@@ -1758,7 +1755,7 @@ class WaitCommandsTest(unittest.TestCase):
     def test_a_review_wait_with_a_rejected_deadline_leaves_its_checkpoint_alone(self) -> None:
         state = self.directory / "review.json"
         self.write_scenario(reviewHeadsByRequest=["a000000000000000000000000000000000000000"], compare={"a000000000000000000000000000000000000000...b111111111111111111111111111111111111111": {"status": "ahead"}})
-        self.review_wait(state, seconds=0.3)
+        self.review_wait(state, seconds=-1)
         checkpoint = json.loads(state.read_text())
         checkpoint.pop("expectedHead", None)
         checkpoint["digest"] = "digest-of-head-0"
@@ -1780,10 +1777,10 @@ class WaitCommandsTest(unittest.TestCase):
     def test_a_review_wait_keeps_the_expected_head_seen_and_the_grace_in_its_checkpoint(self) -> None:
         state = self.directory / "review.json"
         self.write_scenario(reviewHeadsByRequest=["a000000000000000000000000000000000000000"], compare={"a000000000000000000000000000000000000000...b111111111111111111111111111111111111111": {"status": "ahead"}})
-        first = self.review_wait(state, seconds=0.3)
+        first = self.review_wait(state, seconds=-1)
         self.assertEqual(first["state"], "timed-out")
         since = first["observation"]["headLag"]["since"]
-        self.assertEqual(self.review_wait(state, seconds=0.3)["observation"]["headLag"]["since"], since)
+        self.assertEqual(self.review_wait(state, seconds=-1)["observation"]["headLag"]["since"], since)
         # Once the grace has passed, a head that never moved invalidates the wait.
         checkpoint = json.loads(state.read_text())
         checkpoint["expectedHead"]["since"] = "2026-08-12T08:00:00Z"
@@ -1810,7 +1807,7 @@ class WaitCommandsTest(unittest.TestCase):
         # An earlier helper saved the later push's digest when it invalidated at once.
         state = self.directory / "review.json"
         self.write_scenario(reviewHeadsByRequest=["a000000000000000000000000000000000000000"], compare={"a000000000000000000000000000000000000000...b111111111111111111111111111111111111111": {"status": "ahead"}})
-        self.review_wait(state, seconds=0.3)
+        self.review_wait(state, seconds=-1)
         checkpoint = json.loads(state.read_text())
         checkpoint.pop("expectedHead", None)
         checkpoint["digest"] = "digest-of-head-0"
