@@ -163,10 +163,9 @@ readiness. Recording a walkthrough does not replace behavior testing.
     requirement gaps are resolved.
 12. Invoke `delivery-wait`'s `wait checks-terminal` operation, under its
     [running rules](../delivery-wait/SKILL.md#running-a-wait), with
-    the repository, PR number, exact head, `--all-workflows`, and a deadline
-    near the host's background-command limit (or an absolute ISO 8601 time;
-    keep `--json` when structured fields are needed, or omit it for compact
-    one-line output while `--state` holds the full JSON). `--all-workflows` waits for every GitHub Actions run and job
+    the repository, PR number, exact head, `--all-workflows`, and a
+    `--deadline` sized per the running rules. `--all-workflows` waits for every
+    GitHub Actions run and job
     on the head, including jobs that later stages add. Add one `--check` per
     commit status or other app's check that applies, such as a deployment
     preview. Do not build the `--check` list from the checks visible when the
@@ -175,7 +174,8 @@ readiness. Recording a walkthrough does not replace behavior testing.
     --head <sha>`. Passively await meaningful transitions; do not
     substitute repeated model turns for a passive wait, and report an
     unavailable host capability. Inspect failed logs and return established
-    in-scope causes to step 11. A `recoverable` result is a cancelled
+    in-scope causes to step 11; a `changed` result naming a merge conflict goes
+    to `/update-pr` to resolve it. A `recoverable` result is a cancelled
     duplicate run, not a failure of the change: rerun a run it names with
     the command it gives and wait again on the same head, one rerun at a
     time. A `stalled` result means GitHub started no workflow for the head
