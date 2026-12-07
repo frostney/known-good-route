@@ -12,7 +12,7 @@ import {
   stat,
   writeFile,
 } from "node:fs/promises";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -28,6 +28,7 @@ import { readDeliverySettings } from "../../../deliver/scripts/delivery-settings
 
 const LOCK_FILE = "skills-lock.json";
 const SKILLS_DIRECTORY = ".agents/skills";
+const [AGENTS_ROOT, SKILLS_LEAF] = SKILLS_DIRECTORY.split("/");
 const FIND_SKILLS_SOURCE = "vercel-labs/skills";
 const HASH_PATTERN = /^[a-f0-9]{64}$/;
 const SKILL_NAME_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -344,11 +345,16 @@ export function parseDeletionCheckFailures(output) {
   return [...sources].sort();
 }
 
-// Agent-home overrides checked by `skills@1.5.23` when detecting non-universal
-// agents whose project directories sit outside `.agents/skills`.
-const AGENT_HOME_ENV_VARS = [
+// Agent-home and session-detector env vars checked by `skills@1.5.23` when
+// selecting non-universal agents whose project directories sit outside
+// `.agents/skills`.
+const AGENT_DETECT_ENV_VARS = [
+  "AI_AGENT",
   "APPDATA",
+  "AUGMENT_AGENT",
   "AUTOHAND_HOME",
+  "CLAUDECODE",
+  "CLAUDE_CODE",
   "CLAUDE_CONFIG_DIR",
   "FLATPAK_XDG_CONFIG_HOME",
   "GROK_HOME",
@@ -361,19 +367,48 @@ function hasEnvKeyIgnoreCase(env, name) {
   return Object.keys(env).some((key) => key.toLowerCase() === lower);
 }
 
+function copyInventory(fromRoot, toRoot, { replaceSkills = false } = {}) {
+  mkdirSync(join(toRoot, AGENTS_ROOT), { recursive: true });
+  cpSync(join(fromRoot, LOCK_FILE), join(toRoot, LOCK_FILE));
+  if (replaceSkills) {
+    rmSync(join(toRoot, SKILLS_DIRECTORY), { force: true, recursive: true });
+  }
+  cpSync(join(fromRoot, SKILLS_DIRECTORY), join(toRoot, SKILLS_DIRECTORY), {
+    recursive: true,
+    verbatimSymlinks: true,
+  });
+}
+
+function isRegularFile(path) {
+  try {
+    const entry = lstatSync(path);
+    return entry.isFile() && !entry.isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
+function isRealDirectory(path) {
+  try {
+    const entry = lstatSync(path);
+    return entry.isDirectory() && !entry.isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
 function unexpectedStageEntries(stageWork) {
-  const [agentsRoot, skillsLeaf] = SKILLS_DIRECTORY.split("/");
   const unexpected = [];
   for (const entry of readdirSync(stageWork)) {
-    if (entry !== LOCK_FILE && entry !== agentsRoot) {
+    if (entry !== LOCK_FILE && entry !== AGENTS_ROOT) {
       unexpected.push(entry);
     }
   }
-  const agentsDir = join(stageWork, agentsRoot);
+  const agentsDir = join(stageWork, AGENTS_ROOT);
   if (existsSync(agentsDir)) {
     for (const entry of readdirSync(agentsDir)) {
-      if (entry !== skillsLeaf) {
-        unexpected.push(`${agentsRoot}/${entry}`);
+      if (entry !== SKILLS_LEAF) {
+        unexpected.push(`${AGENTS_ROOT}/${entry}`);
       }
     }
   }
@@ -382,30 +417,29 @@ function unexpectedStageEntries(stageWork) {
 
 // The CLI refreshes each project skill with `add --skill <name> -y` and no
 // agent selection, so `add` targets every agent it detects from the caller's
-// working directory (such as Eve via `agent/` + `package.json`) and home
-// directories. With nothing detected, `-y` installs to every agent the CLI
-// knows. Running the CLI in an isolated workspace that holds only
+// working directory (such as Eve via `agent/` + `package.json`), session env
+// vars, and home directories. With nothing detected, `-y` installs to every
+// agent the CLI knows. Running the CLI in an isolated workspace that holds only
 // `skills-lock.json` and `.agents/skills`, with empty HOME/XDG_CONFIG_HOME and
 // an empty CODEX_HOME, makes Codex (whose project directory is `.agents/skills`)
 // the only detected agent on hosted runners while preserving `update`'s
-// upstream deletion checks; anything else written fails the stray-path check.
+// upstream deletion checks. Fixed host paths such as `/Applications/*.app` or
+// `/etc/codex` cannot be isolated; `unexpectedStageEntries` rejects stray
+// top-level entries or extra children of `.agents/` in the workspace (writes
+// under the throwaway home/config dirs are discarded, and extra skills inside
+// `.agents/skills` are caught by the inventory check). For local runs,
+// `GIT_CONFIG_GLOBAL` forwards the first existing user gitconfig file.
 function defaultSkillsRunner(args, cwd, cliVersion) {
   const staging = mkdtempSync(join(tmpdir(), "kgr-skills-stage-"));
   const work = join(staging, "work");
   const home = join(staging, "home");
   const configHome = join(staging, "config");
   const codexHome = join(staging, "codex");
-  const [agentsRoot] = SKILLS_DIRECTORY.split("/");
   try {
-    mkdirSync(join(work, agentsRoot), { recursive: true });
     mkdirSync(home, { recursive: true });
     mkdirSync(configHome, { recursive: true });
     mkdirSync(codexHome, { recursive: true });
-    cpSync(join(cwd, LOCK_FILE), join(work, LOCK_FILE));
-    cpSync(join(cwd, SKILLS_DIRECTORY), join(work, SKILLS_DIRECTORY), {
-      recursive: true,
-      verbatimSymlinks: true,
-    });
+    copyInventory(cwd, work);
     const env = { ...process.env };
     const realHome = process.env.HOME || homedir();
     const realConfigHome = process.env.XDG_CONFIG_HOME || (realHome ? join(realHome, ".config") : "");
@@ -434,7 +468,7 @@ function defaultSkillsRunner(args, cwd, cliVersion) {
         env.GH_CONFIG_DIR = realGhConfig;
       }
     }
-    for (const name of AGENT_HOME_ENV_VARS) {
+    for (const name of AGENT_DETECT_ENV_VARS) {
       delete env[name];
     }
     env.HOME = home;
@@ -462,17 +496,12 @@ function defaultSkillsRunner(args, cwd, cliVersion) {
           `Skills CLI wrote outside ${SKILLS_DIRECTORY} and ${LOCK_FILE} in its isolated workspace: ${stray.join(", ")}`,
         );
       }
-      if (!existsSync(join(work, LOCK_FILE)) || !existsSync(join(work, SKILLS_DIRECTORY))) {
+      if (!isRegularFile(join(work, LOCK_FILE)) || !isRealDirectory(join(work, SKILLS_DIRECTORY))) {
         throw new Error(
           `Skills CLI removed ${SKILLS_DIRECTORY} or ${LOCK_FILE} in its isolated workspace`,
         );
       }
-      cpSync(join(work, LOCK_FILE), join(cwd, LOCK_FILE));
-      rmSync(join(cwd, SKILLS_DIRECTORY), { force: true, recursive: true });
-      cpSync(join(work, SKILLS_DIRECTORY), join(cwd, SKILLS_DIRECTORY), {
-        recursive: true,
-        verbatimSymlinks: true,
-      });
+      copyInventory(work, cwd, { replaceSkills: true });
     }
     return { status, output };
   } finally {
@@ -920,6 +949,13 @@ export function blockedFix(failure) {
       "Upstream deleted, renamed or folded a skill this project locks, so the scheduled refresh stops instead of discarding it.",
       "Migrate it with `/known-good-route:maintain-project-skills`: it reads the lock entry, checks the source repository's history for what replaced the skill, and removes the old copy and adds the replacement with the pinned skills CLI. Do not edit the copies or the lock by hand.",
       `The steps are in the runbook under [Migrate a deleted or renamed skill](${RUNBOOK_URL}#migrate-a-deleted-or-renamed-skill).`,
+    ].join("\n\n");
+  }
+  if (failure.job === "refresh" && /in its isolated workspace/.test(reason)) {
+    return [
+      "The skills CLI wrote unexpected paths or removed `.agents/skills` or `skills-lock.json` inside its isolated staging workspace, so nothing was copied into the repository.",
+      "This usually means a newer skills CLI version detected an additional agent or changed its output layout. Check the stray paths named in the error above, then update `AGENT_DETECT_ENV_VARS` or the pinned `skills-cli-version` in `known-good-route`.",
+      `See [Diagnose a failed run](${RUNBOOK_URL}#diagnose-a-failed-run).`,
     ].join("\n\n");
   }
   if (failure.job === "publish" && /GitHub Actions is not permitted to create or approve pull requests/.test(reason)) {

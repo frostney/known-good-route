@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { existsSync } from "node:fs";
 import {
   chmod,
   mkdtemp,
@@ -481,11 +482,10 @@ describe("project refresh", () => {
     );
   });
 
-  test("isolates the CLI from project-detected agents such as Eve and host agent homes", async () => {
-    // Models a repository with `agent/` + `package.json` depending on `eve`
-    // (and host agent directories/env vars like ~/.factory and CLAUDE_CONFIG_DIR).
-    // Without workspace and env isolation, the skills CLI detects Eve or host
-    // agents and writes outside `.agents/skills`.
+  test("isolates the CLI from project-detected agents, session env vars, and host agent homes while forwarding user config", async () => {
+    // Models a repository with `agent/` + `package.json` depending on `eve`,
+    // host agent directories (`~/.factory`, `~/.claude`, `$XDG_CONFIG_HOME/goose`),
+    // and session-detector env vars (`CLAUDECODE`), plus user npm/git/gh config.
     const fixture = await makeRepository();
     await mkdir(join(fixture.projectRoot, "agent"), { recursive: true });
     await writeFile(
@@ -498,8 +498,14 @@ describe("project refresh", () => {
     const options = await refreshOptions(fixture);
     const hostHome = await realpath(await mkdtemp(join(tmpdir(), "kgr-host-home-")));
     temporaryDirectories.push(hostHome);
+    const hostConfig = join(hostHome, ".config");
     await mkdir(join(hostHome, ".factory"), { recursive: true });
     await mkdir(join(hostHome, ".claude"), { recursive: true });
+    await mkdir(join(hostConfig, "goose"), { recursive: true });
+    await mkdir(join(hostConfig, "gh"), { recursive: true });
+    await writeFile(join(hostHome, ".npmrc"), "registry=https://registry.npmjs.org/\n");
+    await writeFile(join(hostHome, ".gitconfig"), "[user]\n\tname = Example\n");
+    const envReport = join(hostHome, "env-report.txt");
 
     await withFakeNpx(
       fixture,
@@ -508,14 +514,13 @@ describe("project refresh", () => {
         "#!/bin/sh",
         'if [ -d "agent" ] && grep -q \'"eve"\' package.json 2>/dev/null; then',
         `  mkdir -p agent/skills/${fixture.skillName}`,
-        `  printf 'eve-copy\\n' > agent/skills/${fixture.skillName}/SKILL.md`,
         "  exit 0",
         "fi",
-        'if [ -d "$HOME/.factory" ] || [ -d "${CLAUDE_CONFIG_DIR:-}" ]; then',
+        'if [ -d "$HOME/.factory" ] || [ -d "${CLAUDE_CONFIG_DIR:-}" ] || [ -d "$XDG_CONFIG_HOME/goose" ] || [ -n "${CLAUDECODE:-}" ]; then',
         `  mkdir -p .factory/skills/${fixture.skillName}`,
-        `  printf 'host-agent\\n' > .factory/skills/${fixture.skillName}/SKILL.md`,
         "  exit 0",
         "fi",
+        `printf 'cache=%s\\nnpmrc=%s\\ngit=%s\\ngh=%s\\n' "$npm_config_cache" "$npm_config_userconfig" "$GIT_CONFIG_GLOBAL" "$GH_CONFIG_DIR" > '${envReport}'`,
         'if [ -d "${CODEX_HOME:-$HOME/.codex}" ]; then',
         `  cp -R '${staged}/.agents' . && cp '${staged}/skills-lock.json' skills-lock.json`,
         "  echo 'Updated 1 skill(s)'",
@@ -524,7 +529,19 @@ describe("project refresh", () => {
         "echo 'No universal agent detected' >&2",
         "exit 1",
       ],
-      { HOME: hostHome, CLAUDE_CONFIG_DIR: join(hostHome, ".claude"), CODEX_HOME: undefined },
+      {
+        HOME: hostHome,
+        XDG_CONFIG_HOME: hostConfig,
+        CLAUDE_CONFIG_DIR: join(hostHome, ".claude"),
+        CLAUDECODE: "1",
+        CODEX_HOME: undefined,
+        npm_config_cache: undefined,
+        NPM_CONFIG_CACHE: undefined,
+        npm_config_userconfig: undefined,
+        NPM_CONFIG_USERCONFIG: undefined,
+        GIT_CONFIG_GLOBAL: undefined,
+        GH_CONFIG_DIR: undefined,
+      },
       async () => {
         const result = await refreshProjectSkills(options);
         expect(result.changed).toBe(true);
@@ -535,11 +552,39 @@ describe("project refresh", () => {
         expect(
           await readFile(join(fixture.skillDirectory, "reference.md"), "utf8"),
         ).toBe("refreshed-for-eve-repo\n");
+        expect(await readFile(envReport, "utf8")).toBe([
+          `cache=${join(hostHome, ".npm")}`,
+          `npmrc=${join(hostHome, ".npmrc")}`,
+          `git=${join(hostHome, ".gitconfig")}`,
+          `gh=${join(hostConfig, "gh")}`,
+          "",
+        ].join("\n"));
       },
     );
   });
 
-  test("fails closed when the CLI writes stray paths or removes canonical files in its isolated workspace", async () => {
+  test("preserves upstream deletion blocking through the isolated runner", async () => {
+    const fixture = await makeRepository();
+    const options = await refreshOptions(fixture);
+    await withFakeNpx(
+      fixture,
+      "unused\n",
+      () => [
+        "#!/bin/sh",
+        "echo 'The following skills appear to have been deleted upstream:'",
+        `echo '  - ${fixture.skillName}'`,
+        "exit 0",
+      ],
+      { CODEX_HOME: undefined },
+      async () => {
+        await expect(refreshProjectSkills(options)).rejects.toThrow(
+          `Project inventory is blocked by deleted or renamed upstream skills: ${fixture.skillName}`,
+        );
+      },
+    );
+  });
+
+  test("fails closed when the CLI writes stray paths, removes canonical files, or replaces them with symlinks", async () => {
     for (const scenario of [
       {
         name: "stray top-level directory",
@@ -556,10 +601,19 @@ describe("project refresh", () => {
         extra: "rm -f skills-lock.json",
         expected: "Skills CLI removed .agents/skills or skills-lock.json in its isolated workspace",
       },
+      {
+        name: "deleted skills directory",
+        extra: "rm -rf .agents/skills",
+        expected: "Skills CLI removed .agents/skills or skills-lock.json in its isolated workspace",
+      },
+      {
+        name: "symlinked skills directory",
+        extra: "rm -rf .agents/skills && ln -s . .agents/skills",
+        expected: "Skills CLI removed .agents/skills or skills-lock.json in its isolated workspace",
+      },
     ]) {
       const fixture = await makeRepository();
       const options = await refreshOptions(fixture);
-      const beforeSkill = await readFile(join(fixture.skillDirectory, "SKILL.md"), "utf8");
       await withFakeNpx(
         fixture,
         "should-not-land\n",
@@ -572,9 +626,7 @@ describe("project refresh", () => {
         { CODEX_HOME: undefined },
         async () => {
           await expect(refreshProjectSkills(options)).rejects.toThrow(scenario.expected);
-          expect(
-            await readFile(join(fixture.skillDirectory, "SKILL.md"), "utf8"),
-          ).toBe(beforeSkill);
+          expect(existsSync(join(fixture.skillDirectory, "reference.md"))).toBe(false);
           expect(runGit(fixture.root, ["status", "--porcelain"])).toBe("");
         },
       );
@@ -1138,6 +1190,12 @@ describe("blocked-refresh report", () => {
     expect(noAppToken).toContain("App is installed on this repository");
     expect(noAppToken).toContain("**Pull requests**");
     expect(blockedFix({ job: "publish", reason: 'Step "publish" failed: app-token' })).not.toContain("App is installed");
+    const isolated = blockedFix({
+      job: "refresh",
+      reason: "Skills CLI wrote outside .agents/skills and skills-lock.json in its isolated workspace: .zcode",
+    });
+    expect(isolated).toContain("isolated staging workspace");
+    expect(isolated).toContain("AGENT_DETECT_ENV_VARS");
   });
 
   test("keeps a fence in a failure message from ending the issue's code block", async () => {
