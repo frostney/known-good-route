@@ -2734,6 +2734,113 @@ class WaitCommandsTest(unittest.TestCase):
         gh.note_rate({"x-ratelimit-limit": "5000", "x-ratelimit-remaining": "999", "x-ratelimit-reset": reset})
         self.assertTrue(gh.below_reserve())
 
+    def test_all_workflows_reports_changed_for_a_conflicting_pull_request(self) -> None:
+        head = "b111111111111111111111111111111111111111"
+        passing_run = workflow_run(101, matrix_jobs(1), event="push")
+        for label, extra, runs in (
+            ("conflicting-with-passing-run", {"mergeable": "CONFLICTING", "mergeStateStatus": "DIRTY"}, [census(passing_run)]),
+            ("dirty-only-with-passing-run", {"mergeable": "MERGEABLE", "mergeStateStatus": "DIRTY"}, [census(passing_run)]),
+            ("conflicting-with-no-runs", {"mergeable": "CONFLICTING", "mergeStateStatus": "DIRTY"}, [census()]),
+        ):
+            with self.subTest(case=label):
+                self.reset_census()
+                self.write_scenario(pull={**pull(head, []), **extra}, census=runs)
+                _, output = self.census_wait()
+                self.assertEqual(output["state"], "changed", output["reason"])
+                self.assertIn("merge conflict", output["reason"])
+                _, inspected = self.run_json(
+                    DELIVERY, "inspect", "checks-terminal", "--repo", "example-org/app",
+                    "--pr", "7", "--head", head, "--all-workflows",
+                )
+                self.assertEqual(inspected["state"], "changed", inspected["reason"])
+                self.assertIn("merge conflict", inspected["reason"])
+
+    def test_all_workflows_waits_while_mergeability_is_unknown_and_succeeds_once_mergeable(self) -> None:
+        head = "b111111111111111111111111111111111111111"
+        passing_run = workflow_run(101, matrix_jobs(1), event="push")
+        # Stays waiting while GitHub has not computed mergeability, even with a passing run.
+        self.write_scenario(
+            pull={**pull(head, []), "mergeable": "UNKNOWN", "mergeStateStatus": "UNKNOWN"},
+            census=[census(passing_run)],
+        )
+        _, timed_out = self.census_wait(deadline=self.short_deadline())
+        self.assertEqual(timed_out["state"], "timed-out", timed_out["reason"])
+        self.assertIn("mergeability", timed_out["reason"])
+        _, inspected = self.run_json(
+            DELIVERY, "inspect", "checks-terminal", "--repo", "example-org/app",
+            "--pr", "7", "--head", head, "--all-workflows",
+        )
+        self.assertEqual(inspected["state"], "waiting", inspected["reason"])
+        self.assertIn("mergeability", inspected["reason"])
+
+        # Transitions UNKNOWN -> MERGEABLE -> confirms satisfied across two identical MERGEABLE snapshots.
+        self.reset_census()
+        self.counter.unlink(missing_ok=True)
+        self.write_scenario(
+            pullsByRequest=[
+                {**pull(head, []), "mergeable": "UNKNOWN", "mergeStateStatus": "UNKNOWN"},
+                {**pull(head, []), "mergeable": "MERGEABLE", "mergeStateStatus": "CLEAN"},
+                {**pull(head, []), "mergeable": "MERGEABLE", "mergeStateStatus": "CLEAN"},
+            ],
+            census=[census(passing_run)],
+        )
+        _, satisfied = self.census_wait()
+        self.assertEqual(satisfied["state"], "satisfied", satisfied["reason"])
+        self.assertEqual(satisfied["metrics"]["observations"], 3)
+
+    def test_merged_or_closed_pr_with_unknown_mergeability_is_not_blocked(self) -> None:
+        head = "b111111111111111111111111111111111111111"
+        passing_run = workflow_run(101, matrix_jobs(1))
+        for state, merged in (("MERGED", True), ("CLOSED", False)):
+            with self.subTest(state=state):
+                self.reset_census()
+                self.write_scenario(
+                    pull={**pull(head, [], merged=merged, state=state), "mergeable": "UNKNOWN", "mergeStateStatus": "UNKNOWN"},
+                    census=[census(passing_run)],
+                )
+                _, output = self.census_wait()
+                self.assertEqual(output["state"], "satisfied", output["reason"])
+
+    def test_named_checks_and_rest_fallback_block_conflicting_and_unknown_mergeability(self) -> None:
+        head = "b111111111111111111111111111111111111111"
+        # Named --check on a conflicting PR reports changed instead of satisfied.
+        self.write_scenario(
+            pull={**pull(head, [check("CI", "COMPLETED", "SUCCESS")]), "mergeable": "CONFLICTING", "mergeStateStatus": "DIRTY"},
+        )
+        _, output = self.run_json(
+            DELIVERY, "wait", "checks-terminal", "--repo", "example-org/app", "--pr", "7",
+            "--head", head, "--check", "CI", "--deadline", self.deadline(), "--interval", "0.01",
+        )
+        self.assertEqual(output["state"], "changed", output["reason"])
+        self.assertIn("merge conflict", output["reason"])
+
+        # Named --check on a PR with UNKNOWN mergeability stays waiting.
+        self.write_scenario(
+            pull={**pull(head, [check("CI", "COMPLETED", "SUCCESS")]), "mergeable": "UNKNOWN", "mergeStateStatus": "UNKNOWN"},
+        )
+        _, output = self.run_json(
+            DELIVERY, "wait", "checks-terminal", "--repo", "example-org/app", "--pr", "7",
+            "--head", head, "--check", "CI", "--deadline", self.short_deadline(), "--interval", "0.01",
+        )
+        self.assertEqual(output["state"], "timed-out", output["reason"])
+        self.assertIn("mergeability", output["reason"])
+
+        # REST fallback normalizes mergeable: false / mergeable_state: "dirty" to CONFLICTING/DIRTY.
+        self.reset_census()
+        self.counter.unlink(missing_ok=True)
+        self.write_scenario(
+            graphqlRateLimited=True,
+            restPull={
+                "head": {"sha": head}, "state": "open", "merged": False, "merged_at": None,
+                "merge_commit_sha": None, "mergeable": False, "mergeable_state": "dirty",
+            },
+            census=[census(workflow_run(101, matrix_jobs(1), event="push"))],
+        )
+        _, output = self.census_wait()
+        self.assertEqual(output["state"], "changed", output["reason"])
+        self.assertIn("merge conflict", output["reason"])
+        self.assertGreaterEqual(output["metrics"]["rateLimitFallbacks"], 1)
+
     def test_a_paced_wait_stops_promptly_when_asked(self) -> None:
         reset = int(datetime.now(timezone.utc).timestamp() + 3600)
         running = {"id": 44, "head_sha": "b111111111111111111111111111111111111111", "status": "in_progress", "conclusion": None, "html_url": "https://example.invalid/run"}
