@@ -2741,14 +2741,17 @@ class WaitCommandsTest(unittest.TestCase):
         gh.note_rate({"x-ratelimit-limit": "5000", "x-ratelimit-remaining": "999", "x-ratelimit-reset": reset})
         self.assertTrue(gh.below_reserve())
 
-    def test_graphql_only_waits_observe_on_schedule_while_rest_is_held(self) -> None:
-        head = "b111111111111111111111111111111111111111"
-        reset = time.time() + 3600
-        hold_fixtures = (
+    @staticmethod
+    def rest_holds(reset: float) -> tuple[tuple[str, dict[str, Any]], ...]:
+        return (
             ("below-reserve", {"core": [500, reset], "limit": 5000, "window": {"reset": reset, "allowance": 100, "spent": 0}, "retryAt": None}),
             ("retry-after", {"core": None, "limit": None, "window": {}, "retryAt": reset}),
             ("exhausted-allowance", {"core": [2000, reset], "limit": 5000, "window": {"reset": reset, "allowance": 10, "spent": 10}, "retryAt": None}),
         )
+
+    def test_graphql_only_waits_observe_on_schedule_while_rest_is_held(self) -> None:
+        head = "b111111111111111111111111111111111111111"
+        reset = time.time() + 3600
         cases = [
             (
                 "pr-merged",
@@ -2781,7 +2784,7 @@ class WaitCommandsTest(unittest.TestCase):
                 [REVIEW, "wait", "--repo", "owner/repo", "--pr", "7", "--head", head, "--policy", str(self.policy)],
             ),
         ]
-        for hold_name, held_limits in hold_fixtures:
+        for hold_name, held_limits in self.rest_holds(reset):
             for kind, identity, scenario, command in cases:
                 with self.subTest(hold=hold_name, kind=kind):
                     self.counter.unlink(missing_ok=True)
@@ -2802,11 +2805,6 @@ class WaitCommandsTest(unittest.TestCase):
     def test_graphql_wait_recovers_while_rest_is_held_and_honours_hold_for_rest_fallback(self) -> None:
         head = "b111111111111111111111111111111111111111"
         reset = time.time() + 3600
-        hold_fixtures = (
-            ("below-reserve", {"core": [500, reset], "limit": 5000, "window": {"reset": reset, "allowance": 100, "spent": 0}, "retryAt": None}),
-            ("retry-after", {"core": None, "limit": None, "window": {}, "retryAt": reset}),
-            ("exhausted-allowance", {"core": [2000, reset], "limit": 5000, "window": {"reset": reset, "allowance": 10, "spent": 10}, "retryAt": None}),
-        )
         fallback_cases = (
             (
                 "pr-merged",
@@ -2827,7 +2825,7 @@ class WaitCommandsTest(unittest.TestCase):
                 ["release-assets", "--repo", "owner/repo", "--tag", "v1.0.0", "--head", head, "--asset", "app.tar.gz"],
             ),
         )
-        for label, limits in hold_fixtures:
+        for label, limits in self.rest_holds(reset):
             for kind, identity, scenario, flags in fallback_cases:
                 with self.subTest(hold=label, kind=kind):
                     self.counter.unlink(missing_ok=True)
@@ -2851,6 +2849,27 @@ class WaitCommandsTest(unittest.TestCase):
                     self.assertEqual(output["state"], "satisfied", output["reason"])
                     self.assertGreaterEqual(output["metrics"]["retries"], 2)
                     self.assertEqual(len(self.rest_requests()), 0)
+
+    def test_lagging_head_recovers_via_graphql_while_rest_is_held(self) -> None:
+        head = "b111111111111111111111111111111111111111"
+        old = "a000000000000000000000000000000000000000"
+        reset = time.time() + 3600
+        identity = {"repo": "owner/repo", "pr": 7, "head": head, "runId": None, "tag": None, "checks": [], "assets": []}
+        # Attempt 1 sees a lagging head and hits the REST hold in ExpectedHead.compare;
+        # attempt 2 sees the expected merged head on GraphQL and succeeds with 0 REST requests.
+        self.write_scenario(pullsByRequest=[pull(old, []), pull(head, [], merged=True, state="MERGED")])
+        state = self.directory / "lagging-held.json"
+        state.write_text(json.dumps({
+            "schemaVersion": 1, "kind": "pr-merged", "identity": identity,
+            "observation": {}, "digest": None, "githubLimits": self.rest_holds(reset)[0][1],
+        }))
+        deadline = (datetime.now(timezone.utc) + timedelta(seconds=STARTUP_ROOM)).isoformat()
+        _, output = self.run_json(
+            DELIVERY, "wait", "pr-merged", "--repo", "owner/repo", "--pr", "7", "--head", head,
+            "--deadline", deadline, "--interval", "0.05", "--state", str(state),
+        )
+        self.assertEqual(output["state"], "satisfied", output["reason"])
+        self.assertEqual(len(self.rest_requests()), 0)
 
     def test_a_workflow_census_makes_no_request_after_its_deadline(self) -> None:
         runs = census(
@@ -2878,10 +2897,7 @@ class WaitCommandsTest(unittest.TestCase):
         self.assertTrue(all(entry["at"] <= deadline_epoch for entry in rest_calls))
 
     def test_rest_pages_stops_launching_pages_once_deadline_has_passed(self) -> None:
-        sys.path.insert(0, str(DELIVERY.parent))
-        from kgr_github import Gh, Metrics, WaitError
-
-        gh = Gh(Metrics(time.monotonic()), timeout=30)
+        gh = kgr_github.Gh(kgr_github.Metrics(time.monotonic()), timeout=30)
         clock = [100.0]
         calls: list[list[str]] = []
 
@@ -2898,7 +2914,7 @@ class WaitCommandsTest(unittest.TestCase):
         with unittest.mock.patch.object(kgr_github.time, "time", side_effect=lambda: clock[0]), \
                 unittest.mock.patch.object(kgr_github.subprocess, "run", side_effect=fake_run):
             with gh.observation(deadline=105.0, now=100.0):
-                with self.assertRaises(WaitError):
+                with self.assertRaises(kgr_github.WaitError):
                     gh.rest_pages("x")
         self.assertEqual(len(calls), 1)
         self.assertIsNone(gh.deadline)
@@ -2927,7 +2943,6 @@ class WaitCommandsTest(unittest.TestCase):
         self.assertEqual(result["metrics"]["observations"], 2)
 
     def test_rekey_unbound_checkpoint_swallows_observation_deadline(self) -> None:
-        sys.path.insert(0, str(DELIVERY.parent))
         import delivery_wait
 
         head = "b111111111111111111111111111111111111111"
@@ -2937,19 +2952,51 @@ class WaitCommandsTest(unittest.TestCase):
             "schemaVersion": 1,
             "kind": "checks-terminal",
             "identity": identity,
-            "observation": {"head": head, "checks": [{"name": "CI", "status": "COMPLETED", "conclusion": "SUCCESS", "event": None, "checkSuiteId": 42}]},
+            "observation": {
+                "head": head,
+                "checks": [{
+                    "name": "CI",
+                    "source": "github-actions",
+                    "suite": 42,
+                    "status": "COMPLETED",
+                    "conclusion": "SUCCESS",
+                }],
+            },
             "digest": "old-digest",
         }
         state.write_text(json.dumps(original))
         gh = kgr_github.Gh(kgr_github.Metrics(time.monotonic()))
+        raised: list[Exception] = []
+
+        def suite_events() -> dict[int, str]:
+            try:
+                return {r.get("check_suite_id"): r.get("event") for r in delivery_wait.head_runs(gh, "example-org/app", head, 100)}
+            except kgr_github._DeadlineReached as error:
+                raised.append(error)
+                raise
+
         with gh.observation(deadline=time.time() - 1.0):
             delivery_wait.rekey_unbound_checkpoint(
                 state,
                 identity,
                 lambda _value: {"ok": True},
-                lambda: {r.get("check_suite_id"): r.get("event") for r in delivery_wait.head_runs(gh, "example-org/app", head, 100)},
+                suite_events,
             )
+        self.assertEqual(len(raised), 1)
         self.assertEqual(json.loads(state.read_text())["digest"], "old-digest")
+
+    def test_restarted_after_cancel_propagates_observation_deadline(self) -> None:
+        import delivery_wait
+
+        gh = kgr_github.Gh(kgr_github.Metrics(time.monotonic()))
+        restarting = delivery_wait.RestartedWorkflows(gh, "example-org/app")
+        with gh.observation(deadline=time.time() - 1.0):
+            with self.assertRaises(kgr_github._DeadlineReached):
+                delivery_wait.restarted_after_cancel(gh, "example-org/app")
+            with self.assertRaises(kgr_github._DeadlineReached):
+                restarting()
+        # The cut-off read must not cache an empty set.
+        self.assertIsNone(restarting.names)
 
     def test_graphql_primary_wait_paces_when_an_observation_spends_rest(self) -> None:
         gh = kgr_github.Gh(kgr_github.Metrics(time.monotonic()), reserve=1_000)

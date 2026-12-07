@@ -238,9 +238,10 @@ class Gh:
     304 Not Modified, which its primary rate limit does not count. Each REST
     answer reports the core budget left, which `pace` uses to slow a wait down.
     A wait sets `reserve`: with less than that left, a REST read raises
-    RateLimited without asking GitHub. A command with a deadline sets `halt`
-    to end a look for a missing gh at that deadline, and a wait also on a
-    signal.
+    RateLimited without asking GitHub. A wait wraps each observation in
+    `observation(deadline, stop)` to give its requests one deadline budget; a
+    caller outside `observation()` can set `halt` to end a look for a missing
+    `gh` on PATH at its deadline.
     """
 
     def __init__(self, metrics: Metrics, timeout: int = 30, reserve: int | None = None) -> None:
@@ -281,11 +282,7 @@ class Gh:
         prev_exhausted = self._allowance_exhausted
         self.deadline = deadline
         self._stop = stop
-        self._allowance_exhausted = (
-            self.core is not None
-            and now < self.core[1]
-            and self.window.get("allowance", 0) <= self.window.get("spent", 0)
-        )
+        self._allowance_exhausted = self._allowance_spent(now)
         self.halt = lambda: (
             (stop is not None and stop())
             or (deadline is not None and time.time() >= deadline)
@@ -299,12 +296,25 @@ class Gh:
             self.halt = prev_halt
             self._allowance_exhausted = prev_exhausted
 
-    def _rest_holds(self, now: float, *, include_allowance: bool = True) -> list[tuple[float, str]]:
+    def _allowance_spent(self, now: float) -> bool:
+        return (
+            self.core is not None
+            and now < self.core[1]
+            and self.window.get("allowance", 0) <= self.window.get("spent", 0)
+        )
+
+    def _rest_holds(
+        self,
+        now: float,
+        *,
+        include_reserve: bool = True,
+        include_allowance: bool = True,
+    ) -> list[tuple[float, str]]:
         """Active REST holds as (until_epoch, reason) pairs."""
         holds: list[tuple[float, str]] = []
         if self.retry_at is not None and self.retry_at > now:
             holds.append((self.retry_at, f"GitHub REST retry-after holds requests until {timestamp(self.retry_at)}"))
-        if self.core is not None and now < self.core[1]:
+        if include_reserve and self.core is not None and now < self.core[1]:
             reset_at = self.core[1] + 1
             if self.below_reserve(now):
                 holds.append((
@@ -312,19 +322,25 @@ class Gh:
                     f"{self.core[0]} REST requests left, under the {self.kept()} kept for other work, "
                     "until the budget resets",
                 ))
-            elif include_allowance and self.window.get("allowance", 0) <= self.window.get("spent", 0):
+            elif include_allowance and self._allowance_spent(now):
                 holds.append((reset_at, "this wait has spent its REST allowance until the budget resets"))
         return holds
 
     def rest_hold_reason(self, now: float | None = None) -> str | None:
         """Why a REST read must wait before calling GitHub, or None when it may go."""
         now = time.time() if now is None else now
-        if self.reserve is None:
-            if self.retry_at is not None and self.retry_at > now:
-                return f"GitHub REST retry-after holds requests until {timestamp(self.retry_at)}"
-            return None
-        holds = self._rest_holds(now, include_allowance=self._allowance_exhausted)
+        holds = self._rest_holds(
+            now,
+            include_reserve=self.reserve is not None,
+            include_allowance=self._allowance_exhausted,
+        )
         return holds[0][1] if holds else None
+
+    def pacing(self, rest_primary: bool) -> tuple[Callable[[float], float], Callable[[], float | None] | None]:
+        """The (pace, not_before) pair for a wait: REST-primary waits honour REST holds between observations."""
+        if rest_primary:
+            return self.pace, self.not_before
+        return (lambda delay: self.pace(delay, hold_on_exhaustion=False)), None
 
     def call(self, args: list[str], stdin: str | None = None) -> subprocess.CompletedProcess[str]:
         if self._stop is not None and self._stop():
@@ -1134,6 +1150,18 @@ def wait_for_transition(
             nap(min(blocked, deadline) - time.time())
         last_error: str | None = None
 
+        def base_checkpoint(**extra: Any) -> dict[str, Any]:
+            return {
+                "schemaVersion": 1,
+                "kind": kind,
+                "identity": identity,
+                "observation": prior.get("observation", {}) if prior else {},
+                "digest": prior.get("digest") if prior else None,
+                "reason": last_reason,
+                "updatedAt": utc_now(),
+                **extra,
+            }
+
         def end_at_deadline(note: str | None = None, *, error: str | None = None) -> dict[str, Any]:
             observation = prior.get("observation", {}) if prior else {}
             result = result_envelope(
@@ -1144,26 +1172,17 @@ def wait_for_transition(
                 metrics,
                 unmet(note) if note else unmet(),
             )
-            checkpoint: dict[str, Any] = {
-                "schemaVersion": 1,
-                "kind": kind,
-                "identity": identity,
-                "observation": observation,
-                "digest": prior.get("digest") if prior else None,
-                "reason": last_reason,
-                "updatedAt": utc_now(),
-                "terminalResult": result,
-            }
+            extra: dict[str, Any] = {"terminalResult": result}
             if error:
-                checkpoint["connectivity"] = {"state": "unavailable", "error": error}
-            save(state_path, checkpoint)
+                extra["connectivity"] = {"state": "unavailable", "error": error}
+            save(state_path, base_checkpoint(**extra))
             return result
 
         while True:
             if stopped:
                 observation = prior.get("observation", {}) if prior else {}
                 result = result_envelope(kind, "cancelled", identity, observation, metrics, "interrupted")
-                save(state_path, {"schemaVersion": 1, "kind": kind, "identity": identity, "observation": observation, "digest": prior.get("digest") if prior else None, "reason": last_reason, "updatedAt": utc_now(), "terminalResult": result})
+                save(state_path, base_checkpoint(terminalResult=result))
                 return result
             if held is not None and time.time() >= deadline:
                 at = datetime.fromtimestamp(held, timezone.utc).isoformat().replace("+00:00", "Z")
@@ -1185,6 +1204,7 @@ def wait_for_transition(
                         else ("the deadline passed before an observation completed" if not prior or not prior.get("observation") else None)
                     )
                     return end_at_deadline(note, error=last_error)
+                # Guards against wall-clock steps backwards between the raise and this check.
                 nap(min(interval, max(0.0, deadline - time.time())))
                 continue
             except (RateLimited, TransientError) as error:
@@ -1199,22 +1219,10 @@ def wait_for_transition(
                 retry_at = min(deadline, time.time() + delay)
                 save(
                     state_path,
-                    {
-                        "schemaVersion": 1,
-                        "kind": kind,
-                        "identity": identity,
-                        "observation": prior.get("observation", {}) if prior else {},
-                        "digest": prior.get("digest") if prior else None,
-                        "reason": last_reason,
-                        "updatedAt": utc_now(),
-                        "connectivity": {
-                            "state": "retrying",
-                            "error": str(error),
-                        },
-                        "nextAttemptAt": datetime.fromtimestamp(
-                            retry_at, timezone.utc
-                        ).isoformat().replace("+00:00", "Z"),
-                    },
+                    base_checkpoint(
+                        connectivity={"state": "retrying", "error": str(error)},
+                        nextAttemptAt=datetime.fromtimestamp(retry_at, timezone.utc).isoformat().replace("+00:00", "Z"),
+                    ),
                 )
                 nap(min(delay, max(0.0, deadline - time.time())))
                 continue
