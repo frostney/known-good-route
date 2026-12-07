@@ -27,11 +27,18 @@ The read-only refresh job:
 2. Verifies that every lock entry has its `.agents/skills/<name>` directory,
    a safe source path, and an exact content hash. A directory the lock does not
    list is project-authored: the workflow keeps it and never refreshes it.
-3. Runs `skills update --project --yes` at the configured project root.
-4. Rejects inventory additions, deletions, renames, same-name source identity
-   changes, degraded upstream-deletion checks, blocked sources, hash mismatches,
-   changes to project-authored skills, and changes outside `.agents/skills`
-   plus `skills-lock.json`.
+3. Runs `skills update --project --yes` (and any narrow `find-skills` repair)
+   inside an isolated temporary workspace containing only `skills-lock.json`
+   and `.agents/skills`, with fresh `HOME`/`XDG_CONFIG_HOME`/`CODEX_HOME`
+   directories, agent-detection environment variables cleared, and npm/git/gh
+   config forwarded. It copies `.agents/skills` and `skills-lock.json` back
+   into the configured project root only after the CLI exits 0 cleanly, leaving
+   existing `.claude/skills` symlinks pointing at `.agents/skills/<name>` intact.
+4. Rejects stray paths written inside the isolated workspace outside
+   `.agents/skills` and `skills-lock.json`, inventory additions, deletions,
+   renames, same-name source identity changes, degraded upstream-deletion
+   checks, blocked sources, hash mismatches, changes to project-authored
+   skills, and changes outside `.agents/skills` plus `skills-lock.json`.
 5. Writes the `AGENTS.md` skills block from the refreshed inventory, changing
    only the text between its markers (see below).
 6. Creates a binary Git patch through an alternate index, so new untracked
