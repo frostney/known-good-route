@@ -373,17 +373,20 @@ class Gh:
     def run(self, args: list[str], stdin: str | None = None) -> Any:
         completed = self.call(args, stdin)
         if completed.returncode != 0:
-            # Real `gh api graphql` exits 1 when the response contains `errors`,
-            # while printing the full JSON payload (including `type`) on stdout.
-            text = completed.stdout.strip()
-            if text.startswith("{"):
-                try:
-                    payload = json.loads(text)
-                except json.JSONDecodeError:
-                    payload = None
-                if isinstance(payload, dict) and payload.get("errors"):
-                    self._classify_graphql_errors(payload["errors"])
-            self.fail(completed)
+            match = self.HTTP_STATUS_RE.search(completed.stderr or "")
+            status = int(match.group(1)) if match else None
+            if status is None or status < 400:
+                # Real `gh api graphql` exits 1 with HTTP 200 when the response
+                # contains `errors`, printing the JSON payload (with `type`) on stdout.
+                text = completed.stdout.strip()
+                if text.startswith("{"):
+                    try:
+                        payload = json.loads(text)
+                    except json.JSONDecodeError:
+                        payload = None
+                    if isinstance(payload, dict) and payload.get("errors"):
+                        self._classify_graphql_errors(payload["errors"])
+            self.fail(completed, status=status)
         return self.decode(completed.stdout)
 
     def note_rate(self, headers: dict[str, str], spent: bool = True) -> None:

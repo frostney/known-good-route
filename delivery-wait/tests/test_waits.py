@@ -2843,10 +2843,13 @@ class WaitCommandsTest(unittest.TestCase):
                     kgr_github.Gh.decode(json.dumps(payload))
                 self.assertNotIsInstance(ctx.exception, kgr_github.TransientError)
 
-        # Subprocess exit-1 path: `gh api graphql` prints JSON errors to stdout and messages to stderr.
-        for label, payload, expect_transient in (
-            ("backend-only", transient_payloads[0], True),
-            ("mixed-not-found-and-backend", permanent_payloads[3], False),
+        # Subprocess exit-1 path: `gh api graphql` prints JSON errors to stdout and messages to stderr,
+        # while HTTP 5xx/429 statuses on stderr still take precedence over JSON `errors` bodies.
+        for label, payload, stderr_text, expected_exc in (
+            ("backend-only", transient_payloads[0], "gh: Something went wrong while executing your query.", kgr_github.TransientError),
+            ("mixed-not-found-and-backend", permanent_payloads[3], "gh: Something went wrong while executing your query.", kgr_github.WaitError),
+            ("http-502-with-json-errors", {"errors": [{"message": "Server Error"}]}, "gh: Server Error (HTTP 502)", kgr_github.TransientError),
+            ("http-429-with-json-errors", {"errors": [{"message": "Too Many Requests"}]}, "gh: Too Many Requests (HTTP 429)", kgr_github.RateLimited),
         ):
             with self.subTest(subprocess_graphql=label):
                 fake_dir = self.directory / f"gql-{label}"
@@ -2854,22 +2857,18 @@ class WaitCommandsTest(unittest.TestCase):
                 script = fake_dir / "gh"
                 script.write_text(
                     "#!/usr/bin/env python3\n"
-                    "import json, sys\n"
-                    f"payload = {json.dumps(payload)!r}\n"
-                    "print(payload)\n"
-                    "print('gh: Something went wrong while executing your query.', file=sys.stderr)\n"
+                    "import sys\n"
+                    f"print({json.dumps(payload)!r})\n"
+                    f"print({stderr_text!r}, file=sys.stderr)\n"
                     "sys.exit(1)\n"
                 )
                 script.chmod(0o755)
                 gh = kgr_github.Gh(kgr_github.Metrics(time.monotonic()))
                 with unittest.mock.patch.dict(os.environ, {"PATH": f"{fake_dir}{os.pathsep}{os.environ['PATH']}"}):
-                    if expect_transient:
-                        with self.assertRaises(kgr_github.TransientError):
-                            gh.graphql("query { viewer { login } }", {})
-                    else:
-                        with self.assertRaises(kgr_github.WaitError) as ctx:
-                            gh.graphql("query { viewer { login } }", {})
-                        self.assertNotIsInstance(ctx.exception, kgr_github.TransientError)
+                    with self.assertRaises(expected_exc) as ctx:
+                        gh.graphql("query { viewer { login } }", {})
+                    if expected_exc is kgr_github.WaitError:
+                        self.assertNotIsInstance(ctx.exception, (kgr_github.TransientError, kgr_github.RateLimited))
 
     def test_wait_retries_each_transient_error_class_through_subprocess_and_recovers(self) -> None:
         # Subprocess retry coverage for HTTP 502 (empty stderr) and every Gh.run transport failure class.
