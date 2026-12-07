@@ -954,7 +954,7 @@ export function blockedFix(failure) {
   if (failure.job === "refresh" && /in its isolated workspace/.test(reason)) {
     return [
       "The skills CLI wrote unexpected paths or removed `.agents/skills` or `skills-lock.json` inside its isolated staging workspace, so nothing was copied into the repository.",
-      "This usually means a newer skills CLI version detected an additional agent or changed its output layout. Check the stray paths named in the error above, then update `AGENT_DETECT_ENV_VARS` or the pinned `skills-cli-version` in `known-good-route`.",
+      "This usually means a newer skills CLI version detected an additional agent or changed its output layout (or a self-hosted runner has a fixed-path agent app installed). Check the error above, pin your calling workflow's `skills-cli-version` back to the last good version, or report the failure to `frostney/known-good-route` so `AGENT_DETECT_ENV_VARS` or the default pin can be updated.",
       `See [Diagnose a failed run](${RUNBOOK_URL}#diagnose-a-failed-run).`,
     ].join("\n\n");
   }

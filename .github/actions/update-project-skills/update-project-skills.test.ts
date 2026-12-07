@@ -1195,6 +1195,7 @@ describe("blocked-refresh report", () => {
       reason: "Skills CLI wrote outside .agents/skills and skills-lock.json in its isolated workspace: .zcode",
     });
     expect(isolated).toContain("isolated staging workspace");
+    expect(isolated).toContain("calling workflow's `skills-cli-version`");
     expect(isolated).toContain("AGENT_DETECT_ENV_VARS");
   });
 
