@@ -2748,60 +2748,65 @@ class WaitCommandsTest(unittest.TestCase):
         self.assertTrue(gh.below_reserve())
 
     def test_transient_stderr_markers_classify_transport_drops_without_catching_client_errors(self) -> None:
-        sys.path.insert(0, str(DELIVERY.parent))
-        from kgr_github import Gh, TransientError, WaitError
-
         transient_stderrs = [
             "unexpected end of JSON input",
             "stream error: stream ID 1; CANCEL; received from peer",
             'Post "https://api.github.com/graphql": http2: Transport: cannot retry err [stream error: stream ID 1; REFUSED_STREAM; received from peer] after Request.Body was written',
+            'Post "https://api.github.com/graphql": http2: client connection lost',
             'Get "https://api.github.com/repos/example-org/app/actions/runs/1/jobs?filter=latest&per_page=100": unexpected EOF',
             'Post "https://api.github.com/graphql": EOF',
             'Post "https://api.github.com/graphql": dial tcp 20.26.156.210:443: connect: network is unreachable',
             'Post "https://api.github.com/graphql": read tcp: i/o timeout',
             'Post "https://api.github.com/graphql": net/http: TLS handshake timeout',
+            'Get "https://api.github.com/": net/http: timeout awaiting response headers',
+            'Post "https://api.github.com/graphql": context deadline exceeded (Client.Timeout exceeded while awaiting headers)',
             "error connecting to api.github.com\ncheck your internet connection or https://githubstatus.com",
+            "gh: HTTP 408",
             "gh: 502 Bad Gateway",
             "gh: Something went wrong while executing your query on 2026-11-23T15:46:30Z.",
         ]
         for message in transient_stderrs:
             with self.subTest(stderr=message):
                 completed = subprocess.CompletedProcess(["gh"], 1, stdout="", stderr=message)
-                with self.assertRaises(TransientError):
-                    Gh.fail(completed)
+                with self.assertRaises(kgr_github.TransientError):
+                    kgr_github.Gh.fail(completed)
 
-        # Permanent errors stay WaitError even with status=None (GraphQL / non-GET REST path).
+        # Permanent errors stay WaitError even with status=None (GraphQL / non-GET REST path),
+        # including 4xx responses whose text contains a real transient marker.
         permanent_stderrs = [
             "gh: Bad credentials (HTTP 401)",
+            "gh: Resource not accessible by integration (HTTP 403)",
             "gh: Not Found (HTTP 404)",
             "gh: Validation Failed (HTTP 422)",
             "gh: No ref named timeout-fix (HTTP 404)",
-            "gh: unprocessable: stream error: x (HTTP 422)",
+            "gh: Validation Failed: stream error: stream ID 3 (HTTP 422)",
+            "gh: Not Found (HTTP 404)\nunexpected EOF",
+            "gh: Forbidden: unexpected end of JSON input (HTTP 403)",
+            "gh: HTTP 404: timed out",
+            "unknown flag: --bogus",
             "Could not resolve to a Repository with the name 'example-org/timeout-svc'",
             "error connecting to ghe.example.invalid",
         ]
         for message in permanent_stderrs:
             with self.subTest(permanent=message):
                 completed = subprocess.CompletedProcess(["gh"], 1, stdout="", stderr=message)
-                with self.assertRaises(WaitError) as ctx:
-                    Gh.fail(completed)
-                self.assertNotIsInstance(ctx.exception, TransientError)
+                with self.assertRaises(kgr_github.WaitError) as ctx:
+                    kgr_github.Gh.fail(completed)
+                self.assertNotIsInstance(ctx.exception, kgr_github.TransientError)
 
     def test_rest_status_codes_classify_transient_and_permanent_errors(self) -> None:
-        sys.path.insert(0, str(DELIVERY.parent))
-        from kgr_github import TransientError, WaitError
-
         # HTTP 408/502/503/504 from --include headers is transient even when stderr omits status text.
         for status in (408, 502, 503, 504):
             with self.subTest(status=status):
                 gh = self.queued_gh([
                     {"status": status, "headers": {}, "body": {"message": "upstream drop"}, "stderr": "gh: upstream drop"},
                 ])
-                with self.assertRaises(TransientError):
+                with self.assertRaises(kgr_github.TransientError):
                     gh.rest("x")
 
-        # HTTP 404/422 through Gh.get stays permanent even if stderr mentions a transient phrase.
+        # HTTP 403/404/422 through Gh.get stays permanent even if stderr mentions a transient phrase.
         for status, stderr in (
+            (403, "gh: Resource not accessible: unexpected EOF"),
             (404, "gh: timed out branch not found"),
             (422, "gh: stream error: stream ID 1 rejected"),
         ):
@@ -2809,21 +2814,17 @@ class WaitCommandsTest(unittest.TestCase):
                 gh = self.queued_gh([
                     {"status": status, "headers": {}, "body": {"message": stderr}, "stderr": stderr},
                 ])
-                with self.assertRaises(WaitError) as ctx:
+                with self.assertRaises(kgr_github.WaitError) as ctx:
                     gh.rest("x")
-                self.assertNotIsInstance(ctx.exception, TransientError)
+                self.assertNotIsInstance(ctx.exception, kgr_github.TransientError)
 
-    def test_graphql_decode_classifies_transient_backend_errors_only(self) -> None:
-        sys.path.insert(0, str(DELIVERY.parent))
-        from kgr_github import Gh, TransientError, WaitError
-
-        with self.assertRaises(TransientError):
-            Gh.decode(json.dumps({"errors": [{"message": "Something went wrong while executing your query."}]}))
-        with self.assertRaises(TransientError):
-            Gh.decode(json.dumps({"errors": [{"message": "Query timed out while executing."}]}))
-
-        # NOT_FOUND or validation errors containing "timeout" remain permanent WaitError.
-        for payload in (
+    def test_graphql_errors_classify_transient_backend_errors_only_on_decode_and_exit_one(self) -> None:
+        # Direct decode and real `gh api graphql` exit-1 subprocess path both classify per error.
+        transient_payloads = (
+            {"errors": [{"message": "Something went wrong while executing your query."}]},
+            {"errors": [{"message": "Query timed out while executing."}]},
+        )
+        permanent_payloads = (
             {"errors": [{"type": "NOT_FOUND", "message": "Could not resolve to a Ref with the name timeout-fix."}]},
             {"errors": [{"type": "NOT_FOUND", "message": "Ref timed out-branch was not found"}]},
             {"errors": [{"message": "Field 'bogus' doesn't exist on type 'Query'"}]},
@@ -2831,13 +2832,47 @@ class WaitCommandsTest(unittest.TestCase):
                 {"message": "Something went wrong while executing your query."},
                 {"type": "NOT_FOUND", "message": "Could not resolve to a Ref."},
             ]},
-        ):
-            with self.subTest(payload=payload):
-                with self.assertRaises(WaitError) as ctx:
-                    Gh.decode(json.dumps(payload))
-                self.assertNotIsInstance(ctx.exception, TransientError)
+        )
+        for payload in transient_payloads:
+            with self.subTest(decode_transient=payload):
+                with self.assertRaises(kgr_github.TransientError):
+                    kgr_github.Gh.decode(json.dumps(payload))
+        for payload in permanent_payloads:
+            with self.subTest(decode_permanent=payload):
+                with self.assertRaises(kgr_github.WaitError) as ctx:
+                    kgr_github.Gh.decode(json.dumps(payload))
+                self.assertNotIsInstance(ctx.exception, kgr_github.TransientError)
 
-    def test_wait_retries_transient_http_502_without_status_text_in_stderr(self) -> None:
+        # Subprocess exit-1 path: `gh api graphql` prints JSON errors to stdout and messages to stderr.
+        for label, payload, expect_transient in (
+            ("backend-only", transient_payloads[0], True),
+            ("mixed-not-found-and-backend", permanent_payloads[3], False),
+        ):
+            with self.subTest(subprocess_graphql=label):
+                fake_dir = self.directory / f"gql-{label}"
+                fake_dir.mkdir(exist_ok=True)
+                script = fake_dir / "gh"
+                script.write_text(
+                    "#!/usr/bin/env python3\n"
+                    "import json, sys\n"
+                    f"payload = {json.dumps(payload)!r}\n"
+                    "print(payload)\n"
+                    "print('gh: Something went wrong while executing your query.', file=sys.stderr)\n"
+                    "sys.exit(1)\n"
+                )
+                script.chmod(0o755)
+                gh = kgr_github.Gh(kgr_github.Metrics(time.monotonic()))
+                with unittest.mock.patch.dict(os.environ, {"PATH": f"{fake_dir}{os.pathsep}{os.environ['PATH']}"}):
+                    if expect_transient:
+                        with self.assertRaises(kgr_github.TransientError):
+                            gh.graphql("query { viewer { login } }", {})
+                    else:
+                        with self.assertRaises(kgr_github.WaitError) as ctx:
+                            gh.graphql("query { viewer { login } }", {})
+                        self.assertNotIsInstance(ctx.exception, kgr_github.TransientError)
+
+    def test_wait_retries_each_transient_error_class_through_subprocess_and_recovers(self) -> None:
+        # Subprocess retry coverage for HTTP 502 (empty stderr) and every Gh.run transport failure class.
         gh = self.queued_gh([
             {"status": 502, "headers": {}, "body": {"message": "proxy drop"}, "stderr": ""},
             {"status": 200, "headers": {}, "body": {"ok": True}},
@@ -2855,6 +2890,50 @@ class WaitCommandsTest(unittest.TestCase):
         )
         self.assertEqual(result["state"], "satisfied", result["reason"])
         self.assertEqual(result["metrics"]["retries"], 1)
+
+        run_failures = (
+            ("json-eof", "", "unexpected end of JSON input"),
+            ("http2-cancel", "", "stream error: stream ID 1; CANCEL; received from peer"),
+            ("http2-conn-lost", "", 'Post "https://api.github.com/graphql": http2: client connection lost'),
+            ("unexpected-eof", "", 'Get "https://api.github.com/x": unexpected EOF'),
+            ("network-unreachable", "", 'Post "https://api.github.com/graphql": dial tcp 20.26.156.210:443: connect: network is unreachable'),
+            ("dns-footer", "", "error connecting to api.github.com\ncheck your internet connection or https://githubstatus.com"),
+            ("graphql-backend", json.dumps({"errors": [{"message": "Something went wrong while executing your query."}]}), "gh: Something went wrong while executing your query."),
+        )
+        for label, stdout_text, stderr_text in run_failures:
+            with self.subTest(transient_class=label):
+                fake_dir = self.directory / f"retry-{label}"
+                fake_dir.mkdir(exist_ok=True)
+                counter_file = fake_dir / "count"
+                script = fake_dir / "gh"
+                script.write_text(
+                    "#!/usr/bin/env python3\n"
+                    "import pathlib, sys\n"
+                    f"c = pathlib.Path({str(counter_file)!r})\n"
+                    "n = int(c.read_text()) if c.exists() else 0\n"
+                    "c.write_text(str(n + 1))\n"
+                    "if n == 0:\n"
+                    f"    if {stdout_text!r}: print({stdout_text!r})\n"
+                    f"    print({stderr_text!r}, file=sys.stderr)\n"
+                    "    sys.exit(1)\n"
+                    'print(\'{"data":{"ok":true}}\')\n'
+                )
+                script.chmod(0o755)
+                sub_gh = kgr_github.Gh(kgr_github.Metrics(time.monotonic()))
+                with unittest.mock.patch.dict(os.environ, {"PATH": f"{fake_dir}{os.pathsep}{os.environ['PATH']}"}):
+                    out = kgr_github.wait_for_transition(
+                        kind="pr-merged",
+                        identity={"repo": "example-org/app", "pr": 7},
+                        observe=lambda: sub_gh.graphql("query { ok }", {}),
+                        classify=lambda value: ("satisfied", "ok") if value.get("ok") else ("waiting", "pending"),
+                        state_path=None,
+                        deadline=time.time() + 5,
+                        interval=0.05,
+                        metrics=sub_gh.metrics,
+                        limits=sub_gh,
+                    )
+                self.assertEqual(out["state"], "satisfied", f"{label}: {out['reason']}")
+                self.assertEqual(out["metrics"]["retries"], 1, label)
 
     def test_a_paced_wait_stops_promptly_when_asked(self) -> None:
         reset = int(datetime.now(timezone.utc).timestamp() + 3600)
