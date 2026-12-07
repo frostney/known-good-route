@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import hashlib
 import json
@@ -17,7 +18,7 @@ import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 from urllib.parse import quote
 
 
@@ -47,7 +48,7 @@ class TransientError(WaitError):
     """A temporary transport failure that may recover before the deadline."""
 
 
-class _DeadlineReached(Exception):
+class _DeadlineReached(WaitError):
     """The wait's deadline or stop signal ended the active observation's budget."""
 
 
@@ -256,38 +257,77 @@ class Gh:
         self.spent = 0  # REST requests GitHub counted against the core budget
         self.paced_spent = 0
         self.halt: Callable[[], bool] | None = None
+        self._stop: Callable[[], bool] | None = None
         self.deadline: float | None = None
         self._allowance_exhausted = False
 
-    def begin_observation(self, deadline: float | None = None, now: float | None = None) -> None:
-        """Start one observation with a single time budget and window-allowance check."""
+    def observation_deadline(self, deadline: float, now: float | None = None) -> float:
+        """One observation's time budget: the wait deadline, or one transport timeout when already past."""
         now = time.time() if now is None else now
+        return deadline if now < deadline else now + self.timeout
+
+    @contextlib.contextmanager
+    def observation(
+        self,
+        deadline: float | None = None,
+        stop: Callable[[], bool] | None = None,
+        now: float | None = None,
+    ) -> Iterator[None]:
+        """Bind one observation to a single deadline budget, stop predicate, and allowance snapshot."""
+        now = time.time() if now is None else now
+        prev_deadline = self.deadline
+        prev_stop = self._stop
+        prev_halt = self.halt
+        prev_exhausted = self._allowance_exhausted
         self.deadline = deadline
+        self._stop = stop
         self._allowance_exhausted = (
             self.core is not None
             and now < self.core[1]
             and self.window.get("allowance", 0) <= self.window.get("spent", 0)
         )
+        self.halt = lambda: (
+            (stop is not None and stop())
+            or (deadline is not None and time.time() >= deadline)
+            or (prev_halt is not None and prev_halt())
+        )
+        try:
+            yield
+        finally:
+            self.deadline = prev_deadline
+            self._stop = prev_stop
+            self.halt = prev_halt
+            self._allowance_exhausted = prev_exhausted
+
+    def _rest_holds(self, now: float, *, include_allowance: bool = True) -> list[tuple[float, str]]:
+        """Active REST holds as (until_epoch, reason) pairs."""
+        holds: list[tuple[float, str]] = []
+        if self.retry_at is not None and self.retry_at > now:
+            holds.append((self.retry_at, f"GitHub REST retry-after holds requests until {timestamp(self.retry_at)}"))
+        if self.core is not None and now < self.core[1]:
+            reset_at = self.core[1] + 1
+            if self.below_reserve(now):
+                holds.append((
+                    reset_at,
+                    f"{self.core[0]} REST requests left, under the {self.kept()} kept for other work, "
+                    "until the budget resets",
+                ))
+            elif include_allowance and self.window.get("allowance", 0) <= self.window.get("spent", 0):
+                holds.append((reset_at, "this wait has spent its REST allowance until the budget resets"))
+        return holds
 
     def rest_hold_reason(self, now: float | None = None) -> str | None:
         """Why a REST read must wait before calling GitHub, or None when it may go."""
-        if self.reserve is None:
-            return None
         now = time.time() if now is None else now
-        if self.retry_at is not None and self.retry_at > now:
-            return f"GitHub REST retry-after holds requests until {timestamp(self.retry_at)}"
-        if self.below_reserve(now):
-            assert self.core is not None
-            return (
-                f"{self.core[0]} REST requests left, under the {self.kept()} kept for other work, "
-                "until the budget resets"
-            )
-        if self._allowance_exhausted and self.core is not None and now < self.core[1]:
-            return "this wait has spent its REST allowance until the budget resets"
-        return None
+        if self.reserve is None:
+            if self.retry_at is not None and self.retry_at > now:
+                return f"GitHub REST retry-after holds requests until {timestamp(self.retry_at)}"
+            return None
+        holds = self._rest_holds(now, include_allowance=self._allowance_exhausted)
+        return holds[0][1] if holds else None
 
     def call(self, args: list[str], stdin: str | None = None) -> subprocess.CompletedProcess[str]:
-        if self.halt is not None and self.halt():
+        if self._stop is not None and self._stop():
             raise _DeadlineReached("wait stopped before request")
         timeout: float = self.timeout
         if self.deadline is not None:
@@ -316,7 +356,8 @@ class Gh:
         except subprocess.TimeoutExpired as error:
             if self.deadline is not None and time.time() >= self.deadline:
                 raise _DeadlineReached("wait deadline reached during request") from error
-            raise TransientError(f"gh request timed out after {self.timeout}s") from error
+            duration = f"{timeout:.1f}s" if timeout != self.timeout else f"{self.timeout}s"
+            raise TransientError(f"gh request timed out after {duration}") from error
 
     @staticmethod
     def fail(completed: subprocess.CompletedProcess[str], body: str | None = None) -> None:
@@ -374,12 +415,8 @@ class Gh:
     def not_before(self, now: float | None = None) -> float | None:
         """The earliest time GitHub's limits let this client's next REST read go, or None for now."""
         now = time.time() if now is None else now
-        times = [self.retry_at] if self.retry_at is not None and self.retry_at > now else []
-        if self.core is not None and now < self.core[1] and (
-            self.below_reserve(now) or self.window.get("allowance", 0) <= self.window.get("spent", 0)
-        ):
-            times.append(self.core[1] + 1)
-        return max(times) if times else None
+        holds = self._rest_holds(now, include_allowance=True)
+        return max(until for until, _ in holds) if holds else None
 
     def below_reserve(self, now: float | None = None) -> bool:
         now = time.time() if now is None else now
@@ -471,33 +508,31 @@ class Gh:
             pages.append(page)
         return pages
 
-    def pace(self, interval: float, now: float | None = None) -> float:
+    def pace(self, interval: float, now: float | None = None, *, hold_on_exhaustion: bool = True) -> float:
         """The pause before the next observation, stretched while the core budget runs low.
 
         A window's allowance is CORE_SHARE of the budget above the reserve
         when this client first saw it. After an observation that spent some
         budget, the pause spreads what is left of the allowance evenly up to
-        the reset, at that observation's cost. With the allowance used up or
-        less than the reserve left, the next observation waits for the reset.
-        An observation that cost nothing keeps the interval. A Retry-After
-        GitHub sent is always honoured.
+        the reset, at that observation's cost. When HOLD_ON_EXHAUSTION is true
+        (REST-primary waits), an exhausted allowance, a budget below reserve, or
+        a Retry-After delays the next observation until the hold clears.
+        GraphQL-primary waits pass hold_on_exhaustion=False so they still pace
+        when an observation spends REST without stalling GraphQL on REST holds.
         """
         now = time.time() if now is None else now
         cost = self.spent - self.paced_spent
         self.paced_spent = self.spent
         wake = interval
-        if self.retry_at is not None and self.retry_at > now:
-            wake = max(wake, self.retry_at - now)
-        if self.core is None or now >= self.core[1]:
+        if hold_on_exhaustion:
+            for until, _ in self._rest_holds(now, include_allowance=False):
+                wake = max(wake, until - now)
+        if self.core is None or now >= self.core[1] or not cost:
             return wake
         until_reset = self.core[1] - now + 1
-        if self.below_reserve(now):
-            return max(wake, until_reset)
-        if not cost:
-            return wake
         left = self.window.get("allowance", 0) - self.window.get("spent", 0)
         if left < cost:
-            return max(wake, until_reset)
+            return max(wake, until_reset) if hold_on_exhaustion else wake
         return max(wake, min(until_reset, until_reset * cost / left))
 
 
@@ -1060,11 +1095,6 @@ def wait_for_transition(
     previous_handlers = {
         number: signal.signal(number, stop) for number in (signal.SIGINT, signal.SIGTERM)
     }
-    outer_halt = limits.halt if isinstance(limits, Gh) else None
-    outer_deadline = limits.deadline if isinstance(limits, Gh) else None
-    if isinstance(limits, Gh):
-        limits.halt = lambda: stopped or time.time() >= deadline or (outer_halt is not None and outer_halt())
-        limits.deadline = deadline
     try:
         prior = load_state(state_path)
         if prior and (
@@ -1102,12 +1132,10 @@ def wait_for_transition(
             if blocked >= deadline:
                 held = blocked
             nap(min(blocked, deadline) - time.time())
-        attempts = 0
         last_error: str | None = None
 
-        def timeout_result(error: str | None = None) -> dict[str, Any]:
+        def end_at_deadline(note: str | None = None, *, error: str | None = None) -> dict[str, Any]:
             observation = prior.get("observation", {}) if prior else {}
-            note = f"the last read failed: {error}" if error else None
             result = result_envelope(
                 kind,
                 deadline_result[0],
@@ -1116,11 +1144,19 @@ def wait_for_transition(
                 metrics,
                 unmet(note) if note else unmet(),
             )
-            base = prior or {"schemaVersion": 1, "kind": kind, "identity": identity, "observation": {}, "digest": None}
-            extra_fields: dict[str, Any] = {"reason": last_reason, "updatedAt": utc_now(), "terminalResult": result}
+            checkpoint: dict[str, Any] = {
+                "schemaVersion": 1,
+                "kind": kind,
+                "identity": identity,
+                "observation": observation,
+                "digest": prior.get("digest") if prior else None,
+                "reason": last_reason,
+                "updatedAt": utc_now(),
+                "terminalResult": result,
+            }
             if error:
-                extra_fields["connectivity"] = {"state": "unavailable", "error": error}
-            save(state_path, {**base, **extra_fields})
+                checkpoint["connectivity"] = {"state": "unavailable", "error": error}
+            save(state_path, checkpoint)
             return result
 
         while True:
@@ -1130,34 +1166,26 @@ def wait_for_transition(
                 save(state_path, {"schemaVersion": 1, "kind": kind, "identity": identity, "observation": observation, "digest": prior.get("digest") if prior else None, "reason": last_reason, "updatedAt": utc_now(), "terminalResult": result})
                 return result
             if held is not None and time.time() >= deadline:
-                observation = prior.get("observation", {}) if prior else {}
                 at = datetime.fromtimestamp(held, timezone.utc).isoformat().replace("+00:00", "Z")
-                result = result_envelope(
-                    kind, deadline_result[0], identity, observation, metrics,
-                    unmet(f"the GitHub REST budget held the next observation until {at}"),
-                )
-                base = prior or {"schemaVersion": 1, "kind": kind, "identity": identity, "observation": {}, "digest": None}
-                save(state_path, {**base, "updatedAt": utc_now(), "terminalResult": result})
-                return result
+                return end_at_deadline(f"the GitHub REST budget held the next observation until {at}")
             now = time.time()
-            if attempts > 0 and now >= deadline and deadline_result[0] != "satisfied":
-                return timeout_result(last_error)
-            if isinstance(limits, Gh):
-                # An observation started before the deadline shares one budget
-                # ending at the deadline. A wait invoked with a deadline already
-                # in the past gets one final authoritative observation capped to
-                # a single transport timeout budget.
-                obs_deadline = deadline if now < deadline else now + limits.timeout
-                limits.begin_observation(deadline=obs_deadline, now=now)
-                limits.halt = lambda d=obs_deadline: stopped or time.time() >= d or (outer_halt is not None and outer_halt())
-            attempts += 1
             try:
-                observation = observe()
+                if isinstance(limits, Gh):
+                    with limits.observation(limits.observation_deadline(deadline, now), stop=lambda: stopped, now=now):
+                        observation = observe()
+                else:
+                    observation = observe()
             except _DeadlineReached:
                 if stopped:
                     continue
                 if time.time() >= deadline:
-                    return timeout_result(last_error)
+                    note = (
+                        f"the last read failed: {last_error}"
+                        if last_error
+                        else ("the deadline passed before an observation completed" if not prior or not prior.get("observation") else None)
+                    )
+                    return end_at_deadline(note, error=last_error)
+                nap(min(interval, max(0.0, deadline - time.time())))
                 continue
             except (RateLimited, TransientError) as error:
                 if stopped:
@@ -1165,7 +1193,7 @@ def wait_for_transition(
                 last_error = str(error)
                 metrics.retries += 1
                 if time.time() >= deadline:
-                    return timeout_result(last_error)
+                    return end_at_deadline(f"the last read failed: {last_error}", error=last_error)
                 # A retry still looks again when the last observation asked to.
                 delay = follow_up(prior.get("observation") or {} if prior else {}, pause(), retry=True)
                 retry_at = min(deadline, time.time() + delay)
@@ -1255,9 +1283,6 @@ def wait_for_transition(
             prior = checkpoint
             nap(min(delay, max(0.0, deadline - time.time())))
     finally:
-        if isinstance(limits, Gh):
-            limits.halt = outer_halt
-            limits.deadline = outer_deadline
         for number, handler in previous_handlers.items():
             signal.signal(number, handler)
 

@@ -1800,8 +1800,10 @@ def main() -> int:
                         "checks-terminal requires --all-workflows or at least one --check context"
                     )
             restarting = RestartedWorkflows(gh, args.repo)
+            uses_rest = False
             if args.kind == "checks-terminal" and not pull_request:
                 if args.all_workflows:
+                    uses_rest = True
                     observe = lambda: workflow_census(gh, args.repo, None, args.head, bool(args.check), args.rest_page_size, names=set(args.check), restarting=restarting)
                     gate = WorkflowCensusGate(args.head, set(args.check), args.command == "wait", args.repo)
                     classify = gate
@@ -1812,6 +1814,7 @@ def main() -> int:
                 expected_head = ExpectedHead(gh, args.repo, args.head)
                 silent_head = SilentHead(tracking=args.command == "wait")
                 if args.all_workflows:
+                    uses_rest = True
                     observe = lambda: expected_head.annotate(
                         workflow_census(gh, args.repo, args.pr, args.head, bool(args.check), args.rest_page_size, expected_head, set(args.check), silent_head, restarting)
                     )
@@ -1823,6 +1826,7 @@ def main() -> int:
             elif args.kind == "workflow-terminal":
                 if not args.run_id:
                     raise WaitError("workflow-terminal requires --run-id")
+                uses_rest = True
                 observe = lambda: workflow_snapshot(gh, args.repo, args.run_id)
                 def classify(value: dict[str, Any]) -> tuple[str, str]:
                     # A run never changes its commit, so --head only checks the run is the intended one.
@@ -1896,7 +1900,6 @@ def main() -> int:
                     return {"terminal": classify(value)[0] != "waiting"}
                 deadline = parse_deadline(args.deadline)
                 args.interval = positive_interval(args.interval)
-                uses_rest = args.kind == "workflow-terminal" or (args.kind == "checks-terminal" and args.all_workflows)
                 # A checkpoint another wait holds is waited for until this
                 # wait's deadline, rather than refused.
                 try:
@@ -1906,19 +1909,13 @@ def main() -> int:
                         if args.kind == "checks-terminal" and not args.all_workflows:
                             rekey_legacy_checkpoint(state_path, identity, transition_key)
                         if args.kind == "checks-terminal":
-                            now = time.time()
-                            rekey_deadline = deadline if now < deadline else now + gh.timeout
-                            gh.begin_observation(deadline=rekey_deadline, now=now)
-                            gh.halt = lambda d=rekey_deadline: time.time() >= d
-                            try:
+                            with gh.observation(gh.observation_deadline(deadline)):
                                 rekey_unbound_checkpoint(state_path, identity, transition_key, lambda: {
                                     run.get("check_suite_id"): run.get("event")
                                     for run in head_runs(gh, args.repo, args.head, args.rest_page_size)
                                 })
-                            finally:
-                                gh.halt = None
-                                gh.deadline = None
-                        output = wait_for_transition(kind=args.kind, identity=identity, observe=observe, classify=classify, state_path=state_path, deadline=deadline, interval=args.interval, metrics=metrics, transition_key=transition_key, pace=gh.pace if uses_rest else None, not_before=gh.not_before if uses_rest else None, limits=gh, wake_by=ExpectedHead.due if pull_request else None, keep=({"expectedHead": expected_head, **({"silentHead": silent_head} if args.all_workflows else {})} if pull_request else None))
+                        pace_fn = gh.pace if uses_rest else (lambda delay: gh.pace(delay, hold_on_exhaustion=False))
+                        output = wait_for_transition(kind=args.kind, identity=identity, observe=observe, classify=classify, state_path=state_path, deadline=deadline, interval=args.interval, metrics=metrics, transition_key=transition_key, pace=pace_fn, not_before=gh.not_before if uses_rest else None, limits=gh, wake_by=ExpectedHead.due if pull_request else None, keep=({"expectedHead": expected_head, **({"silentHead": silent_head} if args.all_workflows else {})} if pull_request else None))
                 except LockHeld as error:
                     output = held_result(args.kind, identity, metrics, error, state_path)
         emit(output, args.json)
