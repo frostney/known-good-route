@@ -4092,7 +4092,7 @@ class WaitCommandsTest(unittest.TestCase):
         self.assertEqual([item["source"] for item in output["observation"]["checks"]], ["status"])
 
     def test_only_github_actions_checks_are_left_to_the_run_census(self) -> None:
-        import delivery_wait  # noqa: PLC0415
+        import delivery_wait
         self.assertTrue(delivery_wait.is_actions_check({"source": "github-actions/7/pull_request", "event": "pull_request"}))
         self.assertTrue(delivery_wait.is_actions_check({"source": "github-actions"}))
         # GraphQL gives no app for one the token cannot see; its run's event still marks it.
