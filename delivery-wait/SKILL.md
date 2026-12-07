@@ -27,12 +27,13 @@ longer. These rules keep a wait armed for as long as the transition needs:
   fallback below; never hold the turn open with a blocking wait.
 - Match `--deadline` to how the wait runs. A backgrounded wait is not bound by
   the foreground one-command limit, so set its `--deadline` a few minutes short
-  of the host's background-command limit, with the host's background timeout
-  set to match. Keep a foreground wait's `--deadline` inside the host's
-  foreground one-command limit. Keep the time the caller gives up on the
-  transition separately. A `timed-out` result before that time means: run the
-  wait again with the same `--state`. That resumes one wait; it is not a
-  heartbeat.
+  of the host's background-command limit and set the host's background timeout
+  to that limit. Keep a foreground wait's `--deadline` at least a minute short
+  of the host's foreground one-command limit. Keep the time the caller gives up
+  on the transition separately. A `timed-out` result before that time means:
+  run the wait again with the same `--state`, unless its reason names an
+  action, such as closing and reopening the pull request; take that action
+  first. That resumes one wait; it is not a heartbeat.
 - Run the helper as the whole command, with nothing piped or chained after it,
   so the exit status the host reports is the helper's own. A host notice that
   the command finished says only that it ended; the result envelope says what
@@ -118,13 +119,17 @@ launching an untracked process or claiming the check ran.
 The caller supplies the repository, expected identity, deadline, and an
 optional state path. `--deadline` takes an absolute ISO 8601 time with a
 timezone, such as `2026-12-04T12:00:00Z`, or a duration from now, such as
-`45m`, `2h` or `1h30m`; every wait requires one. The command reconciles any saved state with fresh
-GitHub state, waits while nothing relevant changes, and exits with one result.
+`45m`, `2h` or `1h30m`; every wait requires one. An observation started before
+`--deadline` starts no request after it (and cuts an in-flight request at the
+deadline); the final read at the deadline may overrun `--deadline` by up to one
+transport timeout. The command reconciles any saved state with fresh GitHub
+state, waits while nothing relevant changes, and exits with one result.
 Omit `--json` for routine waits that only need the verdict and reason; pass
 `--json` when the caller needs structured observation fields directly.
-Wait-loop results are also saved under `terminalResult` in `--state` (except
-`operational-error`, checkpoint-identity `invalidated`, held-lock results, and
-`wake-at`).
+Normal wait completions are also written under `terminalResult` in `--state`,
+except `operational-error`, a mismatched checkpoint identity, a wait blocked on
+another process's lock, and `wake-at`; after those, the file may still hold the
+previous run's `terminalResult`.
 Skills default state files beneath `.agent/waits/`, which the consuming
 repository must gitignore; another harness may supply any private state path
 through `--state`.
@@ -157,16 +162,15 @@ requires its own identity flags, which `--help` also lists:
   waits on that pull request's head. For an open pull request, it also reports
   `changed` when a merge conflict is present (`mergeable=CONFLICTING` or
   `mergeStateStatus=DIRTY`), even if a `push` or other non-`pull_request` run
-  passed, and never reports `satisfied` while `mergeable` or
-  `mergeStateStatus` is `UNKNOWN`: it keeps waiting and ends `timed-out` at the
-  deadline (or `stalled` when no run appears), and its reason says to close and
-  reopen the pull request (a `workflow_dispatch` run does not clear uncomputed
-  mergeability). Merged and closed pull requests are not blocked by
-  mergeability. Without `--pr` it waits on the commit
-  itself, such as a merge commit on the default branch after a merge:
-  `--head` is then the commit SHA, which `pr-merged` reports as
-  `mergeCommit`, and `--check` reads that commit's own checks and statuses.
-  A commit has no head to move, so the head-lag rules below do not apply.
+  passed. It never reports `satisfied` while `mergeable` or `mergeStateStatus`
+  is `UNKNOWN`: it keeps waiting and ends `timed-out` at the deadline (or
+  `stalled` with `--all-workflows` when no run appears), naming close-and-reopen
+  once its runs have passed. Merged and closed pull requests are not blocked by
+  mergeability. Without `--pr` it waits on the commit itself, such as a merge
+  commit on the default branch after a merge: `--head` is then the commit SHA,
+  which `pr-merged` reports as `mergeCommit`, and `--check` reads that commit's
+  own checks and statuses. A commit has no head to move, so the head-lag rules
+  below do not apply.
   - `--all-workflows` needs no check names. It finds every GitHub Actions
     workflow run for the exact head and every job in each run's latest attempt.
     Of several runs of one workflow for the same event, only the newest
@@ -330,8 +334,7 @@ an existing wait can resume with a different REST page size.
 line (with `(mergeCommit <sha>)` for `pr-merged`). Only `satisfied`
 establishes the awaited fact. `changed` means a check or workflow reached a
 non-success terminal result, an open pull request has a merge conflict, or
-other relevant state moved; inspect it before
-deciding. `recoverable`, from `checks-terminal --all-workflows`, means a run
+other relevant state moved; inspect it before deciding. `recoverable`, from `checks-terminal --all-workflows`, means a run
 is a cancelled duplicate whose older run passed, nothing else has failed and
 no other run on the head is still running. Each such run's
 `cancelledDuplicate.rerun` holds the `gh run rerun` command that replaces its
@@ -350,8 +353,7 @@ and reopen the pull request (`gh pr close N --repo REPO`, then
 same head. A run dispatched with `gh workflow run FILE --repo REPO --ref BRANCH`
 is an early signal only: GitHub does not evaluate the checks of a
 `workflow_dispatch` run for a pull request's required status checks, so a
-dispatched run leaves a required check expected and the pull request blocked;
-while mergeability stays `UNKNOWN`, it also does not produce `satisfied`.
+dispatched run leaves a required check expected and the pull request blocked.
 Read what a workflow's
 `workflow_dispatch` does first, since a dispatch can do more than its pull
 request run, such as deploying, and a dispatched run whose jobs all skipped is
@@ -397,9 +399,10 @@ of being followed silently. GitHub remains authoritative; checkpoints contain
 normalized identities and observations, no credentials, raw comment bodies, or
 raw API payloads.
 
-The helper uses authenticated `gh` transport. GraphQL is primary. A REST
-fallback is used only when GraphQL is rate-limited and REST preserves the same
-fact, or when GitHub exposes the fact only through REST.
+The helper uses authenticated `gh` transport and retries transient network,
+HTTP/2, truncated-JSON, and 5xx errors until the deadline. GraphQL is primary.
+A REST fallback is used only when GraphQL is rate-limited and REST preserves
+the same fact, or when GitHub exposes the fact only through REST.
 
 ## GitHub budget
 
@@ -417,26 +420,22 @@ so the helper keeps that use low:
   allowance in each hourly window is a quarter of what was left above 1,000
   when it first saw that window. After an observation that spent budget, the
   wait stretches `--interval` to spread the rest of its allowance evenly up to
-  the reset. The allowance is checked between observations, so one
-  observation can go past it. Once the allowance is used up, the wait reads
-  nothing more until the reset. With fewer than 1,000 requests left it makes
-  no REST read at all until the reset, not even the next page of a census. Several waits on one account therefore slow each other
-  down instead of emptying the budget. An observation that spent nothing
-  keeps `--interval`.
-- REST holds (below reserve, exhausted window allowance, or a REST
-  `Retry-After`) apply only to REST-primary waits. GraphQL-primary waits
-  (`pr-merged`, `tag-target`, `release-assets`, and `checks-terminal --check`
-  when no Actions check requires REST attribution) stay on `--interval` while
-  REST is held.
-- An observation started before `--deadline` starts no request after it; the
-  final read at the deadline gets one transport timeout.
-- On a REST-primary wait, a rate-limited read, including a 429 or a secondary
-  limit, retries after the reset or the `Retry-After` GitHub gives, or a minute
-  later when a secondary limit names no time, rather than every `--interval`.
-  When that falls after `--deadline`, the wait ends at the deadline without
-  another read and names the time in its reason. The checkpoint keeps that time
-  and the window's allowance under `githubLimits`, so a wait run again with the
-  same `--state` honours them before its first read.
+  the reset. The allowance is checked between observations, so one observation
+  can go past it. Waits that list Actions runs through REST (`checks-terminal
+  --all-workflows` and `workflow-terminal`) honour REST holds: once the
+  allowance is used up, below 1,000 remaining, or during a REST `Retry-After`,
+  they make no REST read until the reset, not even the next page of a census.
+  Several waits on one account therefore slow each other down instead of
+  emptying the budget. All other waits stay on `--interval` while REST is held,
+  and an observation that spent nothing keeps `--interval`.
+- On those REST-paced waits, a rate-limited read, including a 429 or a
+  secondary limit, retries after the reset or the `Retry-After` GitHub gives,
+  or a minute later when a secondary limit names no time, rather than every
+  `--interval`. When that falls after `--deadline`, the wait ends at the
+  deadline without another read and names the time in its reason. The
+  checkpoint keeps that time and the window's allowance under `githubLimits`,
+  so a wait run again with the same `--state` honours them before its first
+  read.
 - The reserve is 1,000, or a fifth of a smaller budget such as a GitHub
   Actions token's 1,000 an hour.
 - `inspect` takes its one snapshot even below the reserve.
