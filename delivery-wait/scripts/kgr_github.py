@@ -47,6 +47,10 @@ class TransientError(WaitError):
     """A temporary transport failure that may recover before the deadline."""
 
 
+class _DeadlineReached(Exception):
+    """The wait's deadline or stop signal ended the active observation's budget."""
+
+
 # REST core requests a wait leaves unspent for the account's other work: the
 # publication guard, reviews and people. Below it, a wait observes nothing
 # more until the budget resets.
@@ -252,8 +256,45 @@ class Gh:
         self.spent = 0  # REST requests GitHub counted against the core budget
         self.paced_spent = 0
         self.halt: Callable[[], bool] | None = None
+        self.deadline: float | None = None
+        self._allowance_exhausted = False
+
+    def begin_observation(self, deadline: float | None = None, now: float | None = None) -> None:
+        """Start one observation with a single time budget and window-allowance check."""
+        now = time.time() if now is None else now
+        self.deadline = deadline
+        self._allowance_exhausted = (
+            self.core is not None
+            and now < self.core[1]
+            and self.window.get("allowance", 0) <= self.window.get("spent", 0)
+        )
+
+    def rest_hold_reason(self, now: float | None = None) -> str | None:
+        """Why a REST read must wait before calling GitHub, or None when it may go."""
+        if self.reserve is None:
+            return None
+        now = time.time() if now is None else now
+        if self.retry_at is not None and self.retry_at > now:
+            return f"GitHub REST retry-after holds requests until {timestamp(self.retry_at)}"
+        if self.below_reserve(now):
+            assert self.core is not None
+            return (
+                f"{self.core[0]} REST requests left, under the {self.kept()} kept for other work, "
+                "until the budget resets"
+            )
+        if self._allowance_exhausted and self.core is not None and now < self.core[1]:
+            return "this wait has spent its REST allowance until the budget resets"
+        return None
 
     def call(self, args: list[str], stdin: str | None = None) -> subprocess.CompletedProcess[str]:
+        if self.halt is not None and self.halt():
+            raise _DeadlineReached("wait stopped before request")
+        timeout: float = self.timeout
+        if self.deadline is not None:
+            remaining = self.deadline - time.time()
+            if remaining <= 0:
+                raise _DeadlineReached("wait deadline reached before request")
+            timeout = min(timeout, remaining)
         self.metrics.api_requests += 1
         try:
             return run_present(
@@ -262,7 +303,7 @@ class Gh:
                 input=stdin,
                 text=True,
                 capture_output=True,
-                timeout=self.timeout,
+                timeout=timeout,
                 check=False,
             )
         except FileNotFoundError as error:
@@ -273,6 +314,8 @@ class Gh:
                 raise WaitError(f"gh could not run: {error}") from error
             raise WaitError(f"gh is not installed or not on PATH: still missing after {MISSING_GRACE}s") from error
         except subprocess.TimeoutExpired as error:
+            if self.deadline is not None and time.time() >= self.deadline:
+                raise _DeadlineReached("wait deadline reached during request") from error
             raise TransientError(f"gh request timed out after {self.timeout}s") from error
 
     @staticmethod
@@ -368,9 +411,9 @@ class Gh:
 
     def get(self, endpoint: str) -> tuple[Any, str | None]:
         """One REST page and the URL of the next, revalidated against its last ETag."""
-        if self.reserve is not None and self.below_reserve():
-            raise RateLimited(f"{self.core[0]} REST requests left, under the {self.kept()} kept for other work, "
-                              "until the budget resets")
+        hold = self.rest_hold_reason()
+        if hold is not None:
+            raise RateLimited(hold)
         cached = self.cached.get(endpoint)
         args = ["api", "--include", endpoint]
         if cached:
@@ -1018,8 +1061,10 @@ def wait_for_transition(
         number: signal.signal(number, stop) for number in (signal.SIGINT, signal.SIGTERM)
     }
     outer_halt = limits.halt if isinstance(limits, Gh) else None
+    outer_deadline = limits.deadline if isinstance(limits, Gh) else None
     if isinstance(limits, Gh):
         limits.halt = lambda: stopped or time.time() >= deadline or (outer_halt is not None and outer_halt())
+        limits.deadline = deadline
     try:
         prior = load_state(state_path)
         if prior and (
@@ -1057,6 +1102,27 @@ def wait_for_transition(
             if blocked >= deadline:
                 held = blocked
             nap(min(blocked, deadline) - time.time())
+        attempts = 0
+        last_error: str | None = None
+
+        def timeout_result(error: str | None = None) -> dict[str, Any]:
+            observation = prior.get("observation", {}) if prior else {}
+            note = f"the last read failed: {error}" if error else None
+            result = result_envelope(
+                kind,
+                deadline_result[0],
+                identity,
+                observation,
+                metrics,
+                unmet(note) if note else unmet(),
+            )
+            base = prior or {"schemaVersion": 1, "kind": kind, "identity": identity, "observation": {}, "digest": None}
+            extra_fields: dict[str, Any] = {"reason": last_reason, "updatedAt": utc_now(), "terminalResult": result}
+            if error:
+                extra_fields["connectivity"] = {"state": "unavailable", "error": error}
+            save(state_path, {**base, **extra_fields})
+            return result
+
         while True:
             if stopped:
                 observation = prior.get("observation", {}) if prior else {}
@@ -1073,38 +1139,33 @@ def wait_for_transition(
                 base = prior or {"schemaVersion": 1, "kind": kind, "identity": identity, "observation": {}, "digest": None}
                 save(state_path, {**base, "updatedAt": utc_now(), "terminalResult": result})
                 return result
+            now = time.time()
+            if attempts > 0 and now >= deadline and deadline_result[0] != "satisfied":
+                return timeout_result(last_error)
+            if isinstance(limits, Gh):
+                # An observation started before the deadline shares one budget
+                # ending at the deadline. A wait invoked with a deadline already
+                # in the past gets one final authoritative observation capped to
+                # a single transport timeout budget.
+                obs_deadline = deadline if now < deadline else now + limits.timeout
+                limits.begin_observation(deadline=obs_deadline, now=now)
+                limits.halt = lambda d=obs_deadline: stopped or time.time() >= d or (outer_halt is not None and outer_halt())
+            attempts += 1
             try:
                 observation = observe()
+            except _DeadlineReached:
+                if stopped:
+                    continue
+                if time.time() >= deadline:
+                    return timeout_result(last_error)
+                continue
             except (RateLimited, TransientError) as error:
+                if stopped:
+                    continue
+                last_error = str(error)
                 metrics.retries += 1
                 if time.time() >= deadline:
-                    observation = prior.get("observation", {}) if prior else {}
-                    result = result_envelope(
-                        kind,
-                        deadline_result[0],
-                        identity,
-                        observation,
-                        metrics,
-                        unmet(f"the last read failed: {error}"),
-                    )
-                    save(
-                        state_path,
-                        {
-                            "schemaVersion": 1,
-                            "kind": kind,
-                            "identity": identity,
-                            "observation": observation,
-                            "digest": prior.get("digest") if prior else None,
-                            "reason": last_reason,
-                            "updatedAt": utc_now(),
-                            "connectivity": {
-                                "state": "unavailable",
-                                "error": str(error),
-                            },
-                            "terminalResult": result,
-                        },
-                    )
-                    return result
+                    return timeout_result(last_error)
                 # A retry still looks again when the last observation asked to.
                 delay = follow_up(prior.get("observation") or {} if prior else {}, pause(), retry=True)
                 retry_at = min(deadline, time.time() + delay)
@@ -1135,6 +1196,7 @@ def wait_for_transition(
                 base = prior or {"schemaVersion": 1, "kind": kind, "identity": identity, "observation": {}, "digest": None}
                 save(state_path, {**base, "updatedAt": utc_now()})
                 raise
+            last_error = None
             metrics.observations += 1
             delay = pause()
             terminal, reason = classify(observation)
@@ -1195,6 +1257,7 @@ def wait_for_transition(
     finally:
         if isinstance(limits, Gh):
             limits.halt = outer_halt
+            limits.deadline = outer_deadline
         for number, handler in previous_handlers.items():
             signal.signal(number, handler)
 

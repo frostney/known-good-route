@@ -491,8 +491,6 @@ def main() -> int:
                             metrics=metrics,
                             transition_key=lambda value: review_transition_key(args.head, value),
                             change_precedes_terminal=True,
-                            pace=gh.pace,
-                            not_before=gh.not_before,
                             limits=gh,
                             wake_by=ExpectedHead.due,
                             keep={"expectedHead": expected_head},
