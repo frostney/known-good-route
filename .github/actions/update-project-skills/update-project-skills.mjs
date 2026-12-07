@@ -12,8 +12,8 @@ import {
   stat,
   writeFile,
 } from "node:fs/promises";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { spawnSync } from "node:child_process";
 
@@ -344,35 +344,114 @@ export function parseDeletionCheckFailures(output) {
   return [...sources].sort();
 }
 
+// Agent-home overrides the skills CLI checks when detecting non-universal
+// agents whose project directories sit outside `.agents/skills`.
+const AGENT_HOME_ENV_VARS = [
+  "APPDATA",
+  "AUTOHAND_HOME",
+  "CLAUDE_CONFIG_DIR",
+  "FLATPAK_XDG_CONFIG_HOME",
+  "GROK_HOME",
+  "HERMES_HOME",
+  "VIBE_HOME",
+];
+
+function unexpectedStageEntries(stageWork) {
+  const unexpected = [];
+  for (const entry of readdirSync(stageWork)) {
+    if (entry !== LOCK_FILE && entry !== ".agents") {
+      unexpected.push(entry);
+    }
+  }
+  const agentsDir = join(stageWork, ".agents");
+  if (existsSync(agentsDir)) {
+    for (const entry of readdirSync(agentsDir)) {
+      if (entry !== "skills") {
+        unexpected.push(`.agents/${entry}`);
+      }
+    }
+  }
+  return unexpected.sort();
+}
+
 // The CLI refreshes each project skill with `add --skill <name> -y` and no
-// agent selection, so `add` targets the agents it detects from their home
-// directories. A hosted runner has none, and `-y` with nothing detected
-// installs to every agent the CLI knows, including ones whose project
-// directories sit outside the canonical inventory (Eve's agent/skills). An
-// existing, empty CODEX_HOME makes Codex, whose project directory is
-// .agents/skills, a detected agent, so the refresh stays on the inventory.
+// agent selection, so `add` targets every agent it detects from the caller's
+// working directory (such as Eve via `agent/` + `package.json`) and home
+// directories. With nothing detected, `-y` installs to every agent the CLI
+// knows. Running the CLI in an isolated workspace that holds only
+// `skills-lock.json` and `.agents/skills`, with empty HOME/XDG_CONFIG_HOME and
+// an empty CODEX_HOME, makes Codex (whose project directory is `.agents/skills`)
+// the sole detected agent while preserving `update`'s upstream deletion checks.
 function defaultSkillsRunner(args, cwd, cliVersion) {
-  const codexHome = mkdtempSync(join(tmpdir(), "kgr-skills-codex-home-"));
+  const staging = mkdtempSync(join(tmpdir(), "kgr-skills-stage-"));
+  const work = join(staging, "work");
+  const home = join(staging, "home");
+  const configHome = join(staging, "config");
+  const codexHome = join(staging, "codex");
   try {
+    mkdirSync(join(work, ".agents"), { recursive: true });
+    mkdirSync(home, { recursive: true });
+    mkdirSync(configHome, { recursive: true });
+    mkdirSync(codexHome, { recursive: true });
+    cpSync(join(cwd, LOCK_FILE), join(work, LOCK_FILE));
+    cpSync(join(cwd, SKILLS_DIRECTORY), join(work, SKILLS_DIRECTORY), {
+      recursive: true,
+      verbatimSymlinks: true,
+    });
+    const env = { ...process.env };
+    const realHome = process.env.HOME || homedir();
+    if (!env.npm_config_cache && realHome) {
+      env.npm_config_cache = join(realHome, ".npm");
+    }
+    if (!env.GIT_CONFIG_GLOBAL && realHome) {
+      const globalGitConfig = join(realHome, ".gitconfig");
+      if (existsSync(globalGitConfig)) {
+        env.GIT_CONFIG_GLOBAL = globalGitConfig;
+      }
+    }
+    for (const name of AGENT_HOME_ENV_VARS) {
+      delete env[name];
+    }
+    env.HOME = home;
+    env.XDG_CONFIG_HOME = configHome;
+    env.CODEX_HOME = codexHome;
+    env.DISABLE_TELEMETRY = "1";
+    env.DO_NOT_TRACK = "1";
+
     const result = run(
       "npx",
       ["--yes", `skills@${cliVersion}`, ...args],
       {
-        cwd,
-        env: {
-          ...process.env,
-          CODEX_HOME: codexHome,
-          DISABLE_TELEMETRY: "1",
-          DO_NOT_TRACK: "1",
-        },
+        cwd: work,
+        env,
         allowFailure: true,
       },
     );
     const output = [result.stdout, result.stderr].filter(Boolean).join("\n");
     process.stdout.write(output);
-    return { status: result.status ?? 1, output };
+    const status = result.status ?? 1;
+    if (status === 0) {
+      const stray = unexpectedStageEntries(work);
+      if (stray.length > 0) {
+        throw new Error(
+          `Skills refresh changed files outside its generated scope: ${stray.join(", ")}`,
+        );
+      }
+      if (!existsSync(join(work, LOCK_FILE)) || !existsSync(join(work, SKILLS_DIRECTORY))) {
+        throw new Error(
+          "Skills refresh removed the canonical inventory or skills-lock.json",
+        );
+      }
+      cpSync(join(work, LOCK_FILE), join(cwd, LOCK_FILE));
+      rmSync(join(cwd, SKILLS_DIRECTORY), { force: true, recursive: true });
+      cpSync(join(work, SKILLS_DIRECTORY), join(cwd, SKILLS_DIRECTORY), {
+        recursive: true,
+        verbatimSymlinks: true,
+      });
+    }
+    return { status, output };
   } finally {
-    rmSync(codexHome, { force: true, recursive: true });
+    rmSync(staging, { force: true, recursive: true });
   }
 }
 

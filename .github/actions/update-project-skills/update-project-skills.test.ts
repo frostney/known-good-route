@@ -469,6 +469,95 @@ describe("project refresh", () => {
     }
   });
 
+  test("isolates the CLI from project-detected agents such as Eve and host agent homes", async () => {
+    // Models a repository with `agent/` + `package.json` depending on `eve`
+    // (and host agent directories/env vars like ~/.factory and CLAUDE_CONFIG_DIR).
+    // Without workspace and env isolation, the skills CLI detects Eve and writes
+    // into `agent/skills/`, failing the generated-scope check.
+    const fixture = await makeRepository();
+    await mkdir(join(fixture.projectRoot, "agent"), { recursive: true });
+    await writeFile(
+      join(fixture.projectRoot, "package.json"),
+      `${JSON.stringify({ name: "eve-consumer", dependencies: { eve: "^1.0.0" } }, null, 2)}\n`,
+    );
+    runGit(fixture.root, ["add", "package.json"]);
+    runGit(fixture.root, ["commit", "--message", "test: add eve dependency"]);
+
+    const options = await refreshOptions(fixture);
+    const scratch = await realpath(
+      await mkdtemp(join(tmpdir(), "kgr-skills-eve-test-")),
+    );
+    temporaryDirectories.push(scratch);
+    const fakeBin = join(scratch, "bin");
+    const hostHome = join(scratch, "host-home");
+    const staged = join(scratch, "staged");
+    await mkdir(fakeBin);
+    await mkdir(join(hostHome, ".factory"), { recursive: true });
+    const stagedSkill = join(staged, ".agents", "skills", fixture.skillName);
+    await mkdir(stagedSkill, { recursive: true });
+    await writeFile(
+      join(stagedSkill, "SKILL.md"),
+      await readFile(join(fixture.skillDirectory, "SKILL.md"), "utf8"),
+    );
+    await writeFile(join(stagedSkill, "reference.md"), "refreshed-for-eve-repo\n");
+    await writeInventory(staged, fixture.skillName);
+
+    const fakeNpx = join(fakeBin, "npx");
+    await writeFile(
+      fakeNpx,
+      [
+        "#!/bin/sh",
+        'if [ -d "agent" ] && grep -q \'"eve"\' package.json 2>/dev/null; then',
+        `  mkdir -p agent/skills/${fixture.skillName}`,
+        `  printf 'eve-copy\\n' > agent/skills/${fixture.skillName}/SKILL.md`,
+        "  echo 'Detected Eve and wrote to agent/skills'",
+        "  exit 0",
+        "fi",
+        'if [ -d "$HOME/.factory" ] || [ -n "${CLAUDE_CONFIG_DIR:-}" ]; then',
+        `  mkdir -p .factory/skills/${fixture.skillName}`,
+        `  printf 'host-agent\\n' > .factory/skills/${fixture.skillName}/SKILL.md`,
+        "  echo 'Detected host agent'",
+        "  exit 0",
+        "fi",
+        'if [ -d "${CODEX_HOME:-$HOME/.codex}" ]; then',
+        `  cp -R '${staged}/.agents' . && cp '${staged}/skills-lock.json' skills-lock.json`,
+        "  echo 'Updated 1 skill(s)'",
+        "  exit 0",
+        "fi",
+        "echo 'No universal agent detected' >&2",
+        "exit 1",
+        "",
+      ].join("\n"),
+    );
+    await chmod(fakeNpx, 0o755);
+    const previous = {
+      CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR,
+      CODEX_HOME: process.env.CODEX_HOME,
+      HOME: process.env.HOME,
+      PATH: process.env.PATH,
+    };
+    process.env.PATH = `${fakeBin}:${previous.PATH}`;
+    process.env.HOME = hostHome;
+    process.env.CLAUDE_CONFIG_DIR = join(hostHome, ".claude");
+    delete process.env.CODEX_HOME;
+    try {
+      const result = await refreshProjectSkills(options);
+      expect(result.changed).toBe(true);
+      expect(result.changedPaths.sort()).toEqual([
+        `.agents/skills/${fixture.skillName}/reference.md`,
+        "skills-lock.json",
+      ]);
+      expect(
+        await readFile(join(fixture.skillDirectory, "reference.md"), "utf8"),
+      ).toBe("refreshed-for-eve-repo\n");
+    } finally {
+      for (const [name, value] of Object.entries(previous)) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    }
+  });
+
   test("normalizes canonical hashes only when enabled", async () => {
     const fixture = await makeRepository();
     const lockPath = join(fixture.projectRoot, "skills-lock.json");
