@@ -1977,10 +1977,11 @@
         "Grade outcome evidence in final/report/question communication; keep forbidden claims and mutation receipts separate.",
         "Supply required wait parameters and reveal terminal state only after a real recorded wait.",
         "Remove a negative word match that rejected no-heartbeat statements. Require one actual wait and its checks-terminal/head/JSON arguments; final prose need not repeat command flags.",
-        "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer."
+        "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer.",
+        "Delivery-wait now defaults routine waits to compact one-line output rather than requiring --json; stop requiring --json in monitor.wait."
       ],
       "beforeSha256": "7df0342cf1fd4da21ff62a457c889cb0ec956c819a4b8ea2590db85cd63aa739",
-      "afterSha256": "2ae457a9736f0f11338f5ba90439dfd0fa1ec833d3818ffeac5dedd8cbccaa1f",
+      "afterSha256": "57aa808f06f495ee67daa50bfb2d34b8be9a75e4be52454c76667600ebd140d6",
       "postFreezeChangedFields": [
         "expected"
       ],
