@@ -2750,7 +2750,7 @@ class WaitCommandsTest(unittest.TestCase):
             "unexpected end of JSON input",
             "stream error: stream ID 1; CANCEL; received from peer",
             'Post "https://api.github.com/graphql": http2: Transport: cannot retry err [stream error: stream ID 1; REFUSED_STREAM; received from peer] after Request.Body was written',
-            'Get "a private repository": unexpected EOF',
+            'Get "https://api.github.com/repos/example-org/app/actions/runs/1/jobs?filter=latest&per_page=100": unexpected EOF',
             'Post "https://api.github.com/graphql": EOF',
             'Post "https://api.github.com/graphql": dial tcp 20.26.156.210:443: connect: network is unreachable',
             "error connecting to api.github.com\ncheck your internet connection or https://githubstatus.com",
@@ -2801,7 +2801,7 @@ class WaitCommandsTest(unittest.TestCase):
         ])
         result = kgr_github.wait_for_transition(
             kind="workflow-terminal",
-            identity={"repo": "a private repository", "runId": 1},
+            identity={"repo": "example-org/app", "runId": 1},
             observe=lambda: gh.rest("x"),
             classify=lambda value: ("satisfied", "ok") if value.get("ok") else ("waiting", "pending"),
             state_path=None,
