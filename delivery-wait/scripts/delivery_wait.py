@@ -59,7 +59,7 @@ PR_QUERY = """
 query($owner:String!,$name:String!,$number:Int!){
   repository(owner:$owner,name:$name){
     pullRequest(number:$number){
-      headRefOid state merged mergedAt mergeCommit{oid}
+      headRefOid state mergeable mergeStateStatus merged mergedAt mergeCommit{oid}
       commits(last:1){nodes{commit{%s}}}
     }
   }
@@ -154,11 +154,22 @@ def repo_parts(repo: str) -> tuple[str, str]:
     return pieces[0], pieces[1]
 
 
+def rest_merge_state(pull: dict[str, Any]) -> tuple[str | None, str | None]:
+    """Normalize REST pull-request mergeability fields to GraphQL enum names."""
+    mergeable: str | None = None
+    if "mergeable" in pull:
+        raw = pull.get("mergeable")
+        mergeable = "UNKNOWN" if raw is None else ("MERGEABLE" if raw else "CONFLICTING")
+    raw_status = pull.get("mergeable_state")
+    merge_state = str(raw_status).upper() if isinstance(raw_status, str) and raw_status else None
+    return mergeable, merge_state
+
+
 def pr_snapshot(
     gh: Gh, repo: str, number: int, rest_page_size: int = 100, expected: ExpectedHead | None = None,
     listing: dict[str, Any] | None = None, names: frozenset[str] | set[str] = frozenset(),
 ) -> dict[str, Any]:
-    """The pull request's head, state and checks.
+    """The pull request's head, state, mergeability and checks.
 
     With EXPECTED, the head is recorded as soon as GitHub reports it, and the
     checks of any other head are neither read nor judged.
@@ -188,7 +199,12 @@ def pr_snapshot(
             pull.get("commits", {}).get("nodes", [{}])[0].get("commit", {}).get("statusCheckRollup"),
         )
         checks = attribute_actions_checks(gh, repo, pull.get("headRefOid"), checks, names, rest_page_size, listing)
-        return {"head": pull.get("headRefOid"), "state": pull.get("state"), "merged": bool(pull.get("merged")), "mergedAt": pull.get("mergedAt"), "mergeCommit": (pull.get("mergeCommit") or {}).get("oid"), "checks": checks}
+        snapshot = {"head": pull.get("headRefOid"), "state": pull.get("state"), "merged": bool(pull.get("merged")), "mergedAt": pull.get("mergedAt"), "mergeCommit": (pull.get("mergeCommit") or {}).get("oid"), "checks": checks}
+        if pull.get("mergeable") is not None:
+            snapshot["mergeable"] = pull["mergeable"]
+        if pull.get("mergeStateStatus") is not None:
+            snapshot["mergeStateStatus"] = pull["mergeStateStatus"]
+        return snapshot
     except RateLimited:
         gh.metrics.rate_limit_fallbacks += 1
         pull = gh.rest(f"repos/{repo}/pulls/{number}")
@@ -205,7 +221,13 @@ def pr_snapshot(
         # its test merge commit; GraphQL reports MERGED and no merge commit.
         merged = bool(pull.get("merged"))
         state = "MERGED" if merged else str(pull.get("state") or "").upper() or None
-        return {"head": pull["head"]["sha"], "state": state, "merged": merged, "mergedAt": pull.get("merged_at"), "mergeCommit": pull.get("merge_commit_sha") if merged else None, "checks": checks}
+        mergeable, merge_state = rest_merge_state(pull)
+        snapshot = {"head": pull["head"]["sha"], "state": state, "merged": merged, "mergedAt": pull.get("merged_at"), "mergeCommit": pull.get("merge_commit_sha") if merged else None, "checks": checks}
+        if mergeable is not None:
+            snapshot["mergeable"] = mergeable
+        if merge_state is not None:
+            snapshot["mergeStateStatus"] = merge_state
+        return snapshot
 
 
 def rollup_checks(gh: Gh, repo: str, oid: Any, rollup: Any) -> list[dict[str, Any]]:
@@ -525,6 +547,39 @@ def failed_checks(expected: set[str], observed: dict[str, list[dict[str, Any]]])
     )
 
 
+def pr_merge_block(observation: dict[str, Any]) -> tuple[str, str] | None:
+    """Whether an open pull request's merge state prevents treating checks as green.
+
+    GitHub does not create `pull_request` workflow runs for a conflicting head,
+    so a passing non-PR run must never look like green PR CI. Merged or closed
+    pull requests are skipped because their mergeability is stale or meaningless.
+    """
+    state = str(observation.get("state") or "").upper()
+    if state in {"MERGED", "CLOSED"} or observation.get("merged"):
+        return None
+    mergeable = str(observation.get("mergeable") or "").upper()
+    merge_state = str(observation.get("mergeStateStatus") or "").upper()
+    if mergeable == "CONFLICTING" or merge_state == "DIRTY":
+        details: list[str] = []
+        if mergeable == "CONFLICTING":
+            details.append(f"mergeable={mergeable}")
+        if merge_state == "DIRTY":
+            details.append(f"mergeStateStatus={merge_state}")
+        return (
+            "changed",
+            f"pull request has a merge conflict ({', '.join(details)}); "
+            "GitHub does not run pull_request workflows on a conflicting head",
+        )
+    if mergeable == "UNKNOWN" or merge_state == "UNKNOWN":
+        return (
+            "waiting",
+            "GitHub has not computed the pull request's mergeability; "
+            "a workflow_dispatch run does not clear it — if it stays unknown, "
+            "close and reopen the pull request so GitHub recomputes mergeability and starts pull_request workflows",
+        )
+    return None
+
+
 def classify_pr(
     kind: str,
     expected_head: str,
@@ -545,6 +600,9 @@ def classify_pr(
     if failed:
         # One failed check decides the result; the others need not finish.
         return "changed", f"a check reached a non-success terminal result: {', '.join(failed)}"
+    merge = pr_merge_block(observation)
+    if merge and merge[0] == "changed":
+        return merge
     missing = expected_checks - set(observed)
     if missing:
         return "waiting", f"expected checks have not appeared: {', '.join(sorted(missing))}"
@@ -556,19 +614,14 @@ def classify_pr(
     )
     if pending:
         return "waiting", f"checks are not terminal: {', '.join(pending)}"
+    if merge is not None:
+        return merge
     dispatched = sorted(
         name for name in expected_checks
         if "state" in observation and any(check.get("event") == "workflow_dispatch" for check in observed[name])
     )
     note = f"; {', '.join(dispatched)} came from workflow_dispatch: {DISPATCH_NOTE}" if dispatched else ""
     return "satisfied", f"all expected checks are terminal-success{note}"
-
-
-HEAD_QUERY = """
-query($owner:String!,$name:String!,$number:Int!){
-  repository(owner:$owner,name:$name){pullRequest(number:$number){headRefOid}}
-}
-"""
 
 
 # GitHub Actions run and job conclusions that pass, matching
@@ -951,19 +1004,6 @@ def unbound_restart_pending(run: dict[str, Any]) -> bool:
     )
 
 
-def pr_head(gh: Gh, repo: str, number: int) -> Any:
-    owner, name = repo_parts(repo)
-    try:
-        data = gh.graphql(HEAD_QUERY, {"owner": owner, "name": name, "number": number})
-        pull = (data.get("repository") or {}).get("pullRequest")
-        if not isinstance(pull, dict):
-            raise WaitError(f"pull request {repo}#{number} was not found")
-        return pull.get("headRefOid")
-    except RateLimited:
-        gh.metrics.rate_limit_fallbacks += 1
-        return (gh.rest(f"repos/{repo}/pulls/{number}").get("head") or {}).get("sha")
-
-
 def rest_census(pages: list[Any], field: str, label: str) -> list[dict[str, Any]]:
     """Join REST pages; never convert partial or racing data to absence."""
     items: list[dict[str, Any]] = []
@@ -1007,13 +1047,16 @@ def workflow_census(
     if number is None:
         snapshot = commit_snapshot(gh, repo, head, checks, rest_page_size, listing, names)
     else:
-        snapshot = pr_snapshot(gh, repo, number, rest_page_size, expected, listing, names) if checks else {"head": pr_head(gh, repo, number)}
+        snapshot = pr_snapshot(gh, repo, number, rest_page_size, expected, listing, names)
     observed = snapshot.get("head")
     if not isinstance(observed, str) or not observed:
         raise WaitError(f"pull request {repo}#{number} has no verified head" if number is not None else f"commit {head} has no verified head")
     if expected:
         expected.note(observed)
     observation: dict[str, Any] = {"head": observed}
+    for key in ("state", "mergeable", "mergeStateStatus"):
+        if snapshot.get(key) is not None:
+            observation[key] = snapshot[key]
     if checks:
         # The jobs below stand for the Actions check runs, so only the named
         # ones are kept, with every commit status and other app's check run.
@@ -1109,7 +1152,7 @@ def note_silence(
         rest = gh.rest(f"repos/{repo}/pulls/{number}")
         # REST reports an uncomputed mergeability as null.
         head_repo = ((rest.get("head") or {}).get("repo") or {}).get("id")
-        pull = {"mergeable": "UNKNOWN" if rest.get("mergeable") is None else ("MERGEABLE" if rest.get("mergeable") else "CONFLICTING"),
+        pull = {"mergeable": rest_merge_state(rest)[0] or "UNKNOWN",
                 "headRefName": (rest.get("head") or {}).get("ref"),
                 "isCrossRepository": head_repo is None or head_repo != ((rest.get("base") or {}).get("repo") or {}).get("id")}
     record: dict[str, Any] = {"mergeable": pull.get("mergeable")}
@@ -1330,7 +1373,10 @@ def census_digest(observation: dict[str, Any]) -> str:
     example one repository dispatch for each preview deployment, and decide
     nothing about it.
     """
-    return stable_digest({key: value for key, value in observation.items() if key not in {"unboundRuns", "listingLag"}})
+    return stable_digest({
+        key: value for key, value in observation.items()
+        if key not in {"unboundRuns", "listingLag", "state", "mergeable", "mergeStateStatus"}
+    })
 
 
 def deciding_runs(observation: dict[str, Any]) -> list[dict[str, Any]]:
@@ -1526,6 +1572,10 @@ class WorkflowCensusGate:
         if failures:
             self.previous = None
             return "changed", "a workflow run, job or check reached a non-success terminal result: " + "; ".join(failures)
+        merge = pr_merge_block(observation)
+        if merge and merge[0] == "changed":
+            self.previous = None
+            return merge
         lag = observation.get("listingLag") or {}
         if lag.get("unread"):
             # A run GitHub does not name may still be going and could share a
@@ -1615,6 +1665,8 @@ class WorkflowCensusGate:
             state, check_reason = classify_pr("checks-terminal", self.head, self.judged(observation), self.fresh(observation))
             if state != "satisfied":
                 reason = check_reason
+        if not reason and merge is not None:
+            reason = merge[1]
         if reason:
             self.previous = None
             return "waiting", reason
