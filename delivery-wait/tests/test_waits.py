@@ -3260,7 +3260,7 @@ class WaitCommandsTest(unittest.TestCase):
 
     def test_emit_front_loads_state_and_reason_ahead_of_large_observations(self) -> None:
         large_obs = {
-            "runs": [{"id": i, "name": f"job-{i}", "jobs": ({"id": i * 10, "name": "step"},)} for i in range(250)],
+            "runs": [{"id": i, "name": f"job-{i}", "jobs": ({"name": "step", "id": i * 10},)} for i in range(250)],
         }
         envelope = kgr_github.result_envelope(
             "checks-terminal",
