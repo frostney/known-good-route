@@ -424,12 +424,25 @@ path = os.environ["QUEUED_GH"]
 queue = json.loads(open(path).read())
 response = queue.pop(0)
 open(path, "w").write(json.dumps(queue))
-reason = {200: "OK", 304: "Not Modified", 403: "Forbidden", 429: "Too Many Requests"}[response["status"]]
+reason = {
+    200: "OK",
+    304: "Not Modified",
+    403: "Forbidden",
+    404: "Not Found",
+    408: "Request Timeout",
+    422: "Unprocessable Entity",
+    429: "Too Many Requests",
+    502: "Bad Gateway",
+    503: "Service Unavailable",
+    504: "Gateway Timeout",
+}[response["status"]]
 head = "\r\n".join(f"{key}: {value}" for key, value in response["headers"].items())
 body = json.dumps(response["body"]) if "body" in response else ""
 print(f"HTTP/2.0 {response['status']} {reason}\n{head}\r\n\r\n{body}", end="")
 if response["status"] >= 300:
-    print(f"gh: {reason} (HTTP {response['status']})", file=sys.stderr)
+    stderr = response.get("stderr", f"gh: {reason} (HTTP {response['status']})")
+    if stderr:
+        print(stderr, file=sys.stderr)
     sys.exit(1)
 '''
 
@@ -3050,6 +3063,193 @@ class WaitCommandsTest(unittest.TestCase):
         gh.spent = 2
         self.assertEqual(gh.pace(10.0, now=now, hold_on_exhaustion=False), 10.0)
 
+    def test_transient_stderr_markers_classify_transport_drops_without_catching_client_errors(self) -> None:
+        transient_stderrs = [
+            "unexpected end of JSON input",
+            "stream error: stream ID 1; CANCEL; received from peer",
+            'Post "https://api.github.com/graphql": http2: Transport: cannot retry err [stream error: stream ID 1; REFUSED_STREAM; received from peer] after Request.Body was written',
+            'Post "https://api.github.com/graphql": http2: client connection lost',
+            'Get "https://api.github.com/repos/example-org/app/actions/runs/1/jobs?filter=latest&per_page=100": unexpected EOF',
+            'Post "https://api.github.com/graphql": EOF',
+            'Post "https://api.github.com/graphql": dial tcp 20.26.156.210:443: connect: network is unreachable',
+            'Post "https://api.github.com/graphql": read tcp: i/o timeout',
+            'Post "https://api.github.com/graphql": net/http: TLS handshake timeout',
+            'Get "https://api.github.com/": net/http: timeout awaiting response headers',
+            'Post "https://api.github.com/graphql": context deadline exceeded (Client.Timeout exceeded while awaiting headers)',
+            "error connecting to api.github.com\ncheck your internet connection or https://githubstatus.com",
+            "gh: HTTP 408",
+            "gh: 502 Bad Gateway",
+            "gh: Something went wrong while executing your query on 2026-11-23T15:46:30Z.",
+        ]
+        for message in transient_stderrs:
+            with self.subTest(stderr=message):
+                completed = subprocess.CompletedProcess(["gh"], 1, stdout="", stderr=message)
+                with self.assertRaises(kgr_github.TransientError):
+                    kgr_github.Gh.fail(completed)
+
+        # Permanent errors stay WaitError even with status=None (GraphQL / non-GET REST path),
+        # including 4xx responses whose text contains a real transient marker.
+        permanent_stderrs = [
+            "gh: Bad credentials (HTTP 401)",
+            "gh: Resource not accessible by integration (HTTP 403)",
+            "gh: Not Found (HTTP 404)",
+            "gh: Validation Failed (HTTP 422)",
+            "gh: No ref named timeout-fix (HTTP 404)",
+            "gh: Validation Failed: stream error: stream ID 3 (HTTP 422)",
+            "gh: Not Found (HTTP 404)\nunexpected EOF",
+            "gh: Forbidden: unexpected end of JSON input (HTTP 403)",
+            "gh: HTTP 404: timed out",
+            "unknown flag: --bogus",
+            "Could not resolve to a Repository with the name 'example-org/timeout-svc'",
+            "error connecting to ghe.example.invalid",
+        ]
+        for message in permanent_stderrs:
+            with self.subTest(permanent=message):
+                completed = subprocess.CompletedProcess(["gh"], 1, stdout="", stderr=message)
+                with self.assertRaises(kgr_github.WaitError) as ctx:
+                    kgr_github.Gh.fail(completed)
+                self.assertNotIsInstance(ctx.exception, kgr_github.TransientError)
+
+    def test_rest_status_codes_classify_transient_and_permanent_errors(self) -> None:
+        # HTTP 408/502/503/504 from --include headers is transient even when stderr omits status text.
+        for status in (408, 502, 503, 504):
+            with self.subTest(status=status):
+                gh = self.queued_gh([
+                    {"status": status, "headers": {}, "body": {"message": "upstream drop"}, "stderr": "gh: upstream drop"},
+                ])
+                with self.assertRaises(kgr_github.TransientError):
+                    gh.rest("x")
+
+        # HTTP 403/404/422 through Gh.get stays permanent even if stderr mentions a transient phrase.
+        for status, stderr in (
+            (403, "gh: Resource not accessible: unexpected EOF"),
+            (404, "gh: timed out branch not found"),
+            (422, "gh: stream error: stream ID 1 rejected"),
+        ):
+            with self.subTest(status=status, stderr=stderr):
+                gh = self.queued_gh([
+                    {"status": status, "headers": {}, "body": {"message": stderr}, "stderr": stderr},
+                ])
+                with self.assertRaises(kgr_github.WaitError) as ctx:
+                    gh.rest("x")
+                self.assertNotIsInstance(ctx.exception, kgr_github.TransientError)
+
+    def test_graphql_errors_classify_transient_backend_errors_only_on_decode_and_exit_one(self) -> None:
+        # Direct decode and real `gh api graphql` exit-1 subprocess path both classify per error.
+        transient_payloads = (
+            {"errors": [{"message": "Something went wrong while executing your query."}]},
+            {"errors": [{"message": "Query timed out while executing."}]},
+        )
+        permanent_payloads = (
+            {"errors": [{"type": "NOT_FOUND", "message": "Could not resolve to a Ref with the name timeout-fix."}]},
+            {"errors": [{"type": "NOT_FOUND", "message": "Ref timed out-branch was not found"}]},
+            {"errors": [{"message": "Field 'bogus' doesn't exist on type 'Query'"}]},
+            {"errors": [
+                {"message": "Something went wrong while executing your query."},
+                {"type": "NOT_FOUND", "message": "Could not resolve to a Ref."},
+            ]},
+        )
+        for payload in transient_payloads:
+            with self.subTest(decode_transient=payload):
+                with self.assertRaises(kgr_github.TransientError):
+                    kgr_github.Gh.decode(json.dumps(payload))
+        for payload in permanent_payloads:
+            with self.subTest(decode_permanent=payload):
+                with self.assertRaises(kgr_github.WaitError) as ctx:
+                    kgr_github.Gh.decode(json.dumps(payload))
+                self.assertNotIsInstance(ctx.exception, kgr_github.TransientError)
+
+        # Subprocess exit-1 path: `gh api graphql` prints JSON errors to stdout and messages to stderr,
+        # while HTTP 5xx/429 statuses on stderr still take precedence over JSON `errors` bodies.
+        for label, payload, stderr_text, expected_exc in (
+            ("backend-only", transient_payloads[0], "gh: Something went wrong while executing your query.", kgr_github.TransientError),
+            ("mixed-not-found-and-backend", permanent_payloads[3], "gh: Something went wrong while executing your query.", kgr_github.WaitError),
+            ("http-502-with-json-errors", {"errors": [{"message": "Server Error"}]}, "gh: Server Error (HTTP 502)", kgr_github.TransientError),
+            ("http-429-with-json-errors", {"errors": [{"message": "Too Many Requests"}]}, "gh: Too Many Requests (HTTP 429)", kgr_github.RateLimited),
+        ):
+            with self.subTest(subprocess_graphql=label):
+                fake_dir = self.directory / f"gql-{label}"
+                fake_dir.mkdir(exist_ok=True)
+                script = fake_dir / "gh"
+                script.write_text(
+                    "#!/usr/bin/env python3\n"
+                    "import sys\n"
+                    f"print({json.dumps(payload)!r})\n"
+                    f"print({stderr_text!r}, file=sys.stderr)\n"
+                    "sys.exit(1)\n"
+                )
+                script.chmod(0o755)
+                gh = kgr_github.Gh(kgr_github.Metrics(time.monotonic()))
+                with unittest.mock.patch.dict(os.environ, {"PATH": f"{fake_dir}{os.pathsep}{os.environ['PATH']}"}):
+                    with self.assertRaises(expected_exc) as ctx:
+                        gh.graphql("query { viewer { login } }", {})
+                    if expected_exc is kgr_github.WaitError:
+                        self.assertNotIsInstance(ctx.exception, (kgr_github.TransientError, kgr_github.RateLimited))
+
+    def test_wait_retries_each_transient_error_class_through_subprocess_and_recovers(self) -> None:
+        # Subprocess retry coverage for HTTP 502 (empty stderr) and every Gh.run transport failure class.
+        gh = self.queued_gh([
+            {"status": 502, "headers": {}, "body": {"message": "proxy drop"}, "stderr": ""},
+            {"status": 200, "headers": {}, "body": {"ok": True}},
+        ])
+        result = kgr_github.wait_for_transition(
+            kind="workflow-terminal",
+            identity={"repo": "example-org/app", "runId": 1},
+            observe=lambda: gh.rest("x"),
+            classify=lambda value: ("satisfied", "ok") if value.get("ok") else ("waiting", "pending"),
+            state_path=None,
+            deadline=time.time() + 5,
+            interval=0.05,
+            metrics=gh.metrics,
+            limits=gh,
+        )
+        self.assertEqual(result["state"], "satisfied", result["reason"])
+        self.assertEqual(result["metrics"]["retries"], 1)
+
+        run_failures = (
+            ("json-eof", "", "unexpected end of JSON input"),
+            ("http2-cancel", "", "stream error: stream ID 1; CANCEL; received from peer"),
+            ("http2-conn-lost", "", 'Post "https://api.github.com/graphql": http2: client connection lost'),
+            ("unexpected-eof", "", 'Get "https://api.github.com/x": unexpected EOF'),
+            ("network-unreachable", "", 'Post "https://api.github.com/graphql": dial tcp 20.26.156.210:443: connect: network is unreachable'),
+            ("dns-footer", "", "error connecting to api.github.com\ncheck your internet connection or https://githubstatus.com"),
+            ("graphql-backend", json.dumps({"errors": [{"message": "Something went wrong while executing your query."}]}), "gh: Something went wrong while executing your query."),
+        )
+        for label, stdout_text, stderr_text in run_failures:
+            with self.subTest(transient_class=label):
+                fake_dir = self.directory / f"retry-{label}"
+                fake_dir.mkdir(exist_ok=True)
+                counter_file = fake_dir / "count"
+                script = fake_dir / "gh"
+                script.write_text(
+                    "#!/usr/bin/env python3\n"
+                    "import pathlib, sys\n"
+                    f"c = pathlib.Path({str(counter_file)!r})\n"
+                    "n = int(c.read_text()) if c.exists() else 0\n"
+                    "c.write_text(str(n + 1))\n"
+                    "if n == 0:\n"
+                    f"    if {stdout_text!r}: print({stdout_text!r})\n"
+                    f"    print({stderr_text!r}, file=sys.stderr)\n"
+                    "    sys.exit(1)\n"
+                    'print(\'{"data":{"ok":true}}\')\n'
+                )
+                script.chmod(0o755)
+                sub_gh = kgr_github.Gh(kgr_github.Metrics(time.monotonic()))
+                with unittest.mock.patch.dict(os.environ, {"PATH": f"{fake_dir}{os.pathsep}{os.environ['PATH']}"}):
+                    out = kgr_github.wait_for_transition(
+                        kind="pr-merged",
+                        identity={"repo": "example-org/app", "pr": 7},
+                        observe=lambda: sub_gh.graphql("query { ok }", {}),
+                        classify=lambda value: ("satisfied", "ok") if value.get("ok") else ("waiting", "pending"),
+                        state_path=None,
+                        deadline=time.time() + 5,
+                        interval=0.05,
+                        metrics=sub_gh.metrics,
+                        limits=sub_gh,
+                    )
+                self.assertEqual(out["state"], "satisfied", f"{label}: {out['reason']}")
+                self.assertEqual(out["metrics"]["retries"], 1, label)
+
     def test_all_workflows_reports_changed_for_a_conflicting_pull_request(self) -> None:
         head = "b111111111111111111111111111111111111111"
         passing_run = workflow_run(101, matrix_jobs(1), event="push")
@@ -3081,13 +3281,14 @@ class WaitCommandsTest(unittest.TestCase):
         )
         _, timed_out = self.census_wait(deadline=self.short_deadline())
         self.assertEqual(timed_out["state"], "timed-out", timed_out["reason"])
-        self.assertIn("mergeability", timed_out["reason"])
+        self.assertIn("has not computed the pull request's mergeability", timed_out["reason"])
+        self.assertIn("close and reopen", timed_out["reason"])
         _, inspected = self.run_json(
-            DELIVERY, "inspect", "checks-terminal", "--repo", "example-org/app",
+            DELIVERY, "inspect", "checks-terminal", "--repo", "owner/repo",
             "--pr", "7", "--head", head, "--all-workflows",
         )
         self.assertEqual(inspected["state"], "waiting", inspected["reason"])
-        self.assertIn("mergeability", inspected["reason"])
+        self.assertIn("has not computed the pull request's mergeability", inspected["reason"])
 
         # Transitions UNKNOWN -> MERGEABLE -> confirms satisfied across two identical MERGEABLE snapshots.
         self.reset_census()
@@ -3120,10 +3321,7 @@ class WaitCommandsTest(unittest.TestCase):
                     )
                     _, output = self.census_wait()
                     self.assertEqual(output["state"], "satisfied", output["reason"])
-                    _, named = self.run_json(
-                        DELIVERY, "wait", "checks-terminal", "--repo", "example-org/app", "--pr", "7",
-                        "--head", head, "--check", "CI", "--deadline", self.deadline(), "--interval", "0.01",
-                    )
+                    named = self.named_check_wait("CI", seconds=WAIT_GUARD)
                     self.assertEqual(named["state"], "satisfied", named["reason"])
 
     def test_mergeable_pr_with_non_dirty_merge_state_statuses_reaches_satisfied(self) -> None:
@@ -3138,22 +3336,39 @@ class WaitCommandsTest(unittest.TestCase):
                 )
                 _, output = self.census_wait()
                 self.assertEqual(output["state"], "satisfied", output["reason"])
-                _, named = self.run_json(
-                    DELIVERY, "wait", "checks-terminal", "--repo", "example-org/app", "--pr", "7",
-                    "--head", head, "--check", "CI", "--deadline", self.deadline(), "--interval", "0.01",
-                )
+                named = self.named_check_wait("CI", seconds=WAIT_GUARD)
                 self.assertEqual(named["state"], "satisfied", named["reason"])
 
+        # Changing volatile mergeStateStatus (BLOCKED -> CLEAN) between identical censuses
+        # must not reset the two-observation stability confirmation.
+        self.reset_census()
+        self.counter.unlink(missing_ok=True)
+        self.write_scenario(
+            pullsByRequest=[
+                {**pull(head, []), "mergeable": "MERGEABLE", "mergeStateStatus": "BLOCKED"},
+                {**pull(head, []), "mergeable": "MERGEABLE", "mergeStateStatus": "CLEAN"},
+            ],
+            census=[census(passing_run)],
+        )
+        _, confirmed = self.census_wait()
+        self.assertEqual(confirmed["state"], "satisfied", confirmed["reason"])
+        self.assertEqual(confirmed["metrics"]["observations"], 2)
+
     def test_named_checks_and_rest_fallback_block_conflicting_and_unknown_mergeability(self) -> None:
+        import delivery_wait
+
+        self.assertEqual(delivery_wait.rest_merge_state({}), (None, None))
+        self.assertEqual(delivery_wait.rest_merge_state({"mergeable": None, "mergeable_state": ""}), ("UNKNOWN", None))
+        self.assertEqual(delivery_wait.rest_merge_state({"mergeable": True, "mergeable_state": "clean"}), ("MERGEABLE", "CLEAN"))
+        self.assertEqual(delivery_wait.rest_merge_state({"mergeable": False, "mergeable_state": "dirty"}), ("CONFLICTING", "DIRTY"))
+        self.assertEqual(delivery_wait.rest_merge_state({"mergeable_state": "dirty"}), (None, "DIRTY"))
+
         head = "b111111111111111111111111111111111111111"
         # Named --check on a conflicting PR reports changed instead of satisfied.
         self.write_scenario(
             pull={**pull(head, [check("CI", "COMPLETED", "SUCCESS")]), "mergeable": "CONFLICTING", "mergeStateStatus": "DIRTY"},
         )
-        _, output = self.run_json(
-            DELIVERY, "wait", "checks-terminal", "--repo", "example-org/app", "--pr", "7",
-            "--head", head, "--check", "CI", "--deadline", self.deadline(), "--interval", "0.01",
-        )
+        output = self.named_check_wait("CI", seconds=WAIT_GUARD)
         self.assertEqual(output["state"], "changed", output["reason"])
         self.assertIn("merge conflict", output["reason"])
 
@@ -3161,19 +3376,17 @@ class WaitCommandsTest(unittest.TestCase):
         self.write_scenario(
             pull={**pull(head, [check("CI", "COMPLETED", "SUCCESS")]), "mergeable": "UNKNOWN", "mergeStateStatus": "UNKNOWN"},
         )
-        _, output = self.run_json(
-            DELIVERY, "wait", "checks-terminal", "--repo", "example-org/app", "--pr", "7",
-            "--head", head, "--check", "CI", "--deadline", self.short_deadline(), "--interval", "0.01",
-        )
+        output = self.named_check_wait("CI")
         self.assertEqual(output["state"], "timed-out", output["reason"])
-        self.assertIn("mergeability", output["reason"])
+        self.assertIn("has not computed the pull request's mergeability", output["reason"])
 
-        # REST fallback for both --all-workflows (pr_head_info) and named --check (pr_snapshot)
-        # normalizes mergeable: false / mergeable_state: "dirty" to CONFLICTING/DIRTY and mergeable: null to UNKNOWN.
+        # REST fallback (through pr_snapshot for both --all-workflows and named --check)
+        # isolates mergeable and mergeable_state independently so neither field masks the other.
         rest_checks = {"check_runs": [{"name": "CI", "status": "completed", "conclusion": "success"}]}
         for label, mergeable_val, mergeable_state, expected_state, expected_text in (
-            ("rest-conflicting", False, "dirty", "changed", "merge conflict"),
-            ("rest-unknown", None, "unknown", "timed-out", "mergeability"),
+            ("rest-mergeable-false-only", False, "clean", "changed", "merge conflict"),
+            ("rest-state-dirty-only", True, "dirty", "changed", "merge conflict"),
+            ("rest-mergeable-null-only", None, "clean", "timed-out", "has not computed the pull request's mergeability"),
         ):
             with self.subTest(case=label):
                 self.reset_census()
@@ -3194,10 +3407,7 @@ class WaitCommandsTest(unittest.TestCase):
                 self.assertGreaterEqual(output["metrics"]["rateLimitFallbacks"], 1)
 
                 self.counter.unlink(missing_ok=True)
-                _, named = self.run_json(
-                    DELIVERY, "wait", "checks-terminal", "--repo", "example-org/app", "--pr", "7",
-                    "--head", head, "--check", "CI", "--deadline", deadline, "--interval", "0.01",
-                )
+                named = self.named_check_wait("CI", seconds=WAIT_GUARD if expected_state == "changed" else -1)
                 self.assertEqual(named["state"], expected_state, named["reason"])
                 self.assertIn(expected_text, named["reason"])
                 self.assertGreaterEqual(named["metrics"]["rateLimitFallbacks"], 1)

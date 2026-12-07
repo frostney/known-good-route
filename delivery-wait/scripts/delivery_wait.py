@@ -165,16 +165,6 @@ def rest_merge_state(pull: dict[str, Any]) -> tuple[str | None, str | None]:
     return mergeable, merge_state
 
 
-def with_merge_fields(target: dict[str, Any], state: Any, mergeable: Any, merge_state: Any) -> dict[str, Any]:
-    if state is not None:
-        target["state"] = state
-    if mergeable is not None:
-        target["mergeable"] = mergeable
-    if merge_state is not None:
-        target["mergeStateStatus"] = merge_state
-    return target
-
-
 def pr_snapshot(
     gh: Gh, repo: str, number: int, rest_page_size: int = 100, expected: ExpectedHead | None = None,
     listing: dict[str, Any] | None = None, names: frozenset[str] | set[str] = frozenset(),
@@ -210,7 +200,11 @@ def pr_snapshot(
         )
         checks = attribute_actions_checks(gh, repo, pull.get("headRefOid"), checks, names, rest_page_size, listing)
         snapshot = {"head": pull.get("headRefOid"), "state": pull.get("state"), "merged": bool(pull.get("merged")), "mergedAt": pull.get("mergedAt"), "mergeCommit": (pull.get("mergeCommit") or {}).get("oid"), "checks": checks}
-        return with_merge_fields(snapshot, None, pull.get("mergeable"), pull.get("mergeStateStatus"))
+        if pull.get("mergeable") is not None:
+            snapshot["mergeable"] = pull["mergeable"]
+        if pull.get("mergeStateStatus") is not None:
+            snapshot["mergeStateStatus"] = pull["mergeStateStatus"]
+        return snapshot
     except RateLimited:
         gh.metrics.rate_limit_fallbacks += 1
         pull = gh.rest(f"repos/{repo}/pulls/{number}")
@@ -229,7 +223,11 @@ def pr_snapshot(
         state = "MERGED" if merged else str(pull.get("state") or "").upper() or None
         mergeable, merge_state = rest_merge_state(pull)
         snapshot = {"head": pull["head"]["sha"], "state": state, "merged": merged, "mergedAt": pull.get("merged_at"), "mergeCommit": pull.get("merge_commit_sha") if merged else None, "checks": checks}
-        return with_merge_fields(snapshot, None, mergeable, merge_state)
+        if mergeable is not None:
+            snapshot["mergeable"] = mergeable
+        if merge_state is not None:
+            snapshot["mergeStateStatus"] = merge_state
+        return snapshot
 
 
 def rollup_checks(gh: Gh, repo: str, oid: Any, rollup: Any) -> list[dict[str, Any]]:
@@ -562,20 +560,23 @@ def pr_merge_block(observation: dict[str, Any]) -> tuple[str, str] | None:
     mergeable = str(observation.get("mergeable") or "").upper()
     merge_state = str(observation.get("mergeStateStatus") or "").upper()
     if mergeable == "CONFLICTING" or merge_state == "DIRTY":
-        details = [
-            part for part in (
-                f"mergeable={mergeable}" if mergeable == "CONFLICTING" else "",
-                f"mergeStateStatus={merge_state}" if merge_state == "DIRTY" else "",
-            )
-            if part
-        ]
+        details: list[str] = []
+        if mergeable == "CONFLICTING":
+            details.append(f"mergeable={mergeable}")
+        if merge_state == "DIRTY":
+            details.append(f"mergeStateStatus={merge_state}")
         return (
             "changed",
             f"pull request has a merge conflict ({', '.join(details)}); "
             "GitHub does not run pull_request workflows on a conflicting head",
         )
     if mergeable == "UNKNOWN" or merge_state == "UNKNOWN":
-        return "waiting", "GitHub is still computing the pull request's mergeability"
+        return (
+            "waiting",
+            "GitHub has not computed the pull request's mergeability; "
+            "a workflow_dispatch run does not clear it — if it stays unknown, "
+            "close and reopen the pull request so GitHub recomputes mergeability and starts pull_request workflows",
+        )
     return None
 
 
@@ -621,13 +622,6 @@ def classify_pr(
     )
     note = f"; {', '.join(dispatched)} came from workflow_dispatch: {DISPATCH_NOTE}" if dispatched else ""
     return "satisfied", f"all expected checks are terminal-success{note}"
-
-
-HEAD_QUERY = """
-query($owner:String!,$name:String!,$number:Int!){
-  repository(owner:$owner,name:$name){pullRequest(number:$number){headRefOid state mergeable mergeStateStatus}}
-}
-"""
 
 
 # GitHub Actions run and job conclusions that pass, matching
@@ -1010,37 +1004,6 @@ def unbound_restart_pending(run: dict[str, Any]) -> bool:
     )
 
 
-def pr_head_info(gh: Gh, repo: str, number: int) -> dict[str, Any]:
-    owner, name = repo_parts(repo)
-    try:
-        data = gh.graphql(HEAD_QUERY, {"owner": owner, "name": name, "number": number})
-        pull = (data.get("repository") or {}).get("pullRequest")
-        if not isinstance(pull, dict):
-            raise WaitError(f"pull request {repo}#{number} was not found")
-        return with_merge_fields(
-            {"head": pull.get("headRefOid")},
-            pull.get("state"),
-            pull.get("mergeable"),
-            pull.get("mergeStateStatus"),
-        )
-    except RateLimited:
-        gh.metrics.rate_limit_fallbacks += 1
-        pull = gh.rest(f"repos/{repo}/pulls/{number}")
-        merged = bool(pull.get("merged"))
-        state = "MERGED" if merged else str(pull.get("state") or "").upper() or None
-        mergeable, merge_state = rest_merge_state(pull)
-        return with_merge_fields(
-            {"head": (pull.get("head") or {}).get("sha")},
-            state,
-            mergeable,
-            merge_state,
-        )
-
-
-def pr_head(gh: Gh, repo: str, number: int) -> Any:
-    return pr_head_info(gh, repo, number).get("head")
-
-
 def rest_census(pages: list[Any], field: str, label: str) -> list[dict[str, Any]]:
     """Join REST pages; never convert partial or racing data to absence."""
     items: list[dict[str, Any]] = []
@@ -1084,14 +1047,16 @@ def workflow_census(
     if number is None:
         snapshot = commit_snapshot(gh, repo, head, checks, rest_page_size, listing, names)
     else:
-        snapshot = pr_snapshot(gh, repo, number, rest_page_size, expected, listing, names) if checks else pr_head_info(gh, repo, number)
+        snapshot = pr_snapshot(gh, repo, number, rest_page_size, expected, listing, names)
     observed = snapshot.get("head")
     if not isinstance(observed, str) or not observed:
         raise WaitError(f"pull request {repo}#{number} has no verified head" if number is not None else f"commit {head} has no verified head")
     if expected:
         expected.note(observed)
     observation: dict[str, Any] = {"head": observed}
-    with_merge_fields(observation, snapshot.get("state"), snapshot.get("mergeable"), snapshot.get("mergeStateStatus"))
+    for key in ("state", "mergeable", "mergeStateStatus"):
+        if snapshot.get(key) is not None:
+            observation[key] = snapshot[key]
     if checks:
         # The jobs below stand for the Actions check runs, so only the named
         # ones are kept, with every commit status and other app's check run.
