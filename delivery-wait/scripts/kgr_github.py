@@ -1225,8 +1225,35 @@ def held_result(
     return result_envelope(kind, state, identity, prior.get("observation", {}) if same else {}, metrics, reason)
 
 
+ENVELOPE_KEY_ORDER = (
+    "state",
+    "reason",
+    "kind",
+    "timestamp",
+    "schemaVersion",
+    "identity",
+    "metrics",
+    "observation",
+)
+
+
+def _sort_nested(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {key: _sort_nested(value[key]) for key in sorted(value)}
+    if isinstance(value, list):
+        return [_sort_nested(item) for item in value]
+    return value
+
+
 def emit(result: dict[str, Any], as_json: bool) -> None:
     if as_json:
-        print(json.dumps(result, sort_keys=True, separators=(",", ":")))
+        # Put state and reason first so truncated single-line reads still show the verdict.
+        ordered: dict[str, Any] = {}
+        for key in ENVELOPE_KEY_ORDER:
+            if key in result:
+                ordered[key] = _sort_nested(result[key])
+        for key in sorted(key for key in result if key not in ordered):
+            ordered[key] = _sort_nested(result[key])
+        print(json.dumps(ordered, separators=(",", ":")))
     else:
         print(f"{result['state']}: {result['reason']}")

@@ -2734,6 +2734,61 @@ class WaitCommandsTest(unittest.TestCase):
         gh.note_rate({"x-ratelimit-limit": "5000", "x-ratelimit-remaining": "999", "x-ratelimit-reset": reset})
         self.assertTrue(gh.below_reserve())
 
+    def test_emit_front_loads_state_and_reason_ahead_of_large_observations(self) -> None:
+        import io
+
+        large_obs = {"runs": [{"id": i, "name": f"job-{i}", "jobs": [{"id": i * 10, "name": "step"}]} for i in range(250)]}
+        envelope = kgr_github.result_envelope(
+            "checks-terminal",
+            "satisfied",
+            {"repo": "example-org/app", "pr": 7},
+            large_obs,
+            kgr_github.Metrics(time.monotonic()),
+            "all 250 workflow runs succeeded",
+        )
+        envelope["extraZ"] = {"b": 1, "a": 2}
+        buf = io.StringIO()
+        with unittest.mock.patch("sys.stdout", buf):
+            kgr_github.emit(envelope, as_json=True)
+        raw = buf.getvalue().strip()
+        self.assertGreater(len(raw), 10_000)
+        self.assertTrue(raw.startswith('{"state":"satisfied","reason":"all 250 workflow runs succeeded",'), raw[:200])
+        self.assertLess(raw.index('"state"'), raw.index('"observation"'))
+        self.assertLess(raw.index('"reason"'), raw.index('"observation"'))
+        parsed = json.loads(raw)
+        self.assertEqual(
+            list(parsed.keys()),
+            ["state", "reason", "kind", "timestamp", "schemaVersion", "identity", "metrics", "observation", "extraZ"],
+        )
+        # Nested dicts stay deterministically sorted.
+        self.assertEqual(list(parsed["extraZ"].keys()), ["a", "b"])
+        self.assertEqual(list(parsed["identity"].keys()), ["pr", "repo"])
+
+        plain = io.StringIO()
+        with unittest.mock.patch("sys.stdout", plain):
+            kgr_github.emit(envelope, as_json=False)
+        self.assertEqual(plain.getvalue(), "satisfied: all 250 workflow runs succeeded\n")
+
+    def test_pr_merged_reason_includes_merge_commit_for_compact_output(self) -> None:
+        head = "b111111111111111111111111111111111111111"
+        self.write_scenario(pull=pull(head, [], merged=True, state="MERGED"))
+        result = subprocess.run(
+            [sys.executable, str(DELIVERY), "wait", "pr-merged", "--repo", "example-org/app",
+             "--pr", "7", "--head", head, "--deadline", self.deadline(), "--interval", "0.01"],
+            cwd=self.directory, env=self.environment, capture_output=True, text=True, timeout=PROCESS_GUARD,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), "satisfied: pull request merged (mergeCommit merge-sha)")
+        # Without a mergeCommit, the reason omits the parenthetical.
+        no_commit = pull(head, [], merged=True, state="MERGED")
+        no_commit["mergeCommit"] = None
+        self.write_scenario(pull=no_commit)
+        _, output = self.run_json(
+            DELIVERY, "inspect", "pr-merged", "--repo", "example-org/app", "--pr", "7", "--head", head,
+        )
+        self.assertEqual(output["state"], "satisfied")
+        self.assertEqual(output["reason"], "pull request merged")
+
     def test_a_paced_wait_stops_promptly_when_asked(self) -> None:
         reset = int(datetime.now(timezone.utc).timestamp() + 3600)
         running = {"id": 44, "head_sha": "b111111111111111111111111111111111111111", "status": "in_progress", "conclusion": None, "html_url": "https://example.invalid/run"}
