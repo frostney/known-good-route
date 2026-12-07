@@ -993,7 +993,7 @@ class WaitCommandsTest(unittest.TestCase):
         )
         self.assertEqual(output["state"], "changed")
 
-    def named_check_wait(self, *checks: str, state: Path | None = None, seconds: float = 0.3) -> dict:
+    def named_check_wait(self, *checks: str, state: Path | None = None, seconds: float = -1) -> dict:
         deadline = (datetime.now(timezone.utc) + timedelta(seconds=seconds)).isoformat()
         return self.run_json(
             DELIVERY, "wait", "checks-terminal", "--repo", "owner/repo", "--pr", "7",
