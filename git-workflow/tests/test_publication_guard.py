@@ -59,6 +59,10 @@ FAKE_GH = textwrap.dedent(f"""\
         host = args[at + 1]
         del args[at:at + 2]
     fail = os.environ.get("FAKE_GH_FAIL", "").split(",")
+    if "blip" in fail:
+        with open(os.environ["FAKE_GH_LOG"]) as log:
+            if sum(1 for _ in log) <= 2:  # The network drops the first two calls.
+                sys.exit(print('Post "https://api.github.com/graphql": net/http: TLS handshake timeout', file=sys.stderr) or 1)
     visibility = {{"example-private/secret-repo": "private", "octocat/hello-world": "public",
                    "example-public/open-repo": "public"}}
     if host != "github.com":
@@ -138,6 +142,8 @@ class PublicationGuardTests(unittest.TestCase):
         self.env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "FAKE_GH_LOG": str(self.log)}
         self.guard_env = {key: value for key, value in self.env.items() if key not in {"TEMP", "TMP", "USERPROFILE"}}
         self.guard_env.update({"HOME": HOME, "TMPDIR": TMPDIR, **{name: USER for name in ("LOGNAME", "USER", "LNAME", "USERNAME")}})
+        # A failing fake call answers the same way every time; only the tests of retrying wait for it.
+        self.guard_env["KGR_PUBLICATION_GUARD_RETRY_SECONDS"] = "0"
         self.repo = self.base / "repository"
         self.repo.mkdir()
         self.git("init", "--initial-branch=main")
@@ -667,6 +673,72 @@ class PublicationGuardTests(unittest.TestCase):
                 self.assertIn("could not read log file", result.stderr)
                 self.assertEqual(self.git("rev-parse", "HEAD"), head)
                 os.replace(f"{message}.unchecked", message)
+
+    def test_a_network_failure_is_tried_again_before_the_guard_stops(self):
+        title, body = self.write("title", f"fix: port {PRIVATE}\n"), self.write("body", "Body\n")
+        args = ("pr", "--repo", PUBLIC, "--title-file", str(title), "--body-file", str(body))
+        result = self.run_guard(*args, env={"FAKE_GH_FAIL": "blip", "KGR_PUBLICATION_GUARD_RETRY_SECONDS": "30"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stderr.count("trying again"), 2)
+        self.assertEqual(title.read_text(), "fix: port a private repository\n")
+        # Within no time to try again, the same drop stops the guard.
+        self.log.unlink()
+        title.write_text(f"fix: port {PRIVATE}\n")
+        result = self.run_guard(*args, env={"FAKE_GH_FAIL": "blip"})
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("TLS handshake timeout", result.stderr)
+
+    def test_only_failures_on_the_way_to_github_count_as_network_failures(self):
+        def failed(stderr):
+            return subprocess.CompletedProcess(["gh"], 1, b"", stderr.encode())
+        for stderr in ('Post "https://api.github.com/graphql": net/http: TLS handshake timeout',
+                       'Post "https://api.github.com/graphql": dial tcp 140.82.121.6:443: connect: network is unreachable',
+                       "fatal: unable to access 'a private repository': Could not resolve host: github.com",
+                       'Get "a private repository": unexpected EOF',
+                       'Post "https://api.github.com/graphql": EOF',
+                       "error connecting to api.github.com\ncheck your internet connection or https://githubstatus.com",
+                       "gh: Bad Gateway (HTTP 502)", "gh: HTTP 408"):
+            with self.subTest(stderr=stderr):
+                self.assertTrue(publication_guard.network_failure(failed(stderr)))
+        for stderr in ("gh: Not Found (HTTP 404)", "gh: Resource not accessible by integration (HTTP 403)",
+                       "gh: API rate limit exceeded for user ID 1. (HTTP 403)", "gh: Not Found (HTTP 404)\nunexpected EOF",
+                       "gh: Could not resolve to a Repository with the name 'a private repository'"):
+            with self.subTest(stderr=stderr):
+                self.assertFalse(publication_guard.network_failure(failed(stderr)))
+
+    def test_a_rerun_takes_back_the_files_a_failed_run_withheld_and_checks_them(self):
+        title, body = self.write("title", f"fix: port {PRIVATE}\n"), self.write("body", "Body\n")
+        args = ("pr", "--repo", PUBLIC, "--title-file", str(title), "--body-file", str(body))
+        for attempt in (1, 2):  # A rerun that fails again withholds them again.
+            result = self.run_guard(*args, env={"FAKE_GH_FAIL": "rest,graphql"})
+            self.assertEqual(result.returncode, 2, attempt)
+            self.assertFalse(title.exists() or body.exists())
+            self.assertEqual(Path(f"{title}.unchecked").read_text(), f"fix: port {PRIVATE}\n")
+        self.assertFalse(Path(f"{title}.unchecked.2").exists())
+        marker = self.base / "published"
+        publish = ["--", sys.executable, "-c", f"open({str(marker)!r}, 'w').write(open({str(title)!r}).read())"]
+        result = self.run_guard(*args, *publish)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f"took {title} back from {title}.unchecked", result.stderr)
+        self.assertEqual(marker.read_text(), "fix: port a private repository\n")
+        self.assertEqual(body.read_text(), "Body\n")
+        self.assertFalse(Path(f"{title}.unchecked").exists() or Path(f"{body}.unchecked").exists())
+
+    def test_a_rerun_takes_back_the_newest_withheld_copy_and_never_another_input(self):
+        message = self.write("message", "fix: newest\n")
+        Path(f"{message}.unchecked").write_text("fix: oldest\n")
+        Path(f"{message}.unchecked.2").write_text("fix: older\n")
+        message.rename(f"{message}.unchecked.10")
+        self.guard("staged", "--message-file", str(message))
+        self.assertEqual(message.read_text(), "fix: newest\n")
+        self.assertEqual(Path(f"{message}.unchecked.2").read_text(), "fix: older\n")
+        # A withheld copy that is itself an input of this run stays that input.
+        title = self.write("body.unchecked", "Title\n")
+        body = self.base / "body"
+        result = self.run_guard("pr", "--repo", PUBLIC, "--title-file", str(title), "--body-file", str(body))
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("as UTF-8 text", result.stderr)
+        self.assertNotIn("took", result.stderr)
 
     def test_a_command_after_the_separator_runs_only_after_a_clean_check(self):
         self.stage({"notes.md": f"Ported from {PRIVATE}.\n"})
