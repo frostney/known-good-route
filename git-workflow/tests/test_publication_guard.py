@@ -693,8 +693,8 @@ class PublicationGuardTests(unittest.TestCase):
             return subprocess.CompletedProcess(["gh"], 1, b"", stderr.encode())
         for stderr in ('Post "https://api.github.com/graphql": net/http: TLS handshake timeout',
                        'Post "https://api.github.com/graphql": dial tcp 140.82.121.6:443: connect: network is unreachable',
-                       "fatal: unable to access 'a private repository': Could not resolve host: github.com",
-                       'Get "a private repository": unexpected EOF',
+                       f"fatal: unable to access 'https://github.com/{PUBLIC}.git/': Could not resolve host: github.com",
+                       f'Get "https://api.github.com/repos/{PUBLIC}": unexpected EOF',
                        'Post "https://api.github.com/graphql": EOF',
                        "error connecting to api.github.com\ncheck your internet connection or https://githubstatus.com",
                        "gh: Bad Gateway (HTTP 502)", "gh: HTTP 408"):
@@ -702,7 +702,7 @@ class PublicationGuardTests(unittest.TestCase):
                 self.assertTrue(publication_guard.network_failure(failed(stderr)))
         for stderr in ("gh: Not Found (HTTP 404)", "gh: Resource not accessible by integration (HTTP 403)",
                        "gh: API rate limit exceeded for user ID 1. (HTTP 403)", "gh: Not Found (HTTP 404)\nunexpected EOF",
-                       "gh: Could not resolve to a Repository with the name 'a private repository'"):
+                       f"gh: Could not resolve to a Repository with the name '{PUBLIC}'"):
             with self.subTest(stderr=stderr):
                 self.assertFalse(publication_guard.network_failure(failed(stderr)))
 
