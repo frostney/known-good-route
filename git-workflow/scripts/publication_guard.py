@@ -22,8 +22,8 @@ A failed run moves each message, title or body file it was given to
 FILE.unchecked, so a command that ignores the exit status, such as one after
 `| tail -1 &&`, finds nothing to publish. Run again with the same file names:
 a file that is missing is taken back from the newest copy a failed run moved
-aside, and checked. A command after `--` runs only after a clean check, and the
-guard exits with its status.
+aside within the last WITHHELD_SECONDS (an hour), and checked. A command
+after `--` runs only after a clean check, and the guard exits with its status.
 
 A GitHub call that fails on the network, such as a TLS handshake timeout or an
 unreachable host, is tried again for up to NETWORK_RETRY_SECONDS (60, or the
@@ -42,6 +42,7 @@ from pathlib import Path
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -144,10 +145,14 @@ MISSING_POLL = 1
 # and at most NETWORK_RETRY_CAP between tries.
 NETWORK_RETRY_SECONDS = 60
 NETWORK_RETRY_CAP = 15
+# A rerun takes back only a copy a failed run withheld this recently; an older
+# one is likely another publication's that reused the file name.
+WITHHELD_SECONDS = 3600
 NETWORK_MARKERS = (
     "tls handshake timeout", "i/o timeout", "timed out", "timeout awaiting response headers",
     "context deadline exceeded", "network is unreachable", "could not resolve host", "no such host",
     "error connecting to", "connection reset", "connection refused", "broken pipe", "temporary failure",
+    "something went wrong while executing your query",
     "unexpected eof", "unexpected end of json input", "stream error: stream id", "http2:",
     "bad gateway", "service unavailable", "gateway timeout", "http 408", "http 502", "http 503", "http 504",
 )
@@ -1207,24 +1212,33 @@ def withhold(argv):
                   file=sys.stderr)
 
 
-def withheld_copy(path, inputs):
-    """The newest copy of PATH a failed run moved aside, or None; never another input of this run."""
+def withheld_copy(path, inputs, now=None):
+    """The copy of PATH a failed run moved aside last, and whether it did so within WITHHELD_SECONDS.
+
+    (None, False) when there is none. Never another input of this run. The
+    move itself dates a copy: a rename sets its status-change time, while its
+    number only says which names were free.
+    """
     folder, name = os.path.split(path)
-    numbered = []
+    copies = []
     try:
         entries = os.listdir(folder or ".")
     except OSError:
-        return None
+        return None, False
     for entry in entries:
-        if entry == f"{name}.unchecked":
-            numbered.append((1, entry))
-        elif entry.startswith(f"{name}.unchecked.") and entry[len(name) + 11:].isdigit():
-            numbered.append((int(entry[len(name) + 11:]), entry))
-    for _, entry in sorted(numbered, reverse=True):  # withhold() numbers each later copy higher.
-        copy = os.path.join(folder, entry)
-        if os.path.isfile(copy) and os.path.abspath(copy) not in inputs:
-            return copy
-    return None
+        suffix = entry[len(name):]
+        if entry.startswith(name) and (suffix == ".unchecked" or (suffix.startswith(".unchecked.") and suffix[11:].isdigit())):
+            copy = os.path.join(folder, entry)
+            try:
+                status = os.lstat(copy)
+            except OSError:
+                continue
+            if stat.S_ISREG(status.st_mode) and os.path.abspath(copy) not in inputs:
+                copies.append((status.st_ctime, copy))
+    if not copies:
+        return None, False
+    moved, copy = max(copies)
+    return copy, (time.time() if now is None else now) - moved <= WITHHELD_SECONDS
 
 
 def recover(argv):
@@ -1237,8 +1251,12 @@ def recover(argv):
     for path in dict.fromkeys(paths):
         if os.path.lexists(path):
             continue
-        copy = withheld_copy(path, inputs)
+        copy, recent = withheld_copy(path, inputs)
         if copy is None:
+            continue
+        if not recent:
+            print(f"publication guard: {path} is missing; {copy} was withheld over an hour ago, so it is not taken "
+                  "back: move it back yourself if it is still the text to publish", file=sys.stderr)
             continue
         try:
             os.rename(copy, path)
@@ -1269,6 +1287,8 @@ def check(argv):
     for command in (staged, outgoing, pr):
         command.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
+    # After parsing, so --help, which exits before any check, takes nothing back.
+    recover(argv)
     return args, guard(args)
 
 
@@ -1309,7 +1329,6 @@ def main(argv=None):
     publish = argv[argv.index("--") + 1:] if "--" in argv else []
     argv = argv[:argv.index("--")] if "--" in argv else argv
     try:
-        recover(argv)
         args, report = check(argv)
     except BaseException as error:
         if not (isinstance(error, SystemExit) and error.code in (0, None)):  # --help exits 0.

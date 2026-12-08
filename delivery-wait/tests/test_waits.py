@@ -1252,15 +1252,16 @@ class WaitCommandsTest(unittest.TestCase):
         self.write_scenario(pull=pull("c222222222222222222222222222222222222222", [], state="CLOSED"), compare={"c222222222222222222222222222222222222222...b111111111111111111111111111111111111111": {"status": "behind"}})
         self.assertEqual(self.merge_wait()["state"], "invalidated")
 
-    def landed_pull(self, merge_tree: str = "tree-tip", merge_parent: str = "tip-sha") -> dict:
+    def landed_pull(self, merge_tree: str = "tree-tip", merge_parent: str = "tip-sha",
+                    merge_head: str = "b111111111111111111111111111111111111111", squash: bool = True) -> dict:
         """An open pull request whose squash commit is on main (seen on 7 Dec 2026), with GitHub's test merge."""
         head = "b111111111111111111111111111111111111111"
         return {**pull(head, []), "baseRefName": "main",
                 "potentialMergeCommit": {"oid": "test-merge", "tree": {"oid": merge_tree},
-                                         "parents": {"nodes": [{"oid": merge_parent}, {"oid": head}]}},
+                                         "parents": {"nodes": [{"oid": merge_parent}, {"oid": merge_head}]}},
                 "baseRef": {"target": {"oid": "tip-sha", "tree": {"oid": "tree-tip"}, "history": {"nodes": [
                     {"oid": "tip-sha", "messageHeadline": "docs: later change (#9)"},
-                    {"oid": "squash-sha", "messageHeadline": "fix: the change (#7)"},
+                    *([{"oid": "squash-sha", "messageHeadline": "fix: the change (#7)"}] if squash else []),
                     {"oid": "older-sha", "messageHeadline": "fix: an older change (#70)"}]}}}}
 
     def test_pr_merged_reports_a_change_that_landed_without_a_recorded_merge(self) -> None:
@@ -1273,11 +1274,20 @@ class WaitCommandsTest(unittest.TestCase):
                 self.assertIn("already on main in squash-sha (fix: the change (#7))", output["reason"])
                 self.assertIn("Do not merge it again", output["reason"])
                 self.assertEqual(output["observation"]["landed"]["commit"], "squash-sha")
+        # With no commit naming it, the change came in another way: nothing is to be closed blindly.
+        shutil.rmtree(self.directory / ".agent", ignore_errors=True)
+        self.write_scenario(pull=self.landed_pull(squash=False))
+        output = self.merge_wait("inspect")
+        self.assertEqual(output["state"], "landed", output["reason"])
+        self.assertIn("no recent commit there names it", output["reason"])
+        self.assertNotIn("Close the pull request", output["reason"])
 
     def test_pr_merged_waits_while_the_change_is_not_on_the_base(self) -> None:
         # A test merge that changes the tip, or one GitHub computed against an older tip, says nothing landed.
         for label, scenario in (("changes the tip", self.landed_pull(merge_tree="tree-merged")),
-                                ("against an older tip", self.landed_pull(merge_parent="older-sha"))):
+                                ("against an older tip", self.landed_pull(merge_parent="older-sha")),
+                                # The landed head was H1; H2 was pushed since, and its test merge is not computed yet.
+                                ("of an older head", self.landed_pull(merge_head="a000000000000000000000000000000000000000"))):
             with self.subTest(label):
                 shutil.rmtree(self.directory / ".agent", ignore_errors=True)
                 self.write_scenario(pull=scenario)

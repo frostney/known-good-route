@@ -725,10 +725,13 @@ class PublicationGuardTests(unittest.TestCase):
         self.assertFalse(Path(f"{title}.unchecked").exists() or Path(f"{body}.unchecked").exists())
 
     def test_a_rerun_takes_back_the_newest_withheld_copy_and_never_another_input(self):
+        # The move dates a copy, not its number: withhold() takes the first free name.
         message = self.write("message", "fix: newest\n")
-        Path(f"{message}.unchecked").write_text("fix: oldest\n")
+        Path(f"{message}.unchecked.3").write_text("fix: oldest\n")
+        time.sleep(0.05)
         Path(f"{message}.unchecked.2").write_text("fix: older\n")
-        message.rename(f"{message}.unchecked.10")
+        time.sleep(0.05)
+        message.rename(f"{message}.unchecked")
         self.guard("staged", "--message-file", str(message))
         self.assertEqual(message.read_text(), "fix: newest\n")
         self.assertEqual(Path(f"{message}.unchecked.2").read_text(), "fix: older\n")
@@ -739,6 +742,24 @@ class PublicationGuardTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertIn("as UTF-8 text", result.stderr)
         self.assertNotIn("took", result.stderr)
+
+    def test_a_copy_withheld_over_an_hour_ago_is_not_taken_back(self):
+        # It is likely another publication's that reused the file name.
+        message = self.write("message", "fix: last week\n")
+        message.rename(f"{message}.unchecked")
+        copy, recent = publication_guard.withheld_copy(str(message), set(), now=time.time() + 2 * 3600)
+        self.assertEqual((copy, recent), (f"{message}.unchecked", False))
+        stderr = io.StringIO()
+        with mock.patch.object(publication_guard, "WITHHELD_SECONDS", -1), mock.patch("sys.stderr", stderr):
+            publication_guard.recover(["staged", "--message-file", str(message)])
+        self.assertFalse(message.exists())
+        self.assertIn("withheld over an hour ago, so it is not taken back", stderr.getvalue())
+
+    def test_help_takes_nothing_back(self):
+        message = self.write("message", f"fix: port {PRIVATE}\n")
+        message.rename(f"{message}.unchecked")
+        self.assertEqual(self.run_guard("staged", "--message-file", str(message), "--help").returncode, 0)
+        self.assertFalse(message.exists())
 
     def test_a_command_after_the_separator_runs_only_after_a_clean_check(self):
         self.stage({"notes.md": f"Ported from {PRIVATE}.\n"})

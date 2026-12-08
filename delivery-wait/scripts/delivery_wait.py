@@ -251,8 +251,8 @@ def landed_change(pull: dict[str, Any], number: int) -> dict[str, Any] | None:
     A squash merge can answer an error, such as "Base branch was modified",
     and still put its commit on the base branch while the pull request stays
     open (seen on 7 Dec 2026). The change is on the base when GitHub's test
-    merge of the pull request into the base's current tip changes nothing:
-    the merge has the tip's tree. The commit is the latest of the base's last
+    merge of the pull request's current head into the base's current tip
+    changes nothing: the merge has the tip's tree. The commit is the latest of the base's last
     50 whose subject ends with the pull request's `(#N)`, when one does.
     GraphQL alone answers this; while its budget is spent, it is not asked.
     """
@@ -260,7 +260,9 @@ def landed_change(pull: dict[str, Any], number: int) -> dict[str, Any] | None:
     tip = ((pull.get("baseRef") or {}).get("target")) or {}
     parents = [parent.get("oid") for parent in (merge.get("parents") or {}).get("nodes") or []]
     tree = (tip.get("tree") or {}).get("oid")
-    if not tip.get("oid") or not parents or parents[0] != tip["oid"] or not tree or (merge.get("tree") or {}).get("oid") != tree:
+    # A test merge GitHub computed before the base or the head last moved says nothing.
+    if (not tip.get("oid") or parents != [tip["oid"], pull.get("headRefOid")] or not tree
+            or (merge.get("tree") or {}).get("oid") != tree):
         return None
     named = next(
         (commit for commit in (tip.get("history") or {}).get("nodes") or []
@@ -656,15 +658,19 @@ def classify_pr(
         if observation.get("state") == "CLOSED":
             return "changed", "pull request was closed without merging"
         landed = observation.get("landed")
-        if landed:
-            where = (f"{landed['commit']} ({landed['headline']})" if landed.get("commit")
-                     else f"its tip {landed['tip']}, though no commit there names the pull request")
+        if landed and landed.get("commit"):
             return "landed", (
                 f"the pull request is open and GitHub records no merge, but its change is already on "
-                f"{landed.get('base')} in {where}: merging the pull request into that tip changes nothing. "
-                "Do not merge it again, which would add an empty commit. Close the pull request and each issue "
-                f"it closes with a comment naming the commit, and check that {landed.get('base')}'s push "
-                "workflows ran for it; GitHub may start none"
+                f"{landed.get('base')} in {landed['commit']} ({landed['headline']}): merging the pull request "
+                "into that tip changes nothing. Do not merge it again, which would add an empty commit. Close "
+                "the pull request and each issue it closes with a comment naming the commit, and check that "
+                f"{landed.get('base')}'s push workflows ran for it; GitHub may start none"
+            )
+        if landed:
+            return "landed", (
+                f"the pull request is open, and merging it into {landed.get('base')}'s tip {landed['tip']} "
+                "changes nothing, but no recent commit there names it: its change came in another way, or it "
+                "has none. Do not merge it; find where its change went before closing it or its issues"
             )
         return "waiting", "pull request remains open"
     observed = checks_by_name(observation)
