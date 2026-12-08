@@ -1858,7 +1858,7 @@ KINDS_HELP = """kinds and the flags each needs besides --repo:
   pr-merged          --pr N and --head SHA. Reports landed when the pull
                      request is open but its change is already on its base,
                      as after a merge call that answered an error: do not
-                     merge again; close it and its issues instead.
+                     merge again; its reason says whether to close it.
   workflow-terminal  --run-id ID; --head SHA also checks the run's commit
   tag-target         --tag NAME and --head SHA
   release-assets     --tag NAME, --head SHA and one --asset NAME per asset
