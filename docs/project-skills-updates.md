@@ -50,14 +50,24 @@ exact base SHA, applies the patch, rejects changes outside the configured scope
 or inside a project-authored skill, rejects an `AGENTS.md` that differs from
 the block regenerated over the base file, and checks the resulting Git tree ID. This
 covers file contents, paths, modes, and the lockfile without maintaining a
-second hashing format. It then verifies
-any existing automation branch owns only the generated paths and no
-project-authored skill, restores the validated skill snapshot there except the
-project-authored skills, regenerates the block in the branch's own
-`AGENTS.md`, and pushes a new commit when its content differs.
-An unchanged rerun reuses the existing commit. It creates or updates a draft PR,
-and when it adds a commit to a PR someone marked ready, it returns that PR to
-draft. It uses no force push and has no merge operation. The publish job declares `actions: read` as its explicit
+second hashing format.
+
+For an existing draft the publisher checks that the automation account is
+both author and committer and that changes stay in the generated paths. It stops
+on manual commits, including edits inside a generated skill. When the base
+has moved, the publisher records both the old draft and the refresh base as
+parents. It uses the verified tree for the result, so project-authored
+skills and hand-written `AGENTS.md` text match the base. An intervening
+refresh on the default branch can no longer leave conflicting copies of the
+same skill on both sides. The push is a fast-forward.
+
+A new commit returns a ready PR to draft. An unchanged rerun reuses the
+existing commit and leaves its review state alone. The job checks GitHub's
+mergeability for the published head and writes the result to the job
+summary. A conflict, a persistent head mismatch or an unknown result
+fails publication. The workflow never merges the PR.
+
+The publish job declares `actions: read` as its explicit
 artifact-read capability. The default same-run artifact transport also uses
 runtime-scoped credentials; upload therefore does not require `actions: write`,
 and the refresh job remains `contents: read` only.
@@ -96,8 +106,18 @@ job's message, the run link and the fix, and a later run that finishes closes
 it. A failing job writes its message to the job environment, which a composite
 action's failure does not hide, and the next step turns it into a job output.
 
-A repository with issues disabled cannot hold the issue: `report` says so in its log and
-succeeds, so a good run stays green and a blocked run stays red through its failed job.
+When the refresh finds no changes on the default branch, publication is
+skipped. The report job uses `pull-requests: read` to check for an older
+pull request on the refresh branch. If one is still open, the run fails
+and records its URL, head and mergeability. Review any changes worth
+keeping before closing that obsolete pull request. The workflow never
+closes or edits it on this path.
+
+When a repository disables issues, an ordinary refresh or publish failure
+still marks the run red. The report job logs that it cannot open or close
+an issue and leaves the outcome alone. An obsolete pull request is a
+failure of the report job itself, even when issues are disabled. Its
+details remain in the job summary.
 
 ## AGENTS.md skills block
 
