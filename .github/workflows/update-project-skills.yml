@@ -198,6 +198,7 @@ jobs:
           pr-body: ${{ inputs.pr-body }}
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
+          KGR_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
 
       - name: Report draft pull request
         run: |
@@ -227,6 +228,7 @@ jobs:
     permissions:
       contents: read
       issues: write
+      pull-requests: read
     steps:
       - name: Set up Node
         id: set-up-node
@@ -248,4 +250,5 @@ jobs:
           run-url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         env:
           GH_REPO: ${{ github.repository }}
+          KGR_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           GH_TOKEN: ${{ github.token }}

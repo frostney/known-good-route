@@ -164,6 +164,8 @@ async function makePublication(
   );
   temporaryDirectories.push(publishRoot);
   runGit(publishRoot, ["clone", bareRemote, "."]);
+  runGit(publishRoot, ["config", "user.name", "Test"]);
+  runGit(publishRoot, ["config", "user.email", "test@example.com"]);
   const fakeBin = await realpath(
     await mkdtemp(join(tmpdir(), "kgr-skills-gh-test-")),
   );
@@ -176,6 +178,15 @@ async function makePublication(
       'printf \'%s\\036\' "$*" >> "$(dirname "$0")/gh.log"',
       'case "$1 $2" in',
       '  "pr list") printf \'%s\\n\' "${GH_PR_LIST:-[]}" ;;',
+      '  "pr view")',
+      '    head=$(git rev-parse HEAD)',
+      '    state=MERGEABLE',
+      '    status=DRAFT',
+      '    if [ "$GH_DIRTY" ]; then status=DIRTY; fi',
+      '    if [ -f "$GH_UNKNOWN" ]; then rm "$GH_UNKNOWN"; status=UNKNOWN; fi',
+      '    if [ "$GH_CONFLICT" ]; then state=CONFLICTING; fi',
+      '    if [ -f "$GH_STALE" ]; then rm "$GH_STALE"; head=$(git rev-parse HEAD^); state=CONFLICTING; fi',
+      '    printf \'{"headRefOid":"%s","mergeable":"%s","mergeStateStatus":"%s","baseRefName":"main"}\\n\' "$head" "$state" "$status" ;;',
       '  "pr ready") if [ -n "$GH_FAIL_READY" ]; then echo "cannot convert" >&2; exit 1; fi; printf \'ok\\n\' ;;',
       '  "run list") printf \'%s\\n\' "${GH_RUN_LIST:-[]}" ;;',
       '  "issue list") printf \'%s\\n\' "${GH_ISSUE_LIST:-[]}" ;;',
@@ -192,6 +203,7 @@ async function makePublication(
       body: "Generated update.",
       branch: "automation/update-agent-skills",
       repositoryRoot: publishRoot,
+      summaryPath: join(fakeBin, "summary.md"),
       skillsRoot: fixture.skillsRoot,
       title: "chore(skills): refresh project Agent Skills",
     },
@@ -828,7 +840,7 @@ describe("project refresh", () => {
     }
   });
 
-  test("keeps main's project-authored edits off an existing branch and rejects the branch editing them", async () => {
+  test("keeps project-authored changes out of the PR diff and refuses branch edits to them", async () => {
     const publication = await makePublication(".", { projectAuthored: true });
     const { options, fixture, bareRemote } = publication;
     const cycle = async (update: string) => {
@@ -995,6 +1007,60 @@ describe("project refresh", () => {
     });
   });
 
+  test.each([
+    "Maintainer <dev@example.com>",
+    "github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>",
+  ])("preserves a manual commit inside generated paths even if authored by %s", async (author) => {
+    const publication = await makePublication();
+    const { options, bareRemote } = publication;
+    await withFakeGh(publication, async () => {
+      await publishProjectSkills(options);
+      const file = join(options.repositoryRoot, ".agents/skills/example-skill/reference.md");
+      await writeFile(file, "manual work\n");
+      runGit(options.repositoryRoot, ["commit", `--author=${author}`, "-am", "edit"]);
+      runGit(options.repositoryRoot, ["push", "origin", options.branch]);
+      const original = runGit(bareRemote, ["rev-parse", options.branch]);
+      runGit(options.repositoryRoot, ["switch", "--detach", "main"]);
+      runGit(options.repositoryRoot, ["branch", "-D", options.branch]);
+      await expect(publishProjectSkills(options)).rejects.toThrow("manual commits");
+      expect(runGit(bareRemote, ["rev-parse", options.branch])).toBe(original);
+    });
+  });
+
+  test("fails the publication when GitHub reports a conflict on the pushed head", async () => {
+    const publication = await makePublication();
+    await withFakeGh(publication, async () => {
+      await expect(publishProjectSkills(publication.options)).rejects.toThrow("CONFLICTING");
+      const summary = await readFile(publication.options.summaryPath, "utf8");
+      const head = runGit(publication.bareRemote, ["rev-parse", publication.options.branch]);
+      expect(summary).toContain(`${head}: CONFLICTING`);
+    }, { GH_CONFLICT: "1" });
+  });
+
+  test("a dirty state overrides mergeable and an unknown state is retried", async () => {
+    const dirty = await makePublication();
+    await withFakeGh(dirty, async () => {
+      await expect(publishProjectSkills(dirty.options)).rejects.toThrow("CONFLICTING");
+    }, { GH_DIRTY: "1" });
+    const pending = await makePublication();
+    const marker = join(pending.fakeBin, "unknown");
+    await writeFile(marker, "");
+    await withFakeGh(pending, async () => {
+      await publishProjectSkills(pending.options);
+      expect((await ghCalls(pending)).filter((call) => call.startsWith("pr view"))).toHaveLength(2);
+    }, { GH_UNKNOWN: marker });
+  });
+
+  test("a refresh never retargets a branch for a different base", async () => {
+    const fixture = await makePublication();
+    const other = { url: "https://example.test/pull/3", baseRefName: "release", isDraft: false };
+    await withFakeGh(fixture, async () => {
+      await expect(publishProjectSkills(fixture.options)).rejects.toThrow("target its default branch");
+      expect((await ghCalls(fixture)).every((call) => call.startsWith("pr list"))).toBe(true);
+      expect(runGit(fixture.bareRemote, ["branch", "--list", fixture.options.branch])).toBe("");
+    }, { KGR_DEFAULT_BRANCH: "main", GH_PR_LIST: JSON.stringify([other]) });
+  });
+
   test("preserves an existing branch containing foreign changes", async () => {
     const publication = await makePublication();
     const { options, bareRemote } = publication;
@@ -1037,14 +1103,19 @@ describe("project refresh", () => {
     });
   });
 
-  test("keeps main's hand-written AGENTS.md edits off an existing branch", async () => {
+  test("refreshes a conflicting draft on the new base and keeps its hand-written AGENTS.md text", async () => {
     const publication = await makePublication(".", { declareRole: true, agents: "# House rules\n" });
     const { options, fixture, bareRemote } = publication;
     await withFakeGh(publication, async () => {
       await publishProjectSkills(options);
       runGit(options.repositoryRoot, ["switch", "--detach", "main"]);
       await writeFile(join(options.repositoryRoot, "AGENTS.md"), "# House rules\n\nEdited on main.\n");
-      runGit(options.repositoryRoot, ["commit", "-am", "test: edit AGENTS.md on main"]);
+      // Another refresh on main added the same file and changed the lock.
+      const skillDirectory = join(options.repositoryRoot, ".agents/skills/example-skill");
+      await writeFile(join(skillDirectory, "reference.md"), "intervening update\n");
+      await writeInventory(options.repositoryRoot, "example-skill");
+      runGit(options.repositoryRoot, ["add", "."]);
+      runGit(options.repositoryRoot, ["commit", "-m", "test: intervening refresh on main"]);
       runGit(options.repositoryRoot, ["push", "origin", "HEAD:main"]);
 
       runGit(fixture.root, ["restore", "."]);
@@ -1061,10 +1132,26 @@ describe("project refresh", () => {
       runGit(options.repositoryRoot, ["branch", "-D", options.branch]);
       runGit(options.repositoryRoot, ["fetch", "origin", "main"]);
       runGit(options.repositoryRoot, ["switch", "--detach", "origin/main"]);
-      await publishProjectSkills(options);
+      const draft = { number: 1, url: "https://example.test/pull/1", isDraft: true };
+      const stale = join(publication.fakeBin, "stale");
+      await writeFile(stale, "");
+      // The first mergeability response still describes the old, conflicting head.
+      await withFakeGh(publication, async () => {
+        const refreshed = await publishProjectSkills(options);
+        expect(refreshed.pullRequestUrl).toBe(draft.url);
+        expect(refreshed.returnedToDraft).toBe(false);
+      }, { GH_PR_LIST: JSON.stringify([draft]), GH_STALE: stale });
+      const calls = await ghCalls(publication);
+      expect(calls.filter((call) => call.startsWith("pr create"))).toHaveLength(1);
+      expect(calls.filter((call) => call.startsWith(`pr edit ${draft.url}`))).toHaveLength(1);
+      expect(calls.filter((call) => call.startsWith("pr view"))).toHaveLength(3);
 
       const branchAgents = runGit(bareRemote, ["show", `${options.branch}:AGENTS.md`]);
-      expect(branchAgents).not.toContain("Edited on main.");
+      const base = runGit(bareRemote, ["rev-parse", "main"]);
+      expect(runGit(bareRemote, ["merge-base", "main", options.branch])).toBe(base);
+      expect(runGit(bareRemote, ["diff", "main..." + options.branch, "--", "AGENTS.md"]))
+        .not.toContain("+Edited on main.");
+      expect(branchAgents).toContain("Edited on main.");
       expect(branchAgents).toContain("- Start with `/example-skill`: Run the invented example.");
       expect(runGit(bareRemote, ["show", `${options.branch}:.agents/skills/example-skill/reference.md`])).toBe("second");
     });
@@ -1108,6 +1195,7 @@ describe("blocked-refresh report", () => {
         "#!/bin/sh",
         'printf \'%s\\036\' "$*" >> "$(dirname "$0")/gh.log"',
         'case "$1 $2" in',
+        '  "pr list") printf \'%s\\n\' "${GH_PR_LIST:-[]}" ;;',
         '  "run list") printf \'%s\\n\' "${GH_RUN_LIST:-[]}" ;;',
         '  "api repos/"*) case "$2" in',
         '    *check-suites*) if [ -n "$GH_SUITES" ]; then printf \'%s\\n\' "$GH_SUITES"; else echo \'{"check_suites":[]}\'; fi ;;',
@@ -1208,6 +1296,28 @@ describe("blocked-refresh report", () => {
     });
   });
 
+  test("an obsolete draft blocks recovery when the refresh has no new content", async () => {
+    const gh = await ghFixture();
+    const runtime = join(repositoryRoot, ".github/actions/update-project-skills/update-project-skills.mjs");
+    const draft = { url: "https://example.test/pull/3", headRefOid: headSha, mergeable: "CONFLICTING" };
+    const summary = join(gh.fakeBin, "summary.md");
+    const result = spawnSync("node", [runtime, "report", "--branch", branch], {
+      encoding: "utf8",
+      env: {
+        ...process.env, PATH: `${gh.fakeBin}:${process.env.PATH}`,
+        GH_PR_LIST: JSON.stringify([draft]), GH_ISSUE_LIST: JSON.stringify([{ number: 12, title: blockedIssueTitle(branch) }]),
+        KGR_REFRESH_RESULT: "success", KGR_PUBLISH_RESULT: "skipped", KGR_RUN_URL: runUrl, GITHUB_STEP_SUMMARY: summary,
+      },
+    });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(draft.url);
+    expect(await readFile(summary, "utf8")).toContain("CONFLICTING");
+    const calls = await ghCalls(gh);
+    expect(calls.some((call) => call.startsWith("issue edit 12"))).toBe(true);
+    expect(calls.some((call) => call.startsWith("issue close"))).toBe(false);
+    expect(calls.some((call) => call.startsWith("pr edit"))).toBe(false);
+  });
+
   test("the report entrypoint stays green with issues disabled and says which case it is", async () => {
     const disabled = await ghFixture();
     const runtime = join(repositoryRoot, ".github/actions/update-project-skills/update-project-skills.mjs");
@@ -1266,7 +1376,7 @@ describe("workflow contracts", () => {
       contents: "write",
       "pull-requests": "write",
     });
-    expect(workflow.jobs.report.permissions).toEqual({ contents: "read", issues: "write" });
+    expect(workflow.jobs.report.permissions).toEqual({ contents: "read", issues: "write", "pull-requests": "read" });
     expect(raw).not.toContain("actions: write");
     expect(workflow.jobs.report.needs).toEqual(["refresh", "publish"]);
     expect(workflow.jobs.report.if).toContain("always()");

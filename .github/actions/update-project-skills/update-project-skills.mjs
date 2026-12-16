@@ -16,6 +16,7 @@ import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmS
 import { homedir, tmpdir } from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { spawnSync } from "node:child_process";
+import { setTimeout as delay } from "node:timers/promises";
 
 import {
   AGENTS_FILE,
@@ -731,6 +732,62 @@ function parseJsonOutput(value, label) {
   }
 }
 
+const botEmail = "41898282+github-actions[bot]@users.noreply.github.com";
+const botIdentity = ["-c", "user.name=github-actions[bot]", "-c", `user.email=${botEmail}`];
+
+function checkTarget(pr) {
+  const expected = process.env.KGR_DEFAULT_BRANCH;
+  if (pr.isCrossRepository || (expected && pr.baseRefName !== expected)) {
+    throw new Error(`Refresh pull request ${pr.url} must come from this repository and target its default branch.`);
+  }
+}
+
+// Same two conflict signals as delivery-wait. DRAFT and pending checks
+// are normal while a new draft is being prepared for review.
+function mergeability(pr) {
+  if (pr.mergeable === "CONFLICTING" || pr.mergeStateStatus === "DIRTY") return "CONFLICTING";
+  if (pr.mergeable !== "MERGEABLE" || !pr.mergeStateStatus || pr.mergeStateStatus === "UNKNOWN") return "UNKNOWN";
+  return "MERGEABLE";
+}
+
+const refreshFields = "url,baseRefName,isCrossRepository,headRefOid,mergeable,mergeStateStatus";
+
+function openRefreshPullRequest(repositoryRoot, branch) {
+  const listing = run("gh", [
+    "pr", "list", "--state", "open", "--head", branch, "--limit", "2",
+    "--json", `number,isDraft,${refreshFields}`,
+  ], { cwd: repositoryRoot });
+  const open = parseJsonOutput(listing.stdout, "gh pr list");
+  if (!Array.isArray(open) || open.length > 1) {
+    throw new Error(`Expected at most one open PR from this repository for ${branch}`);
+  }
+  if (open.length) checkTarget(open[0]);
+  return open[0];
+}
+
+// GitHub recomputes mergeability asynchronously. Never use a status still
+// attached to the previous head as evidence about the commit just pushed.
+async function requireMergeableHead(repositoryRoot, url, headSha, summaryPath) {
+  let state;
+  for (const wait of [0, 1000, 2000, 4000, 8000, 15000]) {
+    if (wait) await delay(wait);
+    const pr = parseJsonOutput(
+      run("gh", ["pr", "view", url, "--json", refreshFields], { cwd: repositoryRoot }).stdout,
+      "gh pr view",
+    );
+    checkTarget(pr);
+    state = pr.headRefOid === headSha ? mergeability(pr) : "HEAD_MISMATCH";
+    if (state === "MERGEABLE" || state === "CONFLICTING") break;
+  }
+  const summary = `Skills refresh for ${url} at ${headSha}: ${state}`;
+  if (summaryPath) {
+    await writeFile(summaryPath, `${summary}\n`, { flag: "a" });
+  }
+  if (state !== "MERGEABLE") {
+    throw new Error(`${summary}. Check the branch and rerun the refresh from the default branch.`);
+  }
+}
+
 export async function publishProjectSkills(options) {
   const repositoryRoot = resolve(options.repositoryRoot);
   await requireCanonicalDirectory(repositoryRoot, "Repository root");
@@ -796,12 +853,16 @@ export async function publishProjectSkills(options) {
     ...(appliedPaths.includes(agentsPath) ? [agentsPath] : []),
   ]);
   const remoteBranchRef = `refs/remotes/origin/${options.branch}`;
-  const branchExists =
-    git(
-      repositoryRoot,
-      ["ls-remote", "--exit-code", "--heads", "origin", `refs/heads/${options.branch}`],
-      { allowFailure: true },
-    ).status === 0;
+  const lookup = git(
+    repositoryRoot,
+    ["ls-remote", "--exit-code", "--heads", "origin", `refs/heads/${options.branch}`],
+    { allowFailure: true },
+  );
+  if (lookup.status !== 0 && lookup.status !== 2) {
+    throw new Error(`Could not check the existing PR branch: ${lookup.stderr.trim()}`);
+  }
+  const branchExists = lookup.status === 0;
+  let stale = false;
   if (branchExists) {
     git(repositoryRoot, [
       "fetch",
@@ -811,7 +872,7 @@ export async function publishProjectSkills(options) {
     ]);
     const ownedPaths = git(repositoryRoot, [
       "diff",
-      "--name-only", "-z",
+      "--name-only", "--no-renames", "-z",
       `${metadata.baseSha}...${remoteBranchRef}`,
       "--",
     ]).stdout
@@ -827,66 +888,44 @@ export async function publishProjectSkills(options) {
         `Existing PR branch contains files outside the generated scope: ${foreignPaths.join(", ")}`,
       );
     }
+    // A path can be generated and still contain a maintainer's edits.
+    const identities = git(repositoryRoot, [
+      "log", "--format=%ae %ce", `${metadata.baseSha}..${remoteBranchRef}`,
+    ]).stdout;
+    if (identities && identities.trimEnd().split("\n").some((pair) => pair !== `${botEmail} ${botEmail}`)) {
+      throw new Error("Existing PR branch contains manual commits. Preserve them before refreshing.");
+    }
+    const base = git(repositoryRoot, ["merge-base", metadata.baseSha, remoteBranchRef]).stdout.trim();
+    stale = base !== metadata.baseSha;
     git(repositoryRoot, ["switch", "--create", options.branch, "--track", remoteBranchRef]);
+    if (stale) {
+      // Join the old draft and the refresh base without resolving conflicts
+      // by guessing which copy of a generated file wins. The verified snapshot
+      // below supplies the entire result, including the base's hand edits.
+      git(repositoryRoot, [...botIdentity, "merge", "--no-ff", "--no-commit", "-s", "ours", metadata.baseSha]);
+    }
   } else {
     git(repositoryRoot, ["switch", "--create", options.branch, metadata.baseSha]);
   }
-  // The branch keeps its own project-authored content, so main's edits never enter the PR.
   git(repositoryRoot, [
-    "restore", `--source=${metadata.tree}`, "--staged", "--worktree", "--", ...scopedPaths,
-    ...projectAuthoredPaths.map((path) => `:(exclude,literal)${path}`),
+    "restore", `--source=${metadata.tree}`, "--staged", "--worktree", "--", ".",
   ]);
-  // Regenerating on the branch keeps its own text around the block, so main's
-  // hand-written AGENTS.md edits never enter the PR.
-  if ((await writeAgentsBlock(skillsRoot)).changed) {
-    git(repositoryRoot, ["add", "--", agentsPath]);
+  if (git(repositoryRoot, ["write-tree"]).stdout.trim() !== metadata.tree) {
+    throw new Error("Prepared branch differs from the verified refresh tree");
   }
-
-  const hasCommit =
-    git(repositoryRoot, ["diff", "--cached", "--quiet", "--"], {
-      allowFailure: true,
-    }).status !== 0;
-  const existingPullRequests = parseJsonOutput(
-    run(
-      "gh",
-      [
-        "pr",
-        "list",
-        "--state",
-        "open",
-        "--head",
-        options.branch,
-        "--json",
-        "number,url,isDraft",
-        "--limit",
-        "2",
-      ],
-      { cwd: repositoryRoot },
-    ).stdout,
-    "gh pr list",
-  );
-  if (!Array.isArray(existingPullRequests) || existingPullRequests.length > 1) {
-    throw new Error(
-      `Expected at most one open PR for ${options.branch}`,
-    );
-  }
+  const hasCommit = stale || git(repositoryRoot, ["rev-parse", "HEAD^{tree}"]).stdout.trim() !== metadata.tree;
+  const existing = openRefreshPullRequest(repositoryRoot, options.branch);
   // New generated content has not been reviewed, so a pull request someone
   // marked ready goes back to draft, before the push: a failure here leaves the
   // branch as it was, so a rerun still sees new content and tries again. An
   // unchanged rerun adds no commit and leaves a ready pull request alone.
   let returnedToDraft = false;
-  if (hasCommit && existingPullRequests.length === 1 && existingPullRequests[0].isDraft === false) {
-    run("gh", ["pr", "ready", "--undo", existingPullRequests[0].url], { cwd: repositoryRoot });
+  if (hasCommit && existing?.isDraft === false) {
+    run("gh", ["pr", "ready", "--undo", existing.url], { cwd: repositoryRoot });
     returnedToDraft = true;
   }
   if (hasCommit) {
-    git(repositoryRoot, ["config", "user.name", "github-actions[bot]"]);
-    git(repositoryRoot, [
-      "config",
-      "user.email",
-      "41898282+github-actions[bot]@users.noreply.github.com",
-    ]);
-    git(repositoryRoot, ["commit", "--message", options.title]);
+    git(repositoryRoot, [...botIdentity, "commit", "--message", options.title]);
     const pushArguments = branchExists
       ? ["push", "origin", `HEAD:refs/heads/${options.branch}`]
       : ["push", "--set-upstream", "origin", options.branch];
@@ -894,8 +933,8 @@ export async function publishProjectSkills(options) {
   }
 
   let pullRequestUrl;
-  if (existingPullRequests.length === 1) {
-    pullRequestUrl = existingPullRequests[0].url;
+  if (existing) {
+    pullRequestUrl = existing.url;
     run(
       "gh",
       ["pr", "edit", pullRequestUrl, "--title", options.title, "--body", options.body],
@@ -918,8 +957,10 @@ export async function publishProjectSkills(options) {
       { cwd: repositoryRoot },
     ).stdout.trim();
   }
+  const headSha = git(repositoryRoot, ["rev-parse", "HEAD"]).stdout.trim();
+  await requireMergeableHead(repositoryRoot, pullRequestUrl, headSha, options.summaryPath);
   return {
-    headSha: git(repositoryRoot, ["rev-parse", "HEAD"]).stdout.trim(),
+    headSha,
     pullRequestUrl,
     pushed: hasCommit,
     returnedToDraft,
@@ -1120,6 +1161,7 @@ export async function main(argv = process.argv.slice(2)) {
       repositoryRoot,
       skillsRoot: values["skills-root"] ?? ".",
       title: process.env.KGR_PR_TITLE ?? "",
+      summaryPath: process.env.GITHUB_STEP_SUMMARY,
     });
     await appendOutput("head_sha", result.headSha);
     await appendOutput("pr_url", result.pullRequestUrl);
@@ -1136,12 +1178,27 @@ export async function main(argv = process.argv.slice(2)) {
       return;
     }
     const failures = jobs.filter((entry) => entry.result === "failure");
+    // The default branch may have caught up independently. Publication
+    // was skipped, so a previous draft cannot have been refreshed.
+    let obsolete;
+    if (process.env.KGR_REFRESH_RESULT === "success" && process.env.KGR_PUBLISH_RESULT === "skipped") {
+      const pr = openRefreshPullRequest(repositoryRoot, values.branch);
+      if (pr) {
+        obsolete = `The default branch needs no refresh, but ${pr.url} is still open at ${pr.headRefOid} (${mergeability(pr)}). `
+          + "Check for changes to preserve before closing the obsolete pull request.";
+        if (process.env.GITHUB_STEP_SUMMARY) {
+          await writeFile(process.env.GITHUB_STEP_SUMMARY, obsolete + "\n", { flag: "a" });
+        }
+        failures.push({ job: "report", reason: obsolete });
+      }
+    }
     const result = await reportRun({
       branch: values.branch,
       failures,
       repositoryRoot,
       runUrl: process.env.KGR_RUN_URL ?? "",
     });
+    if (obsolete) throw new Error(obsolete);
     process.stdout.write(`Blocked-refresh issue: ${result.action}\n`);
     if (result.action === "unavailable") {
       process.stdout.write(
