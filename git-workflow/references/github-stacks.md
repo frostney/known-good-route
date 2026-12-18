@@ -231,8 +231,9 @@ update, merge the freshly fetched remote base and push normally.
   request, and fall back only when that says to retry. Since the stack merge
   is all-or-nothing, a bottom layer that merged or `landed` means the prefix
   may have landed whole: stop and report it rather than merge any layer.
-  Then squash-merge the bottom ready
-  layer, move the layers above it onto the updated base with `gh stack rebase`
+  When it says to retry, or the fallback has another reason, squash-merge
+  the bottom ready layer, move the layers above it onto the updated base
+  with `gh stack rebase`
   and a helper push that lists them under `rewrite`, as
   [Guarded rewrite exception](#guarded-rewrite-exception) describes, and merge
   the next layer as soon as its new head is ready;

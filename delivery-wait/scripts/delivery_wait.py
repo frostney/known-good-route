@@ -681,14 +681,22 @@ def classify_pr(
                 "has none. Do not merge it; find where its change went before closing it or its issues"
             )
         stale = observation.get("testMergeStale")
+        if stale and observation.get("mergeable") == "CONFLICTING":
+            # GitHub computes no test merge for a conflicting pull request, so waiting would never end.
+            return "waiting", (
+                "pull request remains open and conflicts with its base, so GitHub computes no test merge and "
+                "whether its change is already there is unknown: do not merge it; resolve the conflict by merging "
+                "the base into its branch, then read it again on the new head"
+            )
         if stale:
+            base = f"{stale['base']}'s" if stale.get("base") else "the base's"
             named = (
-                f"; {stale.get('base')}'s commit {stale['commit']} ({stale['headline']}) names it"
+                f"; its commit {stale['commit']} ({stale['headline']}) names it"
                 if stale.get("commit") else ""
             )
             return "waiting", (
                 f"pull request remains open; GitHub has not computed its test merge of this head into "
-                f"{stale.get('base')}'s current tip yet, so whether its change is already there is unknown{named}: "
+                f"{base} current tip yet, so whether its change is already there is unknown{named}: "
                 "do not merge it while this says so, as a merge that already landed would add an empty commit; "
                 "read it again in a minute"
             )

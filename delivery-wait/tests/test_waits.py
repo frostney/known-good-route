@@ -1311,10 +1311,19 @@ class WaitCommandsTest(unittest.TestCase):
                     self.assertEqual(output["state"], "timed-out" if command == "wait" else "waiting", output["reason"])
                     self.assertIn("GitHub has not computed its test merge of this head into main's current tip yet",
                                   output["reason"])
-                    self.assertIn("main's commit squash-sha (fix: the change (#7)) names it", output["reason"])
+                    self.assertIn("its commit squash-sha (fix: the change (#7)) names it", output["reason"])
                     self.assertIn("do not merge it while this says so", output["reason"])
                     self.assertNotIn("landed", output["observation"])
                     self.assertEqual(output["observation"]["testMergeStale"]["commit"], "squash-sha")
+        # A conflicting pull request gets no test merge at all: the reason says to resolve the conflict.
+        conflicting = {**unknown, "mergeable": "CONFLICTING"}
+        shutil.rmtree(self.directory / ".agent", ignore_errors=True)
+        self.write_scenario(pull=conflicting)
+        output = self.merge_wait("inspect")
+        self.assertEqual(output["state"], "waiting", output["reason"])
+        self.assertIn("conflicts with its base", output["reason"])
+        self.assertIn("resolve the conflict by merging the base into its branch", output["reason"])
+        self.assertIn("do not merge it", output["reason"])
 
     def test_pr_merged_rest_fallback_tells_closed_from_merged(self) -> None:
         # REST gives an unmerged pull request its test merge commit.
@@ -4738,7 +4747,7 @@ class WaitCommandsTest(unittest.TestCase):
                 self.assertGreater(output["metrics"]["retries"], 0)
 
     def test_a_failed_last_read_keeps_what_the_wait_still_waited_for(self) -> None:
-        self.write_scenario(pull=pull("b111111111111111111111111111111111111111", []), failFrom=1)
+        self.write_scenario(pull=self.landed_pull(merge_tree="tree-merged"), failFrom=1)
         state = self.directory / "merge.json"
         arguments = (DELIVERY, "wait", "pr-merged", "--repo", "owner/repo", "--pr", "7",
                      "--head", "b111111111111111111111111111111111111111", "--interval", "0.05", "--state", str(state))
@@ -4752,7 +4761,7 @@ class WaitCommandsTest(unittest.TestCase):
         self.assertTrue(output["reason"].startswith("deadline reached; pull request remains open; the last read failed: "), output["reason"])
 
     def test_an_interrupted_wait_keeps_what_it_still_waited_for(self) -> None:
-        self.write_scenario(pull=pull("b111111111111111111111111111111111111111", []))
+        self.write_scenario(pull=self.landed_pull(merge_tree="tree-merged"))
         state = self.directory / "merge.json"
         arguments = [sys.executable, str(DELIVERY), "wait", "pr-merged", "--repo", "owner/repo", "--pr", "7",
                      "--head", "b111111111111111111111111111111111111111", "--interval", "0.05", "--state", str(state), "--json"]
@@ -4765,7 +4774,7 @@ class WaitCommandsTest(unittest.TestCase):
         stdout, _ = process.communicate(timeout=PROCESS_GUARD)
         self.assertEqual(json.loads(stdout)["state"], "cancelled")
         # Resumed with GitHub unreachable, it still says what it waited for.
-        self.write_scenario(pull=pull("b111111111111111111111111111111111111111", []), failFrom=0)
+        self.write_scenario(pull=self.landed_pull(merge_tree="tree-merged"), failFrom=0)
         _, output = self.run_json(*arguments[1:-1], "--deadline", self.short_deadline())
         self.assertTrue(output["reason"].startswith("deadline reached; pull request remains open; the last read failed: "), output["reason"])
 

@@ -319,7 +319,9 @@ result decides, and everything that became ready meanwhile merges.
   - Any other `waiting`, such as GitHub not having computed its test merge
     for the current tip yet, or GraphQL being rate limited: whether the
     change landed is unknown. Do not merge; inspect again as its reason
-    says.
+    says. A reason naming a conflict goes to `/update-pr`, which resolves
+    it, and is inspected again on the new head. When the same reason holds
+    for ten minutes, report the pull request instead of inspecting again.
   - Anything else: do not merge. Handle it as the Results section says,
     and after an `operational-error`, inspect again.
 - Because the merge is a squash, the pull request **title** becomes the commit
