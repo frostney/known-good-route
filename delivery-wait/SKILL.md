@@ -285,10 +285,17 @@ requires its own identity flags, which `--help` also lists:
     listing that is incomplete, overlaps or changes its count while it is
     read is read again, never taken as the whole. While GraphQL is
     rate limited, REST names the suites but not their runs, so each one the
-    listing leaves out is `unread` until GraphQL answers again.
-  - `--all-workflows` does not cover commit statuses or check runs from other
-    apps, such as CodeRabbit or Vercel. Add a `--check` for each one the caller
-    needs; the wait then also requires those contexts to succeed.
+    listing leaves out is `unread` until GraphQL answers again. GitHub names
+    a new run in its commit's check suites a moment before it serves that
+    run or its jobs, so a 404 for a run or jobs the census has just named is
+    read again until the deadline, not ended as `operational-error`; a
+    `timed-out` reason then names the request that kept failing.
+  - `--all-workflows` also judges every commit status and other app's check
+    run on the head, such as Vercel's or CodeRabbit's, as if each were named:
+    one that fails ends the wait `changed`, and one still pending holds it.
+    It sees only those already on the head, so add a `--check` for each one
+    the caller needs that may appear later; the wait then waits for it to
+    appear and succeed.
   - A named check passes when it ends in success, skipped or neutral. The wait
     reports `changed` as soon as one named check ends any other way, even
     while the rest still run. Check runs that share a name count once per
@@ -306,7 +313,11 @@ requires its own identity flags, which `--help` also lists:
     such as the repository's required status checks. Checks visible at wait
     time are not that set: workflows add jobs in stages.
 - `pr-merged`: `--pr <number>` and `--head <sha>`. It reports `changed` when
-  the pull request is closed without merging.
+  the pull request is closed without merging, and `landed` when it is still
+  open but its change is already on its base: GitHub's test merge of the
+  current head into the base's current tip has that tip's tree, as after a
+  merge call that answered an error yet put the commit on the base. A test
+  merge computed against an older tip or head says nothing.
 - `workflow-terminal`: `--run-id <id>`. Use it for a dispatched or other run
   whose checks do not appear on the pull request. A run keeps its commit, so
   `--head <sha>` is optional: given, it reports `invalidated` when the run is
@@ -368,7 +379,13 @@ another event, and, once the pull request is ready for review, that
 `mergeStateStatus` is not `BLOCKED` by a required check
 (`gh pr view N --json statusCheckRollup,mergeStateStatus`), before calling it
 ready. If the pull request still
-has no run, report the stall. `invalidated` means the
+has no run, report the stall. `landed`, from `pr-merged`, means the pull
+request is open and GitHub records no merge, yet its change is already on its
+base. Never merge it again, which would add an empty commit. When the reason
+names a commit, close the pull request and each issue it closes with a
+comment naming that commit, and check that the base's push workflows ran for
+it, since GitHub may start none. When it names none, find where the change
+went before closing anything. `invalidated` means the
 expected head, ref, or saved identity no longer matches, `timed-out` means the
 deadline passed, its reason giving what the wait still waited for and, when its
 last read failed or GitHub's budget held the next one, why it read no more, and `cancelled` means the wait was interrupted. These exit 0;

@@ -149,7 +149,9 @@ workflow invoked returns to its caller.
 - For `merged`, recheck readiness and use `git-workflow` to merge the
   authorized ordinary PR or complete native stack as soon as it is ready.
   Confirm the merge: the PR or stack reports merged and the remote default
-  branch contains the integrated revision. A partial prefix below a required
+  branch contains the integrated revision. After a merge call that answers
+  an error, check whether the change landed, as `git-workflow`'s
+  [Merge](../git-workflow/SKILL.md#merge) says, before retrying. A partial prefix below a required
   fix layer is not done. A PR that is a layer of a native stack merges with
   its stack: while layers above it are not ready, merging it alone is the
   person's decision under the stack reference's

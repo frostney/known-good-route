@@ -153,9 +153,14 @@ Act on its result:
 - `warning:` about `.github/publication-guard.json` or a keep pattern: report
   it; the guard used its default keep list for what it could not read.
 - Exit 2: Git or GitHub could not answer a question the guard depends on, or
-  an argument was wrong. Nothing was rewritten, and the files it was given are
-  where its `moved FILE to` lines say, usually `FILE.unchecked`. Fix the cause
-  the error names, move the files back and rerun. A spent REST budget alone is not such a cause, since the guard
+  an argument was wrong. A GitHub call that failed on the network, such as a
+  TLS handshake timeout or an unreachable host, was already tried again for up
+  to a minute. Nothing was rewritten, and the files it was given are where its
+  `moved FILE to` lines say, usually `FILE.unchecked`. Fix the cause the error
+  names and rerun with the same file names: a rerun takes each missing file
+  back from the newest copy a failed run moved aside within the last hour,
+  says so in a `took FILE back` line, and checks it. Move an older copy back
+  yourself after reading it. A spent REST budget alone is not such a cause, since the guard
   then asks GraphQL; an error naming both REST and GraphQL means GraphQL could
   not answer either, because its budget is spent too or it failed. An answer
   that names no known visibility stops the guard too. Never publish without a
@@ -295,6 +300,16 @@ result decides, and everything that became ready meanwhile merges.
 - Before each merge, recheck
   [default-branch health](#default-branch-health).
 - Squash-merge pull requests and delete the source branch afterward.
+- A merge call that answers an error, such as "Base branch was modified", or
+  that does not report a merge can still have put the commit on the base
+  while the pull request stays open. Before trying the merge again, run
+  `delivery-wait`'s `inspect pr-merged --pr N --head SHA` on the head you
+  merged: `satisfied` means it merged; `landed` means its change is already
+  on the base, so never merge again and close it as the
+  [result](../delivery-wait/SKILL.md#results) says; `waiting` means GitHub
+  does not show the change on the base. GitHub recomputes its test merge a
+  little after the base moves, so inspect again a minute later and retry the
+  merge only if it still says `waiting`.
 - Because the merge is a squash, the pull request **title** becomes the commit
   subject on the base branch: the branch's own commit subjects do not survive.
   Give the title a Conventional Commit subject that states the observable impact
