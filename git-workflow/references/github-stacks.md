@@ -225,9 +225,13 @@ update, merge the freshly fetched remote base and push normally.
 - Fall back to layers only when `gh stack merge` is unavailable, the prefix's
   top PR number also names a stack, or GitHub refuses the stack merge for a
   reason other than a readiness gate. A stack merge that answered an error
-  may still have landed some layers: first check each layer of the prefix as
-  [Merge](../SKILL.md#merge) says for one pull request, and never merge a
-  layer again whose change landed. Then squash-merge the bottom ready
+  may still have landed, and only the bottom layer's base is the default
+  branch, so only its `pr-merged` result can show that: check the bottom
+  layer of the prefix as [Merge](../SKILL.md#merge) says for one pull
+  request, and fall back only when that says to retry. Since the stack merge
+  is all-or-nothing, a bottom layer that merged or `landed` means the prefix
+  may have landed whole: stop and report it rather than merge any layer.
+  Then squash-merge the bottom ready
   layer, move the layers above it onto the updated base with `gh stack rebase`
   and a helper push that lists them under `rewrite`, as
   [Guarded rewrite exception](#guarded-rewrite-exception) describes, and merge

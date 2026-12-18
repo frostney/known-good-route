@@ -160,8 +160,9 @@ Act on its result:
   names and rerun with the same file names: a rerun takes each missing file
   back from the newest copy a failed run moved aside within the last hour,
   says so in a `took FILE back` line, and checks it. When it says a copy
-  `was withheld over an hour ago, so it is not taken back`, read that copy
-  and move it back yourself only if it is still the text to publish. A spent
+  `was withheld over an hour ago, so it is not taken back`, or that it
+  `cannot take FILE back`, read that copy and move it back yourself only if
+  it is still the text to publish. A spent
   REST budget alone is not such a cause, since the guard
   then asks GraphQL; an error naming both REST and GraphQL means GraphQL could
   not answer either, because its budget is spent too or it failed. An answer
@@ -304,20 +305,21 @@ result decides, and everything that became ready meanwhile merges.
 - Squash-merge pull requests and delete the source branch afterward.
 - A merge call that answers an error, such as "Base branch was modified", or
   that does not report a merge can still have put the commit on the base
-  while the pull request stays open. Before trying the merge again, run
-  `delivery-wait`'s `inspect pr-merged --repo OWNER/REPO --pr N --head SHA`
-  on the head you merged, and act on its
-  [result](../delivery-wait/SKILL.md#results):
+  while the pull request stays open. A call that reports the pull request
+  queued or set to merge automatically is neither: await it with
+  `delivery-wait`'s `wait pr-merged`. Before trying the merge again, run
+  `inspect pr-merged --repo OWNER/REPO --pr N --head SHA` on the head you
+  merged, and act on its [result](../delivery-wait/SKILL.md#results):
   - `satisfied`: it merged.
-  - `landed`: its change is already on the base. Never merge it again; close
-    it as the result says.
-  - `waiting` saying that whether the change landed is unknown, because
-    GraphQL is rate limited: do not merge; inspect again once GraphQL
-    answers.
-  - Any other `waiting`: GitHub does not show the change on the base. It
-    recomputes its test merge a little after the base moves, so inspect
-    again a minute later and retry the merge only if it still says
-    `waiting`.
+  - `landed`: its change is already on the base. Never merge it again; act
+    on its reason, which says whether to close it.
+  - `waiting` with the reason `pull request remains open` and nothing after
+    it: GitHub's current test merge of the head into the base's tip changes
+    the base, so the change is not there. Retry the merge.
+  - Any other `waiting`, such as GitHub not having computed its test merge
+    for the current tip yet, or GraphQL being rate limited: whether the
+    change landed is unknown. Do not merge; inspect again as its reason
+    says.
   - Anything else: do not merge. Handle it as the Results section says,
     and after an `operational-error`, inspect again.
 - Because the merge is a squash, the pull request **title** becomes the commit

@@ -317,10 +317,12 @@ requires its own identity flags, which `--help` also lists:
   open but its change is already on its base: GitHub's test merge of the
   current head into the base's current tip has that tip's tree, as after a
   merge call that answered an error yet put the commit on the base. A test
-  merge computed against an older tip or head says nothing. Only GraphQL
-  answers this: while it is rate limited, an open pull request reports
-  `waiting` with a reason saying whether its change landed is unknown and
-  not to merge it while that holds.
+  merge GitHub has not computed for the current tip and head says nothing
+  either way, and neither does a read while GraphQL is rate limited, since
+  only GraphQL answers this. Then an open pull request stays `waiting` (a
+  `wait` ends `timed-out`) with a reason saying whether its change landed is
+  unknown and not to merge it while that holds. Only the plain reason
+  `pull request remains open` says the change is not on the base.
 - `workflow-terminal`: `--run-id <id>`. Use it for a dispatched or other run
   whose checks do not appear on the pull request. A run keeps its commit, so
   `--head <sha>` is optional: given, it reports `invalidated` when the run is

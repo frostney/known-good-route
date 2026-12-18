@@ -47,16 +47,19 @@ reports on the checks merging requires and ignores the rest. Only repository
 policy can declare a check advisory; without that, a check that failed, was
 cancelled, timed out or needs action keeps the PR from ready, and one still
 queued or running keeps it pending. Await the whole set through
-`delivery-wait`'s `checks-terminal` with the PR's `--pr`: `--all-workflows`
-where the repository runs GitHub Actions on the head, which also judges every
-commit status and other app's check already on it, and one `--check` for each
-commit status or other app's check that applies, so one that has not appeared
-yet is awaited. Where nothing runs in Actions, or policy declares an Actions
-workflow, commit status or other app's check advisory, name every other check
-with `--check` instead, because `--all-workflows` waits for a run to appear
-and counts every workflow and every status and check on the head. A `changed`
-result naming a merge conflict goes to `/update-pr` to
-resolve it; see `delivery-wait`'s [Results](../../delivery-wait/SKILL.md#results).
+`delivery-wait`'s `checks-terminal` with the PR's `--pr`. Pass
+`--all-workflows` where the repository runs GitHub Actions on the head. It
+also judges every commit status and other app's check already on the head;
+add one `--check` for each commit status or other app's check that applies,
+so one that has not appeared yet is awaited. Where nothing runs in Actions,
+or policy declares an Actions workflow, commit status or other app's check
+advisory, drop `--all-workflows` and name every check that is not advisory
+with `--check`, because `--all-workflows` waits for a run to appear and counts
+every workflow and every status and check on the head. Build that list from
+the workflow files and the required checks, not from the checks visible when
+the wait starts: workflows add jobs in stages. A `changed` result naming a
+merge conflict goes to `/update-pr` to resolve it; see `delivery-wait`'s
+[Results](../../delivery-wait/SKILL.md#results).
 A `recoverable` result names a cancelled duplicate run that GitHub
 counts in place of an older run that passed: rerun it with the command the
 result gives and await `checks-terminal` again on the same head, one rerun

@@ -216,9 +216,7 @@ def pr_snapshot(
         if pull.get("mergeStateStatus") is not None:
             snapshot["mergeStateStatus"] = pull["mergeStateStatus"]
         if landing and snapshot["state"] == "OPEN" and not snapshot["merged"]:
-            landed = landed_change(pull, number)
-            if landed:
-                snapshot["landed"] = landed
+            snapshot.update(landed_change(pull, number))
         return snapshot
     except RateLimited:
         gh.metrics.rate_limit_fallbacks += 1
@@ -249,32 +247,38 @@ def pr_snapshot(
         return snapshot
 
 
-def landed_change(pull: dict[str, Any], number: int) -> dict[str, Any] | None:
-    """Where open pull request NUMBER's change already is on its base, read from PULL's LANDED_FIELDS, though GitHub has not recorded a merge.
+def landed_change(pull: dict[str, Any], number: int) -> dict[str, Any]:
+    """Whether open pull request NUMBER's change already is on its base, read from PULL's LANDED_FIELDS, though GitHub has not recorded a merge.
 
     A squash merge can answer an error, such as "Base branch was modified",
     and still put its commit on the base branch while the pull request stays
     open (seen on 7 Dec 2026). The change is on the base when GitHub's test
     merge of the pull request's current head into the base's current tip
-    changes nothing: the merge has the tip's tree. The commit is the latest of the base's last
-    50 whose subject ends with the pull request's `(#N)`, when one does.
-    GraphQL alone answers this; while its budget is spent, it is not asked.
+    changes nothing: the merge has the tip's tree. That gives `landed`, whose
+    commit is the latest of the base's last 50 whose subject ends with the
+    pull request's `(#N)`, when one does. A test merge GitHub has not computed
+    for the current tip and head, or not at all, says nothing either way: that
+    gives `testMergeStale`, so a merge is not tried again on a guess. An empty
+    result means the current test merge changes the tip: the change is not
+    there. GraphQL alone answers this; while its budget is spent, it is not asked.
     """
     merge = pull.get("potentialMergeCommit") or {}
     tip = ((pull.get("baseRef") or {}).get("target")) or {}
     parents = [parent.get("oid") for parent in (merge.get("parents") or {}).get("nodes") or []]
     tree = (tip.get("tree") or {}).get("oid")
-    # A test merge GitHub computed before the base or the head last moved says nothing.
-    if (not tip.get("oid") or parents != [tip["oid"], pull.get("headRefOid")] or not tree
-            or (merge.get("tree") or {}).get("oid") != tree):
-        return None
     named = next(
         (commit for commit in (tip.get("history") or {}).get("nodes") or []
          if str(commit.get("messageHeadline") or "").rstrip().endswith(f"(#{number})")),
         None,
-    )
-    return {"base": pull.get("baseRefName"), "tip": tip["oid"], "commit": (named or {}).get("oid"),
-            "headline": (named or {}).get("messageHeadline")}
+    ) or {}
+    found = {"base": pull.get("baseRefName"), "tip": tip.get("oid"), "commit": named.get("oid"),
+             "headline": named.get("messageHeadline")}
+    # A test merge GitHub computed before the base or the head last moved says nothing.
+    if not tip.get("oid") or not tree or parents != [tip["oid"], pull.get("headRefOid")]:
+        return {"testMergeStale": found}
+    if (merge.get("tree") or {}).get("oid") != tree:
+        return {}
+    return {"landed": found}
 
 
 def rollup_checks(gh: Gh, repo: str, oid: Any, rollup: Any) -> list[dict[str, Any]]:
@@ -676,11 +680,23 @@ def classify_pr(
                 "changes nothing, but no recent commit there names it: its change came in another way, or it "
                 "has none. Do not merge it; find where its change went before closing it or its issues"
             )
+        stale = observation.get("testMergeStale")
+        if stale:
+            named = (
+                f"; {stale.get('base')}'s commit {stale['commit']} ({stale['headline']}) names it"
+                if stale.get("commit") else ""
+            )
+            return "waiting", (
+                f"pull request remains open; GitHub has not computed its test merge of this head into "
+                f"{stale.get('base')}'s current tip yet, so whether its change is already there is unknown{named}: "
+                "do not merge it while this says so, as a merge that already landed would add an empty commit; "
+                "read it again in a minute"
+            )
         if observation.get("landedUnknown"):
             return "waiting", (
                 "pull request remains open; GraphQL is rate limited, so whether its change is already on its base "
                 "is unknown: do not merge it while this says so, as a merge that already landed would add an empty "
-                "commit; inspect again once GraphQL answers"
+                "commit; read it again once GraphQL answers"
             )
         return "waiting", "pull request remains open"
     observed = checks_by_name(observation)

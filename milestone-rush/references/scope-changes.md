@@ -7,6 +7,10 @@ regression. The stop rules in `SKILL.md` for material replanning still apply.
 
 ## Required work closed without delivery
 
+A pull request closed after `delivery-wait`'s `pr-merged` reported `landed`
+naming a commit counts as merged at that commit: check that commit on the
+default branch, and file no replacement for it.
+
 Comment on the closed item with the source and merge evidence, create a linked
 replacement through `/create-issue`, add it to the milestone, and implement the
 replacement. A closure that records a material rejected or deferred product
