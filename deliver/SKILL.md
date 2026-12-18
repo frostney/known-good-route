@@ -150,9 +150,14 @@ workflow invoked returns to its caller.
   authorized ordinary PR or complete native stack as soon as it is ready.
   Confirm the merge: the PR or stack reports merged and the remote default
   branch contains the integrated revision. After a merge call that answers
-  an error, check whether the change landed, as `git-workflow`'s
-  [Merge](../git-workflow/SKILL.md#merge) says, before retrying. A partial prefix below a required
-  fix layer is not done. A PR that is a layer of a native stack merges with
+  an error or does not report a merge, check whether the change landed, as
+  `git-workflow`'s [Merge](../git-workflow/SKILL.md#merge) says, before
+  retrying. A pull request whose `pr-merged` result is `landed` with a named
+  commit, closed as that result says, counts as merged at that commit: it is
+  the integrated revision to verify and deliver, and when its push workflows
+  did not start, start them where the workflow allows it, or report that.
+  A partial prefix below a required fix layer is not done. A PR that is a
+  layer of a native stack merges with
   its stack: while layers above it are not ready, merging it alone is the
   person's decision under the stack reference's
   [merge rules](../git-workflow/references/github-stacks.md#submit-validate-and-merge),

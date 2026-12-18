@@ -242,6 +242,10 @@ def pr_snapshot(
             snapshot["mergeable"] = mergeable
         if merge_state is not None:
             snapshot["mergeStateStatus"] = merge_state
+        if landing and state == "OPEN":
+            # Only GraphQL answers whether the change is already on the base,
+            # so an open pull request read here may have landed or not.
+            snapshot["landedUnknown"] = True
         return snapshot
 
 
@@ -671,6 +675,12 @@ def classify_pr(
                 f"the pull request is open, and merging it into {landed.get('base')}'s tip {landed['tip']} "
                 "changes nothing, but no recent commit there names it: its change came in another way, or it "
                 "has none. Do not merge it; find where its change went before closing it or its issues"
+            )
+        if observation.get("landedUnknown"):
+            return "waiting", (
+                "pull request remains open; GraphQL is rate limited, so whether its change is already on its base "
+                "is unknown: do not merge it while this says so, as a merge that already landed would add an empty "
+                "commit; inspect again once GraphQL answers"
             )
         return "waiting", "pull request remains open"
     observed = checks_by_name(observation)

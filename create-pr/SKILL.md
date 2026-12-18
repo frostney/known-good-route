@@ -169,9 +169,11 @@ readiness. Recording a walkthrough does not replace behavior testing.
     add, and judges every commit status and other app's check already on it.
     Add one `--check` per commit status or other app's check that applies,
     such as a deployment preview, so the wait also waits for one that has not
-    appeared yet. Do not build the `--check` list from the checks visible when
-    the wait starts; that set is often partial. For a dispatched run whose checks
-    do not appear on the PR, also run `wait workflow-terminal --run-id <id>
+    appeared yet. Where policy declares a check advisory, follow
+    [pr-readiness](../address-feedback/references/pr-readiness.md) instead.
+    Do not build the `--check` list from the checks visible when the wait
+    starts; that set is often partial. For a dispatched run whose checks do
+    not appear on the PR, also run `wait workflow-terminal --run-id <id>
     --head <sha>`. Passively await meaningful transitions; do not
     substitute repeated model turns for a passive wait, and report an
     unavailable host capability. Inspect failed logs and return established

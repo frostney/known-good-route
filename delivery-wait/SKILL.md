@@ -287,8 +287,8 @@ requires its own identity flags, which `--help` also lists:
     rate limited, REST names the suites but not their runs, so each one the
     listing leaves out is `unread` until GraphQL answers again. GitHub names
     a new run in its commit's check suites a moment before it serves that
-    run or its jobs, so a 404 for a run or jobs the census has just named is
-    read again until the deadline, not ended as `operational-error`; a
+    run or its jobs, so a 404 for a run or jobs the census has named is read
+    again until the deadline, not ended as `operational-error`; a
     `timed-out` reason then names the request that kept failing.
   - `--all-workflows` also judges every commit status and other app's check
     run on the head, such as Vercel's or CodeRabbit's, as if each were named:
@@ -317,7 +317,10 @@ requires its own identity flags, which `--help` also lists:
   open but its change is already on its base: GitHub's test merge of the
   current head into the base's current tip has that tip's tree, as after a
   merge call that answered an error yet put the commit on the base. A test
-  merge computed against an older tip or head says nothing.
+  merge computed against an older tip or head says nothing. Only GraphQL
+  answers this: while it is rate limited, an open pull request reports
+  `waiting` with a reason saying whether its change landed is unknown and
+  not to merge it while that holds.
 - `workflow-terminal`: `--run-id <id>`. Use it for a dispatched or other run
   whose checks do not appear on the pull request. A run keeps its commit, so
   `--head <sha>` is optional: given, it reports `invalidated` when the run is
@@ -388,7 +391,8 @@ it, since GitHub may start none. When it names none, find where the change
 went before closing anything. `invalidated` means the
 expected head, ref, or saved identity no longer matches, `timed-out` means the
 deadline passed, its reason giving what the wait still waited for and, when its
-last read failed or GitHub's budget held the next one, why it read no more, and `cancelled` means the wait was interrupted. These exit 0;
+last read failed or GitHub's budget held the next one, why it read no more, and `cancelled` means the wait was interrupted. These
+and `landed` exit 0;
 `operational-error` exits 2. `inspect` can also report `waiting`.
 
 GitHub moves a pull request's head to a pushed commit some seconds after

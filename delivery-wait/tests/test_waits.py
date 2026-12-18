@@ -1311,6 +1311,19 @@ class WaitCommandsTest(unittest.TestCase):
                 self.assertEqual(output["observation"]["mergeCommit"], merge_commit)
                 self.assertEqual(output["metrics"]["rateLimitFallbacks"], 1)
 
+    def test_pr_merged_rest_fallback_says_it_cannot_tell_whether_an_open_change_landed(self) -> None:
+        # REST does not answer whether the change is on the base, so an open
+        # pull request read through it must not look safe to merge again.
+        self.write_scenario(graphqlRateLimited=True, restPull={
+            "head": {"sha": "b111111111111111111111111111111111111111"}, "state": "open", "merged": False,
+            "merged_at": None, "merge_commit_sha": "test-merge-sha"})
+        output = self.merge_wait("inspect")
+        self.assertEqual(output["state"], "waiting", output["reason"])
+        self.assertIn("GraphQL is rate limited, so whether its change is already on its base is unknown", output["reason"])
+        self.assertIn("do not merge it while this says so", output["reason"])
+        self.assertTrue(output["observation"]["landedUnknown"])
+        self.assertNotIn("landed", output["observation"])
+
     def write_digestless_checkpoint(self, *arguments: str) -> None:
         """Leave the checkpoint a run writes when GitHub never answered."""
         self.write_scenario(transientFailures=10**6)
