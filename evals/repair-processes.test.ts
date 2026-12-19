@@ -7,6 +7,7 @@ import { ownedProcessGroup } from "./process-group.ts";
 import { atomicJson } from "./issue-receipt.ts";
 import { untilOrHang } from "./hang-guard.ts";
 const modulePath = resolve(import.meta.dir, "repair-processes.ts");
+const receiptModule = resolve(import.meta.dir, "issue-receipt.ts");
 async function waitFile(path: string) {
   await untilOrHang(() => Bun.file(path).exists(), "the fixture server's start");
   return Bun.file(path).json();
@@ -14,13 +15,15 @@ async function waitFile(path: string) {
 async function fixture(detached = true, nested = false) {
   const root = await mkdtemp(join(tmpdir(), "kgr-server-groups-")); await initializeRepairGroups(root);
   const server = join(root, "server.ts"), ready = join(root, "ready.json"), ownerPath = join(root, "owner.json");
+  // The server writes its ready file whole, so the file exists only once it parses.
   await Bun.write(server, `import {registerRepairServer} from ${JSON.stringify(modulePath)};
+import {atomicJson} from ${JSON.stringify(receiptModule)};
 while (!await Bun.file(${JSON.stringify(ownerPath)}).exists()) await Bun.sleep(10);
 try { const owner=await registerRepairServer(${JSON.stringify(root)},await Bun.file(${JSON.stringify(ownerPath)}).json());
-await Bun.write(Bun.argv[2] === "nested" ? ${JSON.stringify(ready + ".nested")} : ${JSON.stringify(ready)},JSON.stringify({owner,pid:process.pid}));
+await atomicJson(Bun.argv[2] === "nested" ? ${JSON.stringify(ready + ".nested")} : ${JSON.stringify(ready)},{owner,pid:process.pid});
 if (${nested} && Bun.argv[2] !== "nested") Bun.spawn([process.execPath,import.meta.path,"nested"],{detached:true,stdout:"ignore",stderr:"ignore"});
 setInterval(()=>{},1000);
-} catch(e) { await Bun.write(${JSON.stringify(ready)},JSON.stringify({error:String(e)})); process.exit(1); }`);
+} catch(e) { await atomicJson(${JSON.stringify(ready)},{error:String(e)}); process.exit(1); }`);
   const code = `const child=Bun.spawn([process.execPath,${JSON.stringify(server)}],{detached:${detached},stdout:"ignore",stderr:"ignore"}); setInterval(()=>{},1000);`;
   const p = Bun.spawn([process.execPath, "-e", code], { detached: true, stdout: "ignore", stderr: "ignore" });
   const owner = await ownedProcessGroup(p.pid); await atomicJson(ownerPath, owner);
