@@ -1,0 +1,872 @@
+#!/usr/bin/env python3
+"""Find merged Git worktrees that are safe to remove, and remove them with --remove.
+
+Applies ../references/merged-worktrees.md to each worktree and prints its
+outcome: removed (or, without --remove, would remove), or kept with every
+reason. Without --remove it is a dry run that changes nothing.
+
+Each PATH is the top of a checkout or a bare repository's directory:
+- a linked worktree: that worktree alone;
+- a main worktree or a bare repository: every linked worktree of the
+  repository, and with --include-clone the main worktree itself as a
+  standalone clone once no other worktree hangs off it.
+
+A worktree is merged when a pull request from its branch merged and that pull
+request's head contains its HEAD, found through `gh`; a detached worktree when
+the remote default branch contains its HEAD. One that is merged is removed
+only when both status listings are clean or regenerable, it is not locked, not
+the main worktree and not the one this helper runs in, no process uses it, and
+no file in it changed in the last day (--just-merged names a worktree this run
+merged, which is exempt from that last rule). Just before removing it, the
+helper takes every listing again and keeps the worktree when anything changed.
+It removes with `git worktree remove`, never --force, and deletes the branch
+only while it still points at the HEAD the pull request check proved merged.
+
+A registered worktree whose checkout is missing is never pruned: --remove
+locks it with LOCK_REASON, so `git gc` cannot drop it, and a later run lifts
+that lock once the checkout is back. --checkout-deleted names a missing
+checkout the caller knows was deleted; the helper then removes its entry when
+it is merged and its saved index holds nothing staged.
+
+Standard library only; needs git and an authenticated gh. Exits 0 after it ran,
+whatever it kept, and 2 on an error, such as a PATH that is not a checkout or a
+question Git or GitHub could not answer; it still reports every worktree it
+could judge, and keeps each one it could not.
+"""
+from __future__ import annotations
+
+import argparse
+from dataclasses import dataclass, field
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import time
+from urllib.parse import quote
+
+sys.dont_write_bytecode = True  # Keep installed skill trees free of __pycache__.
+
+LOCK_REASON = "merged_worktrees.py: checkout missing; locked so git gc cannot prune it"
+RECENT_SECONDS = 24 * 60 * 60
+
+# Ignored paths a project regenerates: anything under one of these directories.
+# Dependency trees are reinstalled whole, so every file in them counts.
+DEPENDENCY_DIRS = frozenset({"node_modules", "bower_components", ".venv", "venv", ".tox"})
+# Build output and tool caches: every file in them counts unless its name is
+# one that SENSITIVE matches, such as a .env file someone put in build/.
+OUTPUT_DIRS = frozenset({
+    "build", "dist", "out", "target", "coverage", ".nyc_output", ".next", ".nuxt", ".svelte-kit",
+    ".turbo", ".parcel-cache", ".vite", ".angular", ".expo", ".dart_tool", "__pycache__",
+    ".pytest_cache", ".mypy_cache", ".ruff_cache", ".hypothesis",
+})
+OUTPUT_FILE = re.compile(r"(?:.*\.tsbuildinfo|next-env\.d\.ts|.*\.py[co]|\.DS_Store|\.eslintcache)")
+SENSITIVE = re.compile(
+    r"(?i:^\.env(?:\..*)?$|\.(?:pem|key|p12|pfx|jks|keystore|kdbx|sqlite3?|db)$|^id_(?:rsa|dsa|ecdsa|ed25519)"
+    r"|\.token$|(?:^|[._-])(?:secrets?|credentials?)(?:[._-]|$))")
+# delivery-wait's own resumable state: <kind>-<digest>.json, its .lock, and the
+# temporary file it writes before replacing the state.
+WAIT_STATE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*-[0-9a-f]{12}\.json(?:\.lock)?|wait\.[^/]*\.tmp")
+# The files Git rewrites in a worktree's admin directory while someone works in it.
+ADMIN_FILES = ("HEAD", "index", "ORIG_HEAD", "logs/HEAD")
+
+
+class HelperError(Exception):
+    pass
+
+
+def environment() -> dict[str, str]:
+    env = dict(os.environ)
+    # A dry run writes nothing: no index refresh by git status, no prompts.
+    env.update(GIT_OPTIONAL_LOCKS="0", GIT_TERMINAL_PROMPT="0", LC_ALL="C")
+    env.pop("GIT_DIR", None)
+    env.pop("GIT_WORK_TREE", None)
+    env.pop("GIT_INDEX_FILE", None)
+    return env
+
+
+def run(command: list[str], cwd: str | Path | None = None, extra: dict[str, str] | None = None,
+        ok: tuple[int, ...] = (0,), stdin: bytes | None = None) -> subprocess.CompletedProcess[bytes]:
+    env = environment()
+    env.update(extra or {})
+    try:
+        result = subprocess.run(command, cwd=cwd, env=env, capture_output=True,
+                                **({"input": stdin} if stdin is not None else {"stdin": subprocess.DEVNULL}))
+    except FileNotFoundError as error:
+        raise HelperError(f"{command[0]} is not installed: {error}") from error
+    if result.returncode not in ok:
+        detail = result.stderr.decode(errors="replace").strip() or result.stdout.decode(errors="replace").strip()
+        raise HelperError(f"`{' '.join(command)}` failed ({result.returncode}): {detail}")
+    return result
+
+
+def git(cwd: str | Path, *args: str, ok: tuple[int, ...] = (0,)) -> subprocess.CompletedProcess[bytes]:
+    return run(["git", "-c", "core.quotepath=off", *args], cwd=cwd, ok=ok)
+
+
+def git_text(cwd: str | Path, *args: str) -> str:
+    return git(cwd, *args).stdout.decode().strip()
+
+
+def git_config(cwd: str | Path, key: str) -> str | None:
+    result = git(cwd, "config", "--get", key, ok=(0, 1))
+    return result.stdout.decode().strip() if result.returncode == 0 else None
+
+
+def real(path: str | Path) -> str:
+    return os.path.realpath(path)
+
+
+def inside(path: str, top: str) -> bool:
+    return path == top or path.startswith(top.rstrip("/") + "/")
+
+
+# ---------------------------------------------------------------- GitHub
+
+
+GITHUB_URL = re.compile(
+    r"^(?:(?:https?|ssh|git)://(?:[^@/]+@)?(?:www\.)?github\.com(?::\d+)?/|(?:[^@/]+@)?github\.com:)"
+    r"(?P<owner>[A-Za-z0-9-]+)/(?P<name>[A-Za-z0-9._-]+?)(?:\.git)?/?$")
+
+
+class GitHub:
+    """Answers through `gh api` and remembers each answer for the run."""
+
+    def __init__(self) -> None:
+        self.cache: dict[str, object] = {}
+
+    def get(self, path: str) -> object:
+        if path not in self.cache:
+            result = run(["gh", "api", path])
+            try:
+                self.cache[path] = json.loads(result.stdout)
+            except json.JSONDecodeError as error:
+                raise HelperError(f"gh api {path} answered no JSON: {error}") from error
+        return self.cache[path]
+
+    def repository(self, full_name: str) -> dict:
+        found = self.get(f"repos/{full_name}")
+        if not isinstance(found, dict) or not found.get("default_branch"):
+            raise HelperError(f"gh api repos/{full_name} named no default branch")
+        return found
+
+    def pulls_from(self, full_name: str, head_owner: str, branch: str) -> list[dict]:
+        found = self.get(f"repos/{full_name}/pulls?state=all&per_page=100&head={quote(f'{head_owner}:{branch}', safe='')}")
+        return found if isinstance(found, list) else []
+
+    def pulls_with(self, full_name: str, sha: str) -> list[dict]:
+        try:
+            found = self.get(f"repos/{full_name}/commits/{sha}/pulls")
+        except HelperError as error:
+            if "HTTP 422" in str(error) or "HTTP 404" in str(error):
+                return []  # GitHub has no such commit: it was never pushed there
+            raise
+        return found if isinstance(found, list) else []
+
+
+# ---------------------------------------------------------------- worktrees
+
+
+@dataclass
+class Entry:
+    path: str
+    head: str | None = None
+    branch: str | None = None  # short name
+    bare: bool = False
+    locked: str | None = None  # reason, "" when locked without one
+    prunable: bool = False
+
+
+def list_worktrees(repo: str | Path) -> list[Entry]:
+    entries: list[Entry] = []
+    current: Entry | None = None
+    for token in git(repo, "worktree", "list", "--porcelain", "-z").stdout.decode().split("\0"):
+        if token == "":
+            current = None
+            continue
+        key, _, value = token.partition(" ")
+        if key == "worktree":
+            current = Entry(value)
+            entries.append(current)
+        elif current is None:
+            continue
+        elif key == "HEAD":
+            current.head = value
+        elif key == "branch":
+            current.branch = value.removeprefix("refs/heads/")
+        elif key == "bare":
+            current.bare = True
+        elif key == "locked":
+            current.locked = value
+        elif key == "prunable":
+            current.prunable = True
+    return entries
+
+
+def admin_dir(common: str, worktree: str) -> str | None:
+    try:
+        text = Path(worktree, ".git").read_text(encoding="utf-8")
+    except OSError:
+        return None
+    if not text.startswith("gitdir: "):
+        return None
+    found = Path(text[len("gitdir: "):].strip())
+    return str(found if found.is_absolute() else Path(worktree, found))
+
+
+def admin_dir_of_missing(common: str, entry: Entry) -> str | None:
+    """The admin directory whose gitdir file names this entry's checkout."""
+    base = Path(common, "worktrees")
+    if not base.is_dir():
+        return None
+    for candidate in sorted(base.iterdir()):
+        try:
+            gitdir = Path(candidate, "gitdir").read_text(encoding="utf-8").strip()
+        except OSError:
+            continue
+        if os.path.normpath(os.path.dirname(gitdir)) == os.path.normpath(entry.path):
+            return str(candidate)
+    return None
+
+
+def missing(entry: Entry) -> bool:
+    return entry.prunable or not os.path.lexists(os.path.join(entry.path, ".git"))
+
+
+# ---------------------------------------------------------------- checks
+
+
+def status_listings(worktree: str) -> tuple[bytes, bytes]:
+    common = ("status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=none")
+    plain = git(worktree, *common).stdout
+    ignored = git(worktree, *common, "--ignored").stdout
+    return plain, ignored
+
+
+def ignored_paths(listing: bytes) -> list[str]:
+    paths, tokens = [], listing.decode(errors="surrogateescape").split("\0")
+    skip = False
+    for token in tokens:
+        if skip:
+            skip = False
+            continue
+        if len(token) < 4:
+            continue
+        code, path = token[:2], token[3:]
+        if code[0] in "RC":
+            skip = True  # the next token is the rename's source
+        if code == "!!":
+            paths.append(path)
+    return paths
+
+
+def same_bytes(first: str, second: str) -> bool:
+    try:
+        a, b = os.lstat(first), os.lstat(second)
+    except OSError:
+        return False
+    if not (stat.S_ISREG(a.st_mode) and stat.S_ISREG(b.st_mode)) or a.st_size != b.st_size:
+        return False
+    try:
+        with open(first, "rb") as left, open(second, "rb") as right:
+            while True:
+                chunk = left.read(1 << 16)
+                if chunk != right.read(1 << 16):
+                    return False
+                if not chunk:
+                    return True
+    except OSError:
+        return False
+
+
+def ignored_reason(relative: str, worktree: str, main: str | None) -> str | None:
+    """None when losing this ignored path loses nothing, else why it keeps the worktree."""
+    directory = relative.endswith("/")
+    parts = relative.rstrip("/").split("/")
+    if any(part in DEPENDENCY_DIRS for part in parts[:-1] if not directory) or (
+            directory and any(part in DEPENDENCY_DIRS | OUTPUT_DIRS for part in parts)):
+        return None
+    if directory:
+        return f"ignored {relative} hides its contents, such as a nested repository"
+    if len(parts) == 3 and parts[:2] == [".agent", "waits"] and WAIT_STATE.fullmatch(parts[2]):
+        return None
+    if not SENSITIVE.search(parts[-1]) and (
+            any(part in OUTPUT_DIRS for part in parts[:-1]) or OUTPUT_FILE.fullmatch(parts[-1])):
+        return None
+    if main is not None:
+        copy = os.path.join(main, relative)
+        target = real(copy)
+        if inside(target, real(main)) and not inside(target, real(worktree)) and same_bytes(
+                os.path.join(worktree, relative), copy):
+            return None
+    return f"ignored {relative} is not build output or a copy of the main worktree's file"
+
+
+def recent_change(top: str, admin: str | None, since: float, skip_git_dir: bool) -> str | None:
+    """The first path under TOP, or Git admin file, changed since SINCE."""
+    for name in ADMIN_FILES if admin else ():
+        try:
+            if os.lstat(os.path.join(admin, name)).st_mtime >= since:
+                return f"{name} in its Git admin directory"
+        except OSError:
+            continue
+    problems: list[str] = []
+    for directory, dirs, files in os.walk(top, onerror=lambda error: problems.append(str(error))):
+        if skip_git_dir and directory == top and ".git" in dirs:
+            dirs.remove(".git")
+        for name in [*dirs, *files, ""]:
+            path = os.path.join(directory, name) if name else directory
+            try:
+                if os.lstat(path).st_mtime >= since:
+                    return os.path.relpath(path, top)
+            except OSError as error:
+                problems.append(str(error))
+        if problems:
+            break
+    return f"cannot read all of it ({problems[0]})" if problems else None
+
+
+def open_paths() -> list[tuple[int, str, str]]:
+    """(pid, use, path) for every file a process of this user has as its cwd, executable, mapping or open file."""
+    me, found = os.getpid(), []
+    if os.path.isdir("/proc/self/fd"):
+        for pid_text in os.listdir("/proc"):
+            if not pid_text.isdigit() or int(pid_text) == me:
+                continue
+            base = f"/proc/{pid_text}"
+            for use in ("cwd", "exe", "root"):
+                try:
+                    found.append((int(pid_text), use, os.readlink(f"{base}/{use}")))
+                except OSError:
+                    pass
+            try:
+                for fd in os.listdir(f"{base}/fd"):
+                    try:
+                        found.append((int(pid_text), "open file", os.readlink(f"{base}/fd/{fd}")))
+                    except OSError:
+                        pass
+            except OSError:
+                pass
+            try:
+                with open(f"{base}/maps", encoding="utf-8", errors="surrogateescape") as maps:
+                    for line in maps:
+                        fields = line.split(None, 5)
+                        if len(fields) == 6 and fields[5].startswith("/"):
+                            found.append((int(pid_text), "mapped file", fields[5].rstrip("\n")))
+            except OSError:
+                pass
+        return found
+    if shutil.which("lsof") is None:
+        raise HelperError("cannot list running processes: no /proc and no lsof")
+    result = run(["lsof", "-n", "-P", "-w", "-F", "pfn"], ok=(0, 1))
+    pid, use = 0, "open file"
+    for line in result.stdout.decode(errors="surrogateescape").splitlines():
+        if line.startswith("p"):
+            pid = int(line[1:])
+        elif line.startswith("f"):
+            use = {"cwd": "cwd", "txt": "exe", "rtd": "root"}.get(line[1:], "open file")
+        elif line.startswith("n") and pid != me and line[1:].startswith("/"):
+            found.append((pid, use, line[1:]))
+    return found
+
+
+def process_using(top: str, processes: list[tuple[int, str, str]]) -> str | None:
+    resolved = real(top)
+    for pid, use, path in processes:
+        path = path.removesuffix(" (deleted)")
+        if inside(path, top) or inside(path, resolved):
+            return f"process {pid} uses it ({use} {path})"
+    return None
+
+
+def is_ancestor(repo: str, older: str, newer: str) -> bool | None:
+    if older == newer:
+        return True
+    code = git(repo, "merge-base", "--is-ancestor", older, newer, ok=(0, 1, 128)).returncode
+    return {0: True, 1: False}.get(code)
+
+
+# ---------------------------------------------------------------- merged
+
+
+@dataclass
+class Merge:
+    merged: bool | None
+    reason: str | None = None
+    pull_request: int | None = None
+
+
+def choose_remote(repo: str, branch: str | None) -> str | None:
+    for key in ([f"branch.{branch}.pushRemote"] if branch else []) + ["remote.pushDefault"] + (
+            [f"branch.{branch}.remote"] if branch else []):
+        value = git_config(repo, key)
+        if value and value != ".":
+            return value
+    remotes = git_text(repo, "remote").split()
+    if "origin" in remotes:
+        return "origin"
+    return remotes[0] if len(remotes) == 1 else None
+
+
+def merge_state(repo: str, entry: Entry, github: GitHub) -> Merge:
+    head, branch = entry.head, entry.branch
+    if not head:
+        return Merge(False, "it has no commit")
+    remote = choose_remote(repo, branch)
+    if remote is None:
+        return Merge(False, "it has no remote to check its pull requests on")
+    # The configured URL first, then the one insteadOf rewrites it to.
+    urls = [git_config(repo, f"remote.{remote}.url") or "",
+            run(["git", "ls-remote", "--get-url", remote], cwd=repo).stdout.decode().strip()]
+    match = next((m for m in map(GITHUB_URL.match, urls) if m), None)
+    if not match:
+        return Merge(False, f"its remote {remote} is not a GitHub repository")
+    owner, name = match["owner"], match["name"]
+    info = github.repository(f"{owner}/{name}")
+    full_name, default = info.get("full_name") or f"{owner}/{name}", info["default_branch"]
+    owner = full_name.split("/")[0]
+    if branch is None:
+        ref = f"refs/remotes/{remote}/{default}"
+        if git(repo, "rev-parse", "--verify", "-q", ref, ok=(0, 1)).returncode != 0:
+            return Merge(False, f"it is detached and {ref} is missing, so its containment is unknown")
+        if is_ancestor(repo, head, ref):
+            return Merge(True)
+        return Merge(False, f"it is detached at {head[:12]}, which {remote}/{default} does not contain")
+    merge_ref = git_config(repo, f"branch.{branch}.merge")
+    upstream = merge_ref.removeprefix("refs/heads/") if merge_ref and git_config(
+        repo, f"branch.{branch}.remote") == remote else None
+    head_branch = upstream or branch
+    if default in (branch, head_branch):
+        return Merge(False, "it is on the default branch")
+    bases = [full_name] + ([info["parent"]["full_name"]] if isinstance(info.get("parent"), dict) else [])
+
+    def own(pull: dict) -> bool:
+        repository = (pull.get("head") or {}).get("repo") or {}
+        return str(repository.get("full_name", "")).lower() == full_name.lower()
+
+    pulls = [p for base in bases for p in github.pulls_from(base, owner, head_branch)
+             if own(p) and p["head"].get("ref") == head_branch]
+    opened = sorted(p["number"] for p in pulls if p.get("state") == "open")
+    if opened:
+        return Merge(False, f"open pull request #{opened[0]} from {head_branch}")
+    merged = [p for p in pulls if p.get("merged_at")]
+    if not merged:
+        merged = [p for base in bases for p in github.pulls_with(base, head) if own(p) and p.get("merged_at")]
+    unknown = []
+    for pull in sorted(merged, key=lambda p: p["number"]):
+        contained = is_ancestor(repo, head, pull["head"]["sha"])
+        if contained:
+            return Merge(True, pull_request=pull["number"])
+        if contained is None:
+            unknown.append(pull["number"])
+    if unknown:
+        return Merge(False, f"pull request #{unknown[0]}'s head is not in this repository, so containment is unknown")
+    if merged:
+        numbers = ", ".join(f"#{p['number']}" for p in merged)
+        return Merge(False, f"HEAD {head[:12]} has commits merged pull request {numbers} does not contain")
+    return Merge(False, f"no merged pull request from {head_branch}")
+
+
+# ---------------------------------------------------------------- outcome
+
+
+@dataclass
+class Outcome:
+    path: str
+    repository: str
+    kind: str  # linked, main or clone
+    branch: str | None
+    head: str | None
+    merged: bool | None = None
+    pull_request: int | None = None
+    outcome: str = "kept"  # removed, would-remove or kept
+    reasons: list[str] = field(default_factory=list)
+    branch_outcome: str | None = None
+    lock: str | None = None
+
+    def as_json(self) -> dict:
+        return {"path": self.path, "repository": self.repository, "kind": self.kind, "branch": self.branch,
+                "head": self.head, "merged": self.merged, "pullRequest": self.pull_request,
+                "outcome": self.outcome, "reasons": self.reasons, "branchOutcome": self.branch_outcome,
+                "lock": self.lock}
+
+    def line(self) -> str:
+        detail = "; ".join(self.reasons)
+        if self.outcome != "kept":
+            detail = f"merged{f' in #{self.pull_request}' if self.pull_request else ''}"
+        extra = "; ".join(x for x in (self.lock, self.branch_outcome) if x)
+        return f"{self.outcome.replace('-', ' ')}: {self.path} ({detail}{'; ' + extra if extra else ''})"
+
+
+@dataclass
+class Snapshot:
+    status: bytes
+    ignored: bytes
+    head: str
+    branch_sha: str | None
+
+
+class Run:
+    def __init__(self, remove: bool, include_clone: bool, just_merged: list[str], deleted: list[str]) -> None:
+        self.remove, self.include_clone = remove, include_clone
+        self.just_merged = {real(p) for p in just_merged}
+        self.deleted = {os.path.normpath(os.path.abspath(p)) for p in deleted}
+        self.deleted_seen: set[str] = set()
+        self.github = GitHub()
+        self.outcomes: list[Outcome] = []
+        self.errors: list[str] = []
+        self.seen: set[str] = set()
+        self.here = real(os.getcwd())
+        self._processes: list[tuple[int, str, str]] | None = None
+
+    def processes(self, fresh: bool = False) -> list[tuple[int, str, str]]:
+        if fresh or self._processes is None:
+            self._processes = open_paths()
+        return self._processes
+
+    # -- entry points
+
+    def path(self, given: str) -> None:
+        path = os.path.abspath(given)
+        if not os.path.isdir(path):
+            raise HelperError(f"{given} is not a directory")
+        bare = git_text(path, "rev-parse", "--is-bare-repository") == "true"
+        common = git_text(path, "rev-parse", "--path-format=absolute", "--git-common-dir")
+        git_dir = git_text(path, "rev-parse", "--path-format=absolute", "--git-dir")
+        if bare:
+            if real(git_dir) != real(path):
+                raise HelperError(f"{given} is inside a bare repository; name the repository's directory")
+            self.repository(common, None, list_worktrees(path)[1:], clone=False)
+            return
+        top = git(path, "rev-parse", "--show-toplevel", ok=(0, 128))
+        if top.returncode != 0 or real(top.stdout.decode().strip()) != real(path):
+            raise HelperError(f"{given} is not the top of a checkout or a bare repository")
+        entries = list_worktrees(path)
+        main = entries[0] if entries and not entries[0].bare else None
+        if real(git_dir) != real(common):
+            mine = [e for e in entries if real(e.path) == real(path)]
+            if not mine:
+                raise HelperError(f"{given} is not listed by git worktree list")
+            self.repository(common, main, mine, clone=False)
+        else:
+            self.repository(common, main, entries[1:], clone=self.include_clone)
+
+    def repository(self, common: str, main: Entry | None, entries: list[Entry], clone: bool) -> None:
+        main_path = main.path if main else None
+        for entry in entries:
+            key = os.path.normpath(entry.path)
+            if key in self.seen:
+                continue
+            self.seen.add(key)
+            outcome = Outcome(entry.path, common, "linked", entry.branch, entry.head)
+            self.outcomes.append(outcome)
+            try:
+                if missing(entry):
+                    self.missing(common, entry, outcome)
+                else:
+                    self.linked(common, entry, main_path, outcome)
+            except HelperError as error:
+                self.errors.append(f"{entry.path}: {error}")
+                outcome.outcome = "kept"
+                outcome.reasons.append(f"could not check it: {error}")
+        if clone and main is not None:
+            key = os.path.normpath(main.path)
+            if key not in self.seen:
+                self.seen.add(key)
+                outcome = Outcome(main.path, common, "clone", main.branch, main.head)
+                self.outcomes.append(outcome)
+                try:
+                    self.clone(common, main, outcome)
+                except HelperError as error:
+                    self.errors.append(f"{main.path}: {error}")
+                    outcome.outcome = "kept"
+                    outcome.reasons.append(f"could not check it: {error}")
+
+    # -- judging
+
+    def judge(self, top: str, entry: Entry, common: str, main: str | None, admin: str | None,
+              kind: str, outcome: Outcome) -> tuple[list[str], Snapshot | None]:
+        """Every reason to keep a present checkout, and the snapshot its removal re-checks."""
+        reasons: list[str] = []
+        own_lock = entry.locked == LOCK_REASON
+        if entry.locked is not None and not own_lock:
+            reasons.append(f"locked{f' ({entry.locked})' if entry.locked else ''}")
+        if inside(self.here, real(top)):
+            reasons.append("this helper runs inside it")
+        merge = merge_state(common, entry, self.github)
+        outcome.merged, outcome.pull_request = merge.merged, merge.pull_request
+        if not merge.merged:
+            reasons.append(merge.reason or "not merged")
+            return reasons, None
+        plain, ignored = status_listings(top)
+        if plain:
+            changed = [t[3:] for t in plain.decode(errors="replace").split("\0") if len(t) > 3][:3]
+            reasons.append(f"changes or untracked files: {', '.join(changed)}")
+        kept = [why for why in (ignored_reason(p, top, main) for p in ignored_paths(ignored)) if why]
+        reasons += kept[:3] + ([f"{len(kept) - 3} more ignored paths like these"] if len(kept) > 3 else [])
+        used = process_using(top, self.processes())
+        if used:
+            reasons.append(used)
+        if real(top) not in self.just_merged:
+            changed_path = recent_change(top, admin, time.time() - RECENT_SECONDS, skip_git_dir=kind == "clone")
+            if changed_path:
+                reasons.append(f"changed in the last day: {changed_path}")
+        return reasons, Snapshot(plain, ignored, entry.head or "", self.branch_sha(common, entry.branch))
+
+    def branch_sha(self, common: str, branch: str | None) -> str | None:
+        if branch is None:
+            return None
+        result = git(common, "rev-parse", "--verify", "-q", f"refs/heads/{branch}^{{commit}}", ok=(0, 1))
+        return result.stdout.decode().strip() or None
+
+    def recheck(self, top: str, common: str, main: str | None, admin: str | None, kind: str,
+                before: Snapshot, branch: str | None) -> str | None:
+        """Why the checkout no longer matches its check, or None."""
+        entries = {os.path.normpath(e.path): e for e in list_worktrees(common)}
+        entry = entries.get(os.path.normpath(top))
+        if entry is None or missing(entry):
+            return "it is no longer a registered, present worktree"
+        if entry.locked is not None and entry.locked != LOCK_REASON:
+            return "it was locked"
+        if entry.head != before.head or entry.branch != branch:
+            return "its HEAD or branch moved"
+        if self.branch_sha(common, branch) != before.branch_sha:
+            return "its branch moved"
+        if status_listings(top) != (before.status, before.ignored):
+            return "its status changed"
+        for relative in ignored_paths(before.ignored):
+            if ignored_reason(relative, top, main):
+                return f"its ignored {relative} changed"
+        used = process_using(top, self.processes(fresh=True))
+        if used:
+            return used
+        if real(top) not in self.just_merged:
+            changed = recent_change(top, admin, time.time() - RECENT_SECONDS, skip_git_dir=kind == "clone")
+            if changed:
+                return f"it changed: {changed}"
+        return None
+
+    def lift_own_lock(self, common: str, entry: Entry, outcome: Outcome) -> None:
+        if entry.locked != LOCK_REASON:
+            return
+        if self.remove:
+            git(common, "worktree", "unlock", entry.path)
+            outcome.lock = "unlocked: its checkout is back"
+        else:
+            outcome.lock = "would unlock: its checkout is back"
+
+    def linked(self, common: str, entry: Entry, main: str | None, outcome: Outcome) -> None:
+        self.lift_own_lock(common, entry, outcome)
+        admin = admin_dir(common, entry.path)
+        reasons, snapshot = self.judge(entry.path, entry, common, main, admin, "linked", outcome)
+        if reasons or snapshot is None:
+            outcome.reasons = reasons
+            return
+        if not self.remove:
+            outcome.outcome = "would-remove"
+            if entry.branch:
+                outcome.branch_outcome = f"would delete branch {entry.branch} if it still points at {snapshot.head[:12]}"
+            return
+        changed = self.recheck(entry.path, common, main, admin, "linked", snapshot, entry.branch)
+        if changed:
+            outcome.reasons = [f"changed after its check: {changed}"]
+            return
+        git(common, "-c", "status.showUntrackedFiles=all", "worktree", "remove", entry.path)
+        outcome.outcome = "removed"
+        self.delete_branch(common, entry.branch, snapshot.head, outcome)
+
+    def delete_branch(self, common: str, branch: str | None, proven: str, outcome: Outcome) -> None:
+        if branch is None:
+            return
+        outcome.branch_outcome = delete_branch_if_unmoved(common, branch, proven)
+
+    def missing(self, common: str, entry: Entry, outcome: Outcome) -> None:
+        key = os.path.normpath(entry.path)
+        if key in self.deleted:
+            self.deleted_seen.add(key)
+            self.deleted_checkout(common, entry, outcome)
+            return
+        outcome.reasons.append("its checkout is missing, with no evidence that it was deleted")
+        if entry.locked is not None:
+            outcome.lock = f"locked{f' ({entry.locked})' if entry.locked else ''}"
+        elif self.remove:
+            git(common, "worktree", "lock", "--reason", LOCK_REASON, entry.path)
+            outcome.lock = "locked it so git gc cannot prune it"
+        else:
+            outcome.lock = "would lock it so git gc cannot prune it"
+
+    def deleted_checkout(self, common: str, entry: Entry, outcome: Outcome) -> None:
+        if entry.locked is not None and entry.locked != LOCK_REASON:
+            outcome.reasons.append(f"its checkout is missing and it is locked ({entry.locked})")
+            return
+        merge = merge_state(common, entry, self.github)
+        outcome.merged, outcome.pull_request = merge.merged, merge.pull_request
+        if not merge.merged:
+            outcome.reasons.append(merge.reason or "not merged")
+            return
+        admin = admin_dir_of_missing(common, entry)
+        index = os.path.join(admin, "index") if admin else None
+        if index is None or not os.path.isfile(index):
+            outcome.reasons.append("its saved index is missing, so what it staged is unknown")
+            return
+        staged = run(["git", "diff-index", "--cached", "--quiet", entry.head or "HEAD"], cwd=common,
+                     extra={"GIT_INDEX_FILE": index}, ok=(0, 1)).returncode
+        if staged != 0:
+            outcome.reasons.append("its saved index holds staged changes")
+            return
+        if not self.remove:
+            outcome.outcome = "would-remove"
+            if entry.locked == LOCK_REASON:
+                outcome.lock = "would unlock it first"
+            return
+        if entry.locked == LOCK_REASON:
+            git(common, "worktree", "unlock", entry.path)
+            outcome.lock = "unlocked it first"
+        git(common, "worktree", "remove", entry.path)
+        outcome.outcome = "removed"
+        self.delete_branch(common, entry.branch, entry.head or "", outcome)
+
+    def clone(self, common: str, main: Entry, outcome: Outcome) -> None:
+        top = main.path
+        others = [e.path for e in list_worktrees(common)[1:]]
+        if others:
+            outcome.reasons.append(f"other worktrees hang off it: {', '.join(others[:3])}")
+            return
+        if real(common) != real(os.path.join(top, ".git")):
+            outcome.reasons.append("its Git directory is outside it")
+            return
+        reasons, snapshot = self.judge(top, main, common, None, common, "clone", outcome)
+        if snapshot is not None:
+            reasons += self.clone_reasons(common, top, outcome)
+        if reasons or snapshot is None:
+            outcome.reasons = reasons
+            return
+        if not self.remove:
+            outcome.outcome = "would-remove"
+            return
+        changed = self.recheck(top, common, None, common, "clone", snapshot, main.branch) or (
+            "; ".join(self.clone_reasons(common, top, outcome)) or None)
+        if changed:
+            outcome.reasons = [f"changed after its check: {changed}"]
+            return
+        parked = os.path.join(os.path.dirname(top), f".{os.path.basename(top)}.removing-{os.getpid()}")
+        os.rename(top, parked)
+        outcome.outcome = "removed"
+        try:
+            shutil.rmtree(parked)
+        except OSError as error:
+            raise HelperError(f"moved it to {parked} but could not delete all of it: {error}") from error
+
+    def clone_reasons(self, common: str, top: str, outcome: Outcome) -> list[str]:
+        """What a standalone clone would lose: commits no remote or merged pull request has, or its users."""
+        safe: list[str] = []
+        for remote in git_text(common, "remote").split():
+            listing = git(common, "ls-remote", remote).stdout.decode().splitlines()
+            for line in listing:
+                sha = line.split("\t", 1)[0]
+                if git(common, "cat-file", "-e", f"{sha}^{{commit}}", ok=(0, 1, 128)).returncode == 0:
+                    safe.append(sha)
+        if outcome.head:
+            safe.append(outcome.head)  # merged: its pull request's head contains it
+        refs = git(common, "for-each-ref", "--format=%(refname)%00%(objectname)%00%(objecttype)%00%(*objecttype)")
+        local: list[tuple[str, str]] = []
+        for line in refs.stdout.decode().splitlines():
+            name, sha, kind, peeled = line.split("\0")
+            if name.startswith("refs/remotes/"):
+                continue
+            if (peeled or kind) != "commit":
+                return [f"{name} points at a {(peeled or kind)}, not a commit"]
+            local.append((name, sha))
+        reasons = []
+        for name, sha in local:
+            # --not on the command line does not reach revisions read from stdin, so each is ^-prefixed.
+            spare = run(["git", "rev-list", "--max-count=1", sha, "--stdin"], cwd=common,
+                        stdin="".join(f"^{tip}\n" for tip in safe).encode())
+            if spare.stdout.strip():
+                reasons.append(f"{name} has commits that no remote branch or merged pull request has")
+                break
+        users = self.remote_users(top)
+        if users:
+            reasons.append(f"{users[0]} uses it as a remote")
+        return reasons
+
+    def remote_users(self, top: str) -> list[str]:
+        """Checkouts beside TOP whose remotes point at it."""
+        targets = {real(top), real(os.path.join(top, ".git"))}
+        users = []
+        parent = os.path.dirname(os.path.normpath(top))
+        try:
+            siblings = sorted(os.listdir(parent))
+        except OSError:
+            return []
+        for name in siblings:
+            candidate = os.path.join(parent, name)
+            if real(candidate) == real(top) or not os.path.lexists(os.path.join(candidate, ".git")):
+                continue
+            result = git(candidate, "config", "--get-regexp", r"^remote\..*\.url$", ok=(0, 1, 128))
+            for line in result.stdout.decode().splitlines():
+                url = line.split(" ", 1)[-1].removeprefix("file://")
+                if "://" in url or (":" in url and not url.startswith("/")):
+                    continue
+                if real(os.path.join(candidate, url)) in targets:
+                    users.append(candidate)
+                    break
+        return users
+
+
+def delete_branch_if_unmoved(repo: str, branch: str, proven: str) -> str:
+    """Delete BRANCH only while it still points at PROVEN, the HEAD the pull request check proved merged."""
+    found = git(repo, "rev-parse", "--verify", "-q", f"refs/heads/{branch}^{{commit}}", ok=(0, 1))
+    now = found.stdout.decode().strip()
+    if not now:
+        return f"branch {branch} is already gone"
+    if now != proven:
+        return f"kept branch {branch}: it moved to {now[:12]} after the check"
+    result = git(repo, "branch", "-D", branch, ok=(0, 1))
+    if result.returncode != 0:
+        return f"kept branch {branch}: {result.stderr.decode(errors='replace').strip()}"
+    return f"deleted branch {branch}"
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Remove merged Git worktrees that are safe to remove; without --remove, a dry run.",
+        epilog="Exits 0 after it ran, whatever it kept, and 2 on an error.")
+    parser.add_argument("paths", nargs="+", metavar="PATH",
+                        help="a linked worktree (judge it alone), or a main worktree or bare repository "
+                             "(judge every linked worktree)")
+    parser.add_argument("--remove", action="store_true", help="remove what is safe; otherwise change nothing")
+    parser.add_argument("--json", action="store_true", help="print one JSON document")
+    parser.add_argument("--include-clone", action="store_true",
+                        help="also judge a main worktree PATH as a standalone clone and remove it whole")
+    parser.add_argument("--just-merged", action="append", default=[], metavar="WORKTREE",
+                        help="a worktree this run just merged: exempt from the no-change-in-a-day rule")
+    parser.add_argument("--checkout-deleted", action="append", default=[], metavar="WORKTREE",
+                        help="a registered worktree whose checkout the caller knows was deleted")
+    args = parser.parse_args(argv)
+    job = Run(args.remove, args.include_clone, args.just_merged, args.checkout_deleted)
+    for given in args.paths:
+        try:
+            job.path(given)
+        except HelperError as error:
+            job.errors.append(f"{given}: {error}")
+    for path in sorted(job.deleted - job.deleted_seen):
+        job.errors.append(f"--checkout-deleted {path}: no registered worktree with a missing checkout there")
+    if args.json:
+        print(json.dumps({"dryRun": not args.remove, "worktrees": [o.as_json() for o in job.outcomes],
+                          "errors": job.errors}, indent=2))
+    else:
+        for outcome in job.outcomes:
+            print(outcome.line())
+        if not job.outcomes and not job.errors:
+            print("no worktrees to judge")
+        for error in job.errors:
+            print(f"error: {error}", file=sys.stderr)
+    return 2 if job.errors else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

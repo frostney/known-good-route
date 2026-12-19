@@ -1,8 +1,44 @@
 # Merged worktrees
 
 Remove every merged worktree that is safe to remove, whichever run created it,
-and keep everything else. List the repository's worktrees with
-`git worktree list --porcelain` and decide each one separately.
+and keep everything else. The rules below decide each worktree separately;
+[scripts/merged_worktrees.py](../scripts/merged_worktrees.py) applies them.
+
+## Run the helper
+
+Run it with Python 3.11 or newer from this installed skill, using its actual
+installed path, from a directory outside every worktree it should remove,
+such as the main worktree:
+
+```sh
+python3 /path/to/git-workflow/scripts/merged_worktrees.py --remove [--just-merged WORKTREE] PATH...
+```
+
+- Each PATH is the top of a checkout or a bare repository's directory. A
+  linked worktree judges that worktree alone; a main worktree or a bare
+  repository judges every linked worktree of the repository. Pass the
+  repository's main worktree to cover them all.
+- Without `--remove` it is a dry run that changes nothing.
+- `--just-merged WORKTREE` names a worktree this run merged, which is exempt
+  from the no-change-in-a-day rule below.
+- `--checkout-deleted WORKTREE` names a registered worktree whose checkout is
+  missing and that you have positive evidence was deleted, as
+  [Remove, lock and report](#remove-lock-and-report) defines it.
+- `--include-clone` also judges a main worktree PATH as a standalone clone
+  and deletes it whole, under the same rules and only when no other worktree
+  hangs off it, every commit of its local refs, stash included, is on a
+  remote branch or in the merged pull request's head, and no checkout beside
+  it uses it as a remote.
+- `--json` prints one document: `worktrees`, one object per worktree with its
+  `path`, `outcome` (`removed`, `would-remove` or `kept`), `reasons`,
+  `merged`, `pullRequest`, `branchOutcome` and `lock`, and `errors`.
+
+It exits 0 after it ran, whatever it kept, and 2 on an error, such as a PATH
+that is not a checkout's top or a question Git or GitHub could not answer; it
+still judges every other worktree and keeps each one it could not judge. Fix
+the cause each error names and run it again. Report every worktree it kept
+with its reasons, and every branch it kept. It keeps the worktree it runs in
+and any a process uses, so a session never removes the worktree it works in.
 
 ## Merged
 
@@ -24,26 +60,46 @@ A merged worktree is safe to remove only when all of these hold:
   changes and no untracked files. Name `--untracked-files=all`: a
   `status.showUntrackedFiles=no` setting otherwise hides untracked files.
 - Every ignored file, listed one by one with
-  `git status --porcelain --ignored --untracked-files=all`, is dependency or
-  build output the project regenerates. Without `--untracked-files=all` an
-  ignored directory shows as one line, so a new `.env` inside `build/` does
-  not show. `git worktree remove` deletes ignored files without asking, so an
-  ignored `.env` file, local database, credential or `.agent/` note keeps the
-  worktree. An entry that still ends in `/`, such as a nested repository,
-  hides its contents: look inside it, and keep the worktree unless it is
-  build output too.
+  `git status --porcelain --ignored --untracked-files=all`, is one whose loss
+  loses nothing. Without `--untracked-files=all` an ignored directory shows as
+  one line, so a new `.env` inside `build/` does not show.
+  `git worktree remove` deletes ignored files without asking, so any other
+  ignored file, such as an `.env` file, local database, credential or
+  `.agent/` note, keeps the worktree. An ignored file loses nothing when it is:
+  - inside a dependency directory (`node_modules`, `bower_components`,
+    `.venv`, `venv` or `.tox`);
+  - inside a build output or tool cache directory (`build`, `dist`, `out`,
+    `target`, `coverage`, `.nyc_output`, `.next`, `.nuxt`, `.svelte-kit`,
+    `.turbo`, `.parcel-cache`, `.vite`, `.angular`, `.expo`, `.dart_tool`,
+    `__pycache__`, `.pytest_cache`, `.mypy_cache`, `.ruff_cache` or
+    `.hypothesis`), or a generated file (`*.tsbuildinfo`, `next-env.d.ts`,
+    `*.pyc`, `*.pyo`, `.DS_Store` or `.eslintcache`), unless its name marks a
+    secret or local data: `.env*`, a key, certificate or keystore, `*.token`,
+    a `secret` or `credential` name, or a `*.db` or `*.sqlite` database;
+  - `delivery-wait`'s own state in `.agent/waits/` (`<kind>-<digest>.json`,
+    its `.lock` and its `wait.*.tmp`), which says nothing once the pull
+    request merged. Every other `.agent/` file keeps the worktree;
+  - a regular file byte for byte the same as the regular file at the same
+    path in the repository's main worktree, such as an `.env.local` copied
+    into each new worktree: the main worktree keeps those bytes.
+
+  An entry that still ends in `/`, such as a nested repository, hides its
+  contents and keeps the worktree unless it is inside one of those
+  directories.
 - It is not locked, and it is neither the main worktree nor the one this
   session is in.
 - No running process uses it as its working directory, runs an executable from
-  it, or holds a file in it open.
-- No file in it changed in the last day, unless this run just merged it:
-  another session may have created it for new work and be between commands.
+  it, maps a file from it, or holds a file in it open.
+- No file or directory in it, and none of the `HEAD`, `index`, `ORIG_HEAD` and
+  `logs/HEAD` files in its Git admin directory, changed in the last day, unless
+  this run just merged it: another session may have created it for new work
+  and be between commands.
 
 ## Remove, lock and report
 
-- Keep the two status listings and the HEAD of each safe worktree from your
-  check. Just before removing it, take them again; when anything differs or a
-  condition above no longer holds, keep it. Then remove it with
+- Keep the two status listings, the HEAD and the branch of each safe worktree
+  from your check. Just before removing it, take them again; when anything
+  differs or a condition above no longer holds, keep it. Then remove it with
   `git -c status.showUntrackedFiles=all worktree remove <path>`, without
   `--force`. The removal refuses tracked changes and untracked files only,
   and only those its status shows: it deletes ignored files and removes a
@@ -76,11 +132,13 @@ A merged worktree is safe to remove only when all of these hold:
   `git worktree lock --reason`, and do it before the first fetch, pull or
   fast-forward of the run: automatic maintenance any of them can start runs
   `git gc`, which prunes unlocked missing entries older than
-  `gc.worktreePruneExpire` (three months by default).
+  `gc.worktreePruneExpire` (three months by default). The helper locks with
+  its own reason, and lifts only a lock with that reason once the checkout is
+  back; every other lock stays.
 - Keep every other worktree and report each with its reason: an open or
   unmerged pull request, commits no merged pull request contains, changes,
-  ignored files that are not build output, a lock, a running process, recent
-  changes, a moved HEAD or branch, or a missing checkout with no evidence that
-  it was deleted.
+  ignored files that are not regenerable or copies, a lock, a running
+  process, recent changes, a moved HEAD or branch, or a missing checkout with
+  no evidence that it was deleted.
 - A checkout that must stay, such as a build tree that scripts run from, is
   locked with `git worktree lock --reason`.
