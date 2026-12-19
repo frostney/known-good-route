@@ -21,12 +21,15 @@ python3 /path/to/git-workflow/scripts/merged_worktrees.py --remove [--just-merge
 - A PATH whose `.git` is a symlink or gitfile to another clone's `.git`
   directory, which makes git list that clone as its main worktree, is kept
   with the reason that its repository's main checkout is elsewhere, and
-  nothing else is judged. So is a PATH whose `.git` names a worktree entry
-  that git lists for another checkout. A repository whose Git directory is
-  not named `.git`, such as a `git clone --separate-git-dir` clone, is listed
-  by that directory, so git and the helper cannot tell its checkout from
-  another folder whose `.git` names it: any such folder is judged as the
-  repository's checkout.
+  nothing else is judged. A PATH whose `.git` names a worktree entry that
+  git lists for another checkout is kept too, with the reason that its `.git`
+  names that checkout's entry. A separate Git directory (`git clone
+  --separate-git-dir`) is listed by its own path, or by its parent folder
+  when it is named `.git`, and git and the helper cannot tell a folder that
+  links to it from its checkout: with any other name, every such folder is
+  judged as the repository's checkout; named `.git`, every such folder is
+  kept as one whose main checkout is elsewhere, and its worktrees are not
+  judged.
 - Without `--remove` it is a dry run that changes nothing.
 - `--just-merged WORKTREE` names a worktree this run merged, which is exempt
   from the no-change-in-a-day rule below.
@@ -131,8 +134,9 @@ A merged worktree is safe to remove only when all of these hold:
   file, so a checkout copied, or moved with its drive, can name an entry git
   lists for another checkout, and removing it would take that entry.
   Git keeps one `gitdir` file per entry, so a second checkout whose `.git`
-  names the same entry is invisible to git and to the helper: removing the
-  checkout git lists takes the entry the other one needs. A caller that finds
+  names the same entry is invisible to git, and to the helper when it judges
+  the repository from its main checkout or the checkout git lists: removing
+  that checkout takes the entry the other one needs. A caller that finds
   checkouts by scanning folders keeps every checkout whose `.git` names the
   same Git directory or worktree entry as another one it found.
 - No running process uses it as its working directory, runs an executable from

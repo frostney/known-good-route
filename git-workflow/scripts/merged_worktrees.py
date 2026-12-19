@@ -10,8 +10,8 @@ worktree judges that worktree alone; a main worktree or a bare repository
 judges every linked worktree of the repository, and with --include-clone the
 main worktree itself as a standalone clone. A PATH whose .git links to another
 checkout's Git directory or worktree entry is kept, and nothing else is judged.
-Git lists a --separate-git-dir repository by its Git directory, so any folder
-whose .git names that directory is judged as the repository's checkout.
+Git cannot tell a --separate-git-dir checkout from another folder linking to
+its Git directory; the reference says how the helper judges each.
 
 Standard library only; needs git and an authenticated gh. Exits 0 after it ran,
 whatever it kept, and 2 on an error; it still reports every worktree, keeping
