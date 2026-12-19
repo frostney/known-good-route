@@ -71,6 +71,9 @@ SENSITIVE = re.compile(
 # delivery-wait's own resumable state: <kind>-<digest>.json, its .lock, and the
 # temporary file it writes before replacing the state.
 WAIT_STATE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*-[0-9a-f]{12}\.json(?:\.lock)?|wait\.[^/]*\.tmp")
+# A repository's own list of ignored paths it regenerates, read from the checkout's HEAD commit:
+# {"regenerable": ["dir/", "file"]}, each relative to the repository's top.
+REGENERABLE_CONFIG = ".github/merged-worktrees.json"
 # The files Git rewrites in a worktree's admin directory while someone works in it.
 ADMIN_FILES = ("HEAD", "index", "ORIG_HEAD", "logs/HEAD")
 
@@ -317,7 +320,25 @@ def same_bytes(first: str, second: str) -> bool:
         return False
 
 
-def ignored_reason(relative: str, worktree: str, main: str | None) -> str | None:
+def declared_regenerable(top: str) -> tuple[list[str], str | None]:
+    """The paths REGENERABLE_CONFIG at TOP's HEAD declares, and why it is unusable when it is."""
+    found = git(top, "show", f"HEAD:{REGENERABLE_CONFIG}", ok=(0, 128))
+    if found.returncode != 0:
+        return [], None
+    try:
+        entries = json.loads(found.stdout).get("regenerable")
+        if not isinstance(entries, list) or not all(isinstance(e, str) and e for e in entries):
+            raise ValueError('"regenerable" must be a list of paths')
+    except (ValueError, AttributeError) as error:
+        return [], f"its {REGENERABLE_CONFIG} is not usable: {error}"
+    for entry in entries:
+        parts = entry.rstrip("/").split("/")
+        if entry.startswith("/") or ".." in parts or "" in parts or "." in parts or parts[0] == ".agent":
+            return [], f"its {REGENERABLE_CONFIG} names {entry}, which is not a relative path outside .agent/"
+    return entries, None
+
+
+def ignored_reason(relative: str, worktree: str, main: str | None, declared: list[str] = ()) -> str | None:
     """None when losing this ignored path loses nothing, else why it keeps the worktree."""
     directory = relative.endswith("/")
     parts = relative.rstrip("/").split("/")
@@ -330,7 +351,8 @@ def ignored_reason(relative: str, worktree: str, main: str | None) -> str | None
             return None
         return f"ignored {relative} is an agent's note"
     if not any(SENSITIVE.search(part) for part in parts) and (
-            any(part in OUTPUT_DIRS for part in parts[:-1]) or OUTPUT_FILE.fullmatch(parts[-1])):
+            any(part in OUTPUT_DIRS for part in parts[:-1]) or OUTPUT_FILE.fullmatch(parts[-1])
+            or any(relative == d or (d.endswith("/") and relative.startswith(d)) for d in declared)):
         return None
     if main is not None:
         copy = os.path.join(main, relative)
@@ -652,10 +674,13 @@ class Run:
             return reasons, None
         plain, ignored = status_listings(top)
         reasons += hidden_work(top, admin if kind == "linked" else None, kind)
+        declared, unusable = declared_regenerable(top)
+        if unusable:
+            reasons.append(unusable)
         if plain:
             changed = [t[3:] for t in plain.decode(errors="replace").split("\0") if len(t) > 3][:3]
             reasons.append(f"changes or untracked files: {', '.join(changed)}")
-        kept = [why for why in (ignored_reason(p, top, main) for p in ignored_paths(ignored)) if why]
+        kept = [why for why in (ignored_reason(p, top, main, declared) for p in ignored_paths(ignored)) if why]
         reasons += kept[:3] + ([f"{len(kept) - 3} more ignored paths like these"] if len(kept) > 3 else [])
         used = process_using(top, self.processes())
         if used:
@@ -690,8 +715,11 @@ class Run:
         hidden = hidden_work(top, admin if kind == "linked" else None, kind)
         if hidden:
             return hidden[0]
+        declared, unusable = declared_regenerable(top)
+        if unusable:
+            return unusable
         for relative in ignored_paths(before.ignored):
-            if ignored_reason(relative, top, main):
+            if ignored_reason(relative, top, main, declared):
                 return f"its ignored {relative} changed"
         used = process_using(top, self.processes(fresh=True))
         if used:

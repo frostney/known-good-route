@@ -87,6 +87,13 @@ A merged worktree is safe to remove only when all of these hold:
     (`*.pem`, `*.key`, `*.crt`, `*.cer`, `*.der`, `*.p12`, `*.pfx`, `*.jks`,
     `*.keystore`, `*.kdbx`), `*.token`, any name containing `secret` or
     `credential`, or a `*.db` or `*.sqlite` database;
+  - a path the repository declares regenerable in
+    `.github/merged-worktrees.json` at the worktree's HEAD, as
+    `{"regenerable": ["dir/", "file"]}`: an entry ending in `/` covers what
+    is inside that directory, any other entry that one file, both relative
+    to the repository's top. The same secret names keep it, and a
+    declaration naming `.agent/` or a path outside the repository keeps the
+    worktree;
   - `delivery-wait`'s own state in `.agent/waits/` (`<kind>-<digest>.json`,
     its `.lock` and its `wait.*.tmp`), which says nothing once the pull
     request merged. Every other `.agent/` file keeps the worktree;

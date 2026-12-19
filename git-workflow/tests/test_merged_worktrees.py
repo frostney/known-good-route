@@ -243,6 +243,37 @@ class RemovalTests(Fixture):
         self.assertEqual(report["by"]["waited"]["outcome"], "removed", report)
         self.assertFalse(path.exists())
 
+    def test_a_repository_declares_what_else_it_regenerates(self):
+        path, _ = self.worktree("declared", "lane/declared", commit=False)
+        (path / ".github").mkdir()
+        (path / ".github/merged-worktrees.json").write_text('{"regenerable": [".pkg/", "pkg.cfg"]}')
+        (path / ".gitignore").write_text((path / ".gitignore").read_text() + ".pkg/\npkg.cfg\n")
+        self.git(path, "add", ".")
+        self.git(path, "commit", "-q", "-m", "declare")
+        self.pull("lane/declared", self.git(path, "rev-parse", "HEAD"))
+        (path / ".pkg/archives").mkdir(parents=True)
+        (path / ".pkg/archives/cli-1.0.tar.gz").write_text("x")
+        (path / "pkg.cfg").write_text("x")
+        self.age_all()
+        self.assertEqual(self.helper(str(self.main))["by"]["declared"]["outcome"], "would-remove")
+        (path / ".pkg/.env").write_text("TOKEN=1\n")
+        self.age_all()
+        report = self.helper("--remove", str(self.main))
+        self.assertEqual(report["by"]["declared"]["reasons"],
+                         ["ignored .pkg/.env is not build output or a copy of the main worktree's file"])
+
+    def test_an_unusable_declaration_keeps_the_worktree(self):
+        path, _ = self.worktree("misdeclared", "lane/misdeclared", commit=False)
+        (path / ".github").mkdir()
+        (path / ".github/merged-worktrees.json").write_text('{"regenerable": [".agent/"]}')
+        self.git(path, "add", ".")
+        self.git(path, "commit", "-q", "-m", "declare")
+        self.pull("lane/misdeclared", self.git(path, "rev-parse", "HEAD"))
+        self.age_all()
+        report = self.helper("--remove", str(self.main))
+        self.assertEqual(report["by"]["misdeclared"]["reasons"],
+                         ["its .github/merged-worktrees.json names .agent/, which is not a relative path outside .agent/"])
+
     def test_an_ignored_file_identical_to_the_main_worktrees_is_a_copy(self):
         path, _, _ = self.merged("copied")
         (self.main / ".env.local").write_text("TOKEN=1\n")
