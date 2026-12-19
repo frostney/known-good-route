@@ -41,15 +41,15 @@ def not_found(error: WaitError) -> bool:
     """Whether GitHub answered ERROR's request that what it names does not exist.
 
     A rate limit, a REST hold or a transient failure is never that answer,
-    whatever its message says: a hold names the time it ends, which can
-    contain the digits 404.
+    whatever its message says. Otherwise the status decides; an error without
+    one counts only when its text says "not found", never for the digits 404,
+    which a hold's end time can contain.
     """
     if isinstance(error, (RateLimited, TransientError)):
         return False
     if getattr(error, "status", None) is not None:
         return error.status == 404
-    detail = str(getattr(error, "detail", error)).lower()
-    return re.search(r"\bhttp 404\b", detail) is not None or "not found" in detail
+    return "not found" in str(getattr(error, "detail", error)).lower()
 
 
 class RateLimited(WaitError):

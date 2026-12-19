@@ -3034,7 +3034,10 @@ class WaitCommandsTest(unittest.TestCase):
 
     def test_graphql_wait_recovers_while_rest_is_held_and_honours_hold_for_rest_fallback(self) -> None:
         head = "b111111111111111111111111111111111111111"
-        reset = time.time() + 3600
+        # The retry-after hold names the time it ends; this one ends at .404000 seconds,
+        # which a status-less error once read as GitHub answering 404 (#281).
+        reset = int(time.time()) + 3600 + 0.404
+        self.assertIn("404", kgr_github.timestamp(reset))
         fallback_cases = (
             (
                 "pr-merged",
@@ -3077,41 +3080,10 @@ class WaitCommandsTest(unittest.TestCase):
                         DELIVERY, "wait", *flags, "--deadline", deadline, "--interval", "0.05", "--state", str(state),
                     )
                     self.assertEqual(output["state"], "satisfied", output["reason"])
-                    self.assertGreaterEqual(output["metrics"]["retries"], 2)
+                    # Each held REST fallback is retried; none stands for a missing tag or release.
+                    self.assertEqual(output["metrics"]["retries"], 2)
+                    self.assertEqual(output["metrics"]["observations"], 1)
                     self.assertEqual(len(self.rest_requests()), 0)
-
-    def test_a_rest_hold_whose_end_reads_404_is_retried_not_taken_for_a_missing_tag(self) -> None:
-        head = "b111111111111111111111111111111111111111"
-        # The hold names the time it ends; this one ends at .404000 seconds.
-        reset = int(time.time()) + 3600 + 0.404
-        self.assertIn("404", kgr_github.timestamp(reset))
-        limits = {"core": None, "limit": None, "window": {}, "retryAt": reset}
-        cases = (
-            ("tag-target", [], {"tag": {"ref": {"target": {"oid": head}}, "release": None}}, []),
-            ("release-assets", ["app.tar.gz"],
-             {"tag": {"ref": {"target": {"oid": head}}, "release": {"isDraft": False, "isPrerelease": False, "url": "https://example.invalid/r", "releaseAssets": {"nodes": [{"name": "app.tar.gz"}], "pageInfo": {"hasNextPage": False}}}}},
-             ["--asset", "app.tar.gz"]),
-        )
-        for kind, assets, scenario, extra in cases:
-            with self.subTest(kind=kind):
-                self.counter.unlink(missing_ok=True)
-                self.write_scenario(**scenario, graphqlRateLimited=True, graphqlRateLimitedAttempts=2)
-                identity = {"repo": "owner/repo", "pr": None, "head": head, "runId": None, "tag": "v1.0.0", "checks": [], "assets": assets}
-                state = self.directory / f"hold-404-{kind}.json"
-                state.write_text(json.dumps({
-                    "schemaVersion": 1, "kind": kind, "identity": identity,
-                    "observation": {}, "digest": None, "githubLimits": limits,
-                }))
-                deadline = (datetime.now(timezone.utc) + timedelta(seconds=STARTUP_ROOM)).isoformat()
-                _, output = self.run_json(
-                    DELIVERY, "wait", kind, "--repo", "owner/repo", "--tag", "v1.0.0", "--head", head, *extra,
-                    "--deadline", deadline, "--interval", "0.05", "--state", str(state),
-                )
-                self.assertEqual(output["state"], "satisfied", output["reason"])
-                # The held REST fallback is retried; it never stands for a missing tag or release.
-                self.assertEqual(output["metrics"]["retries"], 2)
-                self.assertEqual(output["metrics"]["observations"], 1)
-                self.assertEqual(len(self.rest_requests()), 0)
 
     def test_lagging_head_recovers_via_graphql_while_rest_is_held(self) -> None:
         head = "b111111111111111111111111111111111111111"
@@ -5081,9 +5053,9 @@ class WaitCommandsTest(unittest.TestCase):
         with self.assertRaises(kgr_github.WaitError) as caught:
             kgr_github.Gh.fail(failed, status=500, request="GET repos/owner/repo/compare/a404...b404")
         self.assertFalse(kgr_github.not_found(caught.exception))
-        # Nor is a message without a status that only contains the digits, such as a REST hold's end.
+        # Without a status, only the words count, never the digits, such as in a REST hold's end.
         self.assertFalse(kgr_github.not_found(kgr_github.WaitError("gh: took 404123 microseconds")))
-        self.assertTrue(kgr_github.not_found(kgr_github.WaitError("gh: HTTP 404")))
+        self.assertTrue(kgr_github.not_found(kgr_github.WaitError("gh: Not Found")))
         # A rate limit or a transient failure never says what exists.
         self.assertFalse(kgr_github.not_found(kgr_github.RateLimited("GitHub REST retry-after holds requests until 2026-12-19T14:52:31.404000Z")))
         self.assertFalse(kgr_github.not_found(kgr_github.TransientError("GitHub does not serve run 101 yet: Not Found", status=404)))
