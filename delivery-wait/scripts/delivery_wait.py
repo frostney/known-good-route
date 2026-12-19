@@ -830,8 +830,9 @@ def workflow_events(text: str) -> set[str] | None:
     Only those start the workflow: a job, an `if:` condition, an input or a
     branch or path filter under an event that names one starts nothing.
     Branch, path and type filters are not evaluated. None when the `on:`
-    value is a flow list or mapping that goes on past its line, a form read
-    no further: what starts the workflow is then unknown.
+    value is a flow list or mapping that goes on past its line, or a flow
+    mapping with a quoted string, forms read no further: what starts the
+    workflow is then unknown.
     """
     unquote = lambda value: value.strip().strip("'\"").strip()
     lines = [re.sub(r"(^|\s)#.*$", "", line).rstrip() for line in text.lstrip("\ufeff").splitlines()]
@@ -845,6 +846,9 @@ def workflow_events(text: str) -> set[str] | None:
                 return None
             return {unquote(item) for item in value.strip("[]").split(",") if unquote(item)}
         if value.startswith("{"):
+            if "'" in value or '"' in value:
+                # A bracket inside a quoted string would end it early.
+                return None
             # The keys at depth one of a flow mapping.
             events, depth, token = set(), 0, ""
             for character in value[1:]:
@@ -943,9 +947,11 @@ def dispatchable_workflows(gh: Gh, repo: str, head: str, branch: str | None) -> 
 
 # Events that never start a run GitHub records on the head itself:
 # workflow_dispatch runs only when someone starts it, workflow_call only from
-# another workflow, and UNBOUND_EVENTS are recorded on the default branch's
-# latest commit.
-NO_HEAD_RUN_EVENTS = UNBOUND_EVENTS | {"workflow_dispatch", "workflow_call"}
+# another workflow, release and registry_package only when a release or
+# package is published, and UNBOUND_EVENTS are recorded on the default
+# branch's latest commit. merge_group counts: a merge queue's commit becomes
+# its base's next commit.
+NO_HEAD_RUN_EVENTS = UNBOUND_EVENTS | {"workflow_dispatch", "workflow_call", "release", "registry_package"}
 WORKFLOWS_DIRECTORY = ".github/workflows"
 # Ruleset rules that GitHub checks itself when a ref is pushed or merged,
 # with no run or check on the head. required_status_checks and workflows are
@@ -992,10 +998,9 @@ class ConfiguredChecks:
     listing of a commit once per commit.
     """
 
-    def __init__(self, gh: Gh, repo: str, clock: Callable[[], float] = time.time) -> None:
+    def __init__(self, gh: Gh, repo: str) -> None:
         self.gh = gh
         self.repo = repo
-        self.clock = clock
         self.events: dict[str, set[str] | None] = {}
         self.listings: dict[str, list[dict[str, Any]]] = {}
         self.since: float | None = None
@@ -1015,17 +1020,17 @@ class ConfiguredChecks:
         """The workflow files at REF; FIXED caches a commit's listing."""
         if fixed and ref in self.listings:
             return self.listings[ref]
+        unknown = [{"type": "file", "name": WORKFLOWS_DIRECTORY, "path": WORKFLOWS_DIRECTORY, "sha": None, "unreadable": True}]
         try:
             listing = self.gh.rest(f"repos/{self.repo}/contents/{WORKFLOWS_DIRECTORY}?ref={quote(ref)}")
         except (RateLimited, TransientError, _DeadlineReached):
             raise
         except WaitError as error:
-            if not not_found(error):
-                raise
-            listing = []
+            # A token that may not read contents cannot tell what runs.
+            listing = [] if not_found(error) else unknown
         if not isinstance(listing, list):
             # Not a directory, so what runs from it is unknown.
-            listing = [{"type": "file", "name": WORKFLOWS_DIRECTORY, "path": WORKFLOWS_DIRECTORY, "sha": None, "unreadable": True}]
+            listing = unknown
         # GitHub runs only the YAML files directly in the directory.
         files = [
             item for item in listing
@@ -1113,7 +1118,7 @@ class ConfiguredChecks:
             else:
                 record["requiredChecks"], record["requiredWorkflows"] = required
         if required is not None and not required[1]:
-            self.since = self.clock() if self.since is None else self.since
+            self.since = time.time() if self.since is None else self.since
             record["since"] = timestamp(self.since)
         else:
             self.since = None
@@ -1988,6 +1993,10 @@ class WorkflowCensusGate:
             if stalled.get("mergeable") == "UNKNOWN":
                 reason += (f" since {stalled['since']}" if stalled.get("since") else "") + (
                     ", and GitHub has not computed the pull request's mergeability")
+            ruled = (observation.get("configured") or {}).get("requiredWorkflows")
+            if ruled:
+                base = (observation.get("configured") or {}).get("base")
+                reason += f"; {base or 'the base'} requires {', '.join(ruled)}, which a run or another service still has to report"
         elif undecided:
             reason = "; ".join(
                 f"the newest run of {run.get('name')} ({run['id']}) was cancelled; waiting for the older run "
@@ -2071,7 +2080,8 @@ def configured_reason(configured: dict[str, Any]) -> str:
     where = f"at the head or on {base}" if base else "at the head"
     reason = f"no workflow file in {WORKFLOWS_DIRECTORY} {where} starts on an event that runs for it"
     if configured.get("idle"):
-        reason += f" ({', '.join(configured['idle'])} start only by hand, from another workflow or on the default branch's latest commit)"
+        reason += (f" ({', '.join(configured['idle'])} start only by hand, from another workflow, when a release or package "
+                   "is published or on the default branch's latest commit)")
     if base:
         reason += f"; {base} requires " + (", ".join(configured["requiredChecks"]) if configured.get("requiredChecks") else "no status check")
     return reason

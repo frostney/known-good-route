@@ -63,7 +63,8 @@ the check condition with no check: there is no CI to call green, so the
 readiness evidence names the repository's own local gate result on that head
 instead. Workflow files whose branch or path filters leave the PR out still
 count as able to run, so `--all-workflows` waits for them to its deadline;
-there, drop it and name the required checks with `--check`.
+there, drop it and name the required checks with `--check`, and when the base
+requires none, readiness rests on the local gate result, as for `no-checks`.
 A `recoverable` result names a cancelled duplicate run that GitHub
 counts in place of an older run that passed: rerun it with the command the
 result gives and await `checks-terminal` again on the same head, one rerun

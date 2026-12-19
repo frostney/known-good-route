@@ -296,6 +296,10 @@ if "/contents/" in endpoint:
     # most repositories have.
     files = scenario.get("workflowFiles", {".github/workflows/ci.yml": "on: [push, pull_request]\n"})
     files = scenario.get("workflowDirs", {}).get(ref, files)
+    if path in scenario.get("forbiddenFiles", []):
+        print("HTTP/2.0 403 Forbidden\r\n\r\n" + json.dumps({"message": "Resource not accessible"}))
+        print("gh: Resource not accessible (HTTP 403)", file=sys.stderr)
+        sys.exit(1)
     if path == ".github/workflows" and scenario.get("workflowsPathIsFile"):
         output({"type": "file", "name": "workflows", "path": path, "content": ""})
     if path == ".github/workflows" and files is not None:
@@ -306,10 +310,6 @@ if "/contents/" in endpoint:
     if scenario.get("contentsTransientOnce") == path and not flaky.exists():
         flaky.write_text("1")
         print("connection reset by peer", file=sys.stderr)
-        sys.exit(1)
-    if path in scenario.get("forbiddenFiles", []):
-        print("HTTP/2.0 403 Forbidden\r\n\r\n" + json.dumps({"message": "Resource not accessible"}))
-        print("gh: Resource not accessible (HTTP 403)", file=sys.stderr)
         sys.exit(1)
     if path in scenario.get("largeFiles", []):
         output({"content": "", "encoding": "none", "size": 2000000})
@@ -3743,7 +3743,7 @@ class WaitCommandsTest(unittest.TestCase):
     def test_the_grace_periods_are_the_ten_and_two_minutes_the_docs_name(self) -> None:
         sys.path.insert(0, str(DELIVERY.parent))
         from delivery_wait import NO_RUNS_GRACE, RESUMED_GRACE
-        self.assertEqual((NO_RUNS_GRACE, RESUMED_GRACE), (600, 120))
+        self.assertEqual((NO_RUNS_GRACE, RESUMED_GRACE, NO_CHECKS_GRACE), (600, 120, 120))
 
     def test_a_resumed_stall_needs_two_minutes_of_silence_from_the_resume(self) -> None:
         sys.path.insert(0, str(DELIVERY.parent))
@@ -4693,12 +4693,13 @@ class WaitCommandsTest(unittest.TestCase):
         # protection and no check on its pull requests' heads, where every
         # wait ran to its whole deadline of about 110 minutes.
         idle = {".github/workflows/nightly.yml": "on:\n  schedule:\n    - cron: '0 3 * * *'\n",
+                ".github/workflows/publish.yml": "on:\n  release:\n    types: [published]\n",
                 ".github/workflows/release.yml": "on: [workflow_dispatch, workflow_call]\n"}
         for label, dirs, configured in (
             ("no workflow directory", {self.HEAD: None, "main": None},
              {"workflows": [], "unread": [], "idle": [], "base": "main", "requiredChecks": [], "requiredWorkflows": []}),
             ("workflows that never run for the head", {self.HEAD: idle, "main": idle},
-             {"workflows": [], "unread": [], "idle": ["nightly.yml", "release.yml"], "base": "main",
+             {"workflows": [], "unread": [], "idle": ["nightly.yml", "publish.yml", "release.yml"], "base": "main",
               "requiredChecks": [], "requiredWorkflows": []}),
         ):
             with self.subTest(label):
@@ -4719,8 +4720,8 @@ class WaitCommandsTest(unittest.TestCase):
                 # Two identical observations after the grace, as satisfied needs.
                 self.assertEqual(output["metrics"]["observations"], 2)
                 if configured["idle"]:
-                    self.assertIn("(nightly.yml, release.yml start only by hand, from another workflow or on the default "
-                                  "branch's latest commit)", output["reason"])
+                    self.assertIn("(nightly.yml, publish.yml, release.yml start only by hand, from another workflow, when a "
+                                  "release or package is published or on the default branch's latest commit)", output["reason"])
                 # A commit's workflow files never change: its listing and each file are read once per wait.
                 contents = [entry["args"][1] for entry in self.rest_requests() if "/contents/" in entry["args"][1]]
                 self.assertEqual(len([path for path in contents if path.endswith(f"workflows?ref={self.HEAD}")]), 1)
@@ -4827,6 +4828,13 @@ class WaitCommandsTest(unittest.TestCase):
              {"workflows": [], "unread": ["ci.yml"], "idle": [], "base": "main"}),
             ("a workflows path that is not a directory", {"workflowsPathIsFile": True},
              {"workflows": [], "unread": [".github/workflows"], "idle": [], "base": "main"}),
+            # A token that may not read contents cannot tell what runs.
+            ("a workflows directory the token may not list", {"forbiddenFiles": [".github/workflows"]},
+             {"workflows": [], "unread": [".github/workflows"], "idle": [], "base": "main"}),
+            ("an on: mapping with a quoted bracket",
+             {"workflowDirs": {self.HEAD: {".github/workflows/ci.yml":
+                                           'on: {workflow_dispatch: {inputs: {x: {default: "}"}}}, pull_request: {}}\n'}}},
+             {"workflows": [], "unread": ["ci.yml"], "idle": [], "base": "main"}),
             # A token that may not read the rulesets cannot tell what the base requires.
             ("rulesets that cannot be read", {"rulesForbidden": True},
              {"workflows": [], "unread": [], "idle": [], "base": "main", "requiredUnread": True}),
@@ -4836,7 +4844,11 @@ class WaitCommandsTest(unittest.TestCase):
                 self.unconfigured_pull(**scenario)
                 _, output = self.census_wait(deadline=self.short_deadline())
                 self.assertEqual(output["state"], "timed-out", output["reason"])
-                self.assertEqual(output["reason"], "deadline reached; no workflow runs have appeared for the head")
+                expected = "deadline reached; no workflow runs have appeared for the head"
+                if configured.get("requiredWorkflows"):
+                    expected += (f"; main requires {', '.join(configured['requiredWorkflows'])}, "
+                                 "which a run or another service still has to report")
+                self.assertEqual(output["reason"], expected)
                 self.assertEqual(output["observation"]["configured"], configured)
 
     def test_no_checks_waits_for_github_to_compute_mergeability(self) -> None:
@@ -4882,6 +4894,7 @@ class WaitCommandsTest(unittest.TestCase):
         _, output = self.quiet_wait(self.census_wait)
         self.assertEqual(output["state"], "no-checks", output["reason"])
         self.assertEqual(output["observation"]["configured"]["workflows"], [])
+        self.assertFalse([entry for entry in self.rest_requests() if "/actions/workflows" in entry["args"][1]])
 
     def test_a_commit_whose_only_runs_are_unbound_ends_no_checks(self) -> None:
         # A default-branch commit keeps getting scheduled and dispatched runs,

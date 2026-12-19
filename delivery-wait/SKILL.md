@@ -284,10 +284,13 @@ requires its own identity flags, which `--help` also lists:
     directory, it could not read, or whose `on:` is a form the helper does
     not parse, such as a flow list that goes on past its line, and `idle` the
     files read that start only
-    by hand (`workflow_dispatch`), from another workflow (`workflow_call`) or
+    by hand (`workflow_dispatch`), from another workflow (`workflow_call`),
+    when a release or package is published (`release`, `registry_package`) or
     on the default branch's tip. A pull request's runs take their files from
     its test merge, so the files on its base count too. Branch, path and type
-    filters are not evaluated: a file counts whether or not they match. When
+    filters are not evaluated: a file counts whether or not they match, and
+    so does a disabled workflow's file and one that starts on `merge_group`,
+    whose commit becomes the base's next one. When
     nothing can run, it adds the status check contexts the base's branch
     protection and rulesets require (`requiredChecks`), and the workflows a
     ruleset runs and every other ruleset rule except those GitHub checks
