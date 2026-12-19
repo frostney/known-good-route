@@ -443,7 +443,8 @@ queue = json.loads(open(path).read())
 response = queue.pop(0)
 # Written whole: a wait that ends at its deadline kills this process, maybe mid-write.
 partial = f"{path}.{os.getpid()}.partial"
-open(partial, "w").write(json.dumps(queue))
+with open(partial, "w") as written:
+    written.write(json.dumps(queue))
 os.replace(partial, path)
 reason = {
     200: "OK",
@@ -3342,10 +3343,12 @@ class WaitCommandsTest(unittest.TestCase):
                 script = fake_dir / "gh"
                 script.write_text(
                     "#!/usr/bin/env python3\n"
-                    "import pathlib, sys\n"
+                    "import os, pathlib, sys\n"
                     f"c = pathlib.Path({str(counter_file)!r})\n"
                     "n = int(c.read_text()) if c.exists() else 0\n"
-                    "c.write_text(str(n + 1))\n"
+                    "partial = c.with_name(f'{c.name}.{os.getpid()}.partial')\n"
+                    "partial.write_text(str(n + 1))\n"
+                    "os.replace(partial, c)\n"
                     "if n == 0:\n"
                     f"    if {stdout_text!r}: print({stdout_text!r})\n"
                     f"    print({stderr_text!r}, file=sys.stderr)\n"
