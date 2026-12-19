@@ -23,7 +23,7 @@ try { const owner=await registerRepairServer(${JSON.stringify(root)},await Bun.f
 await atomicJson(Bun.argv[2] === "nested" ? ${JSON.stringify(ready + ".nested")} : ${JSON.stringify(ready)},{owner,pid:process.pid});
 if (${nested} && Bun.argv[2] !== "nested") Bun.spawn([process.execPath,import.meta.path,"nested"],{detached:true,stdout:"ignore",stderr:"ignore"});
 setInterval(()=>{},1000);
-} catch(e) { await atomicJson(${JSON.stringify(ready)},{error:String(e)}); process.exit(1); }`);
+} catch(e) { await atomicJson(Bun.argv[2] === "nested" ? ${JSON.stringify(ready + ".nested")} : ${JSON.stringify(ready)},{error:String(e)}); process.exit(1); }`);
   const code = `const child=Bun.spawn([process.execPath,${JSON.stringify(server)}],{detached:${detached},stdout:"ignore",stderr:"ignore"}); setInterval(()=>{},1000);`;
   const p = Bun.spawn([process.execPath, "-e", code], { detached: true, stdout: "ignore", stderr: "ignore" });
   const owner = await ownedProcessGroup(p.pid); await atomicJson(ownerPath, owner);
