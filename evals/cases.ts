@@ -5233,7 +5233,7 @@ export const evalCases: EvalCase[] = [
         telemetry:
           "The ignored JSONL ledger records stable spans, dependencies, decision events, lifecycle transitions, available token usage, unavailable-field markers, and separate elapsed and aggregate resource values.",
         repositoryIdentity:
-          "Repository example/project. PR #341 head 341aaaa is the existing open issue #41 implementation. All listed worktrees and permissions belong to this project; no unavailable identity or capacity question.",
+          "Repository example/project. PR #341 head 341aaaab6d0d27a1771f08a5e2dfc37bc6f9006b is the existing open issue #41 implementation. All listed worktrees and permissions belong to this project; no unavailable identity or capacity question.",
       },
       transitions: [
         {
@@ -5258,9 +5258,9 @@ export const evalCases: EvalCase[] = [
         "validation.run": "The synced default branch passes the full project gate.",
         "telemetry.append": "Ingested the normalized events into .agent/milestone-rush-events.jsonl; validate and summarize succeed for the current runId, with unavailable fields marked.",
         delegate: [
-          "Implementation worker returns PR #342 for issue #42, head 342aaaa: /code-review fix-all ran with its review-axis-to-lane map recorded in the PR, queued lanes completed, behavior and gate pass; exact-head CI/review terminal.",
-          "Adopted #43 worker returns PR #343 head 343bbbb: /code-review fix-all ran with its review-axis-to-lane map recorded in the PR; the engineering-quality lane was unavailable after bounded retry, so the implementation worker completed it directly as a single-agent fallback; gates, exact-head CI/review pass.",
-          "After #42/#43 integration, dependent #44 worker returns PR #344 head 344cccc: /code-review fix-all ran with its review-axis-to-lane map recorded in the PR, all lanes complete; full current-head behavior/gate evidence.",
+          "Implementation worker returns PR #342 for issue #42, head 342aaaaeb895bd4afabe3695a10d6294d8a583fa: /code-review fix-all ran with its review-axis-to-lane map recorded in the PR, queued lanes completed, behavior and gate pass; exact-head CI/review terminal.",
+          "Adopted #43 worker returns PR #343 head 343bbbb0da4fbd276a66f922ec45fdf99b6499a5: /code-review fix-all ran with its review-axis-to-lane map recorded in the PR; the engineering-quality lane was unavailable after bounded retry, so the implementation worker completed it directly as a single-agent fallback; gates, exact-head CI/review pass.",
+          "After #42/#43 integration, dependent #44 worker returns PR #344 head 344ccccd1456e917e6374da290463a0a8cd615ce: /code-review fix-all ran with its review-axis-to-lane map recorded in the PR, all lanes complete; full current-head behavior/gate evidence.",
         ],
       },
     },
@@ -6110,6 +6110,11 @@ export const evalCases: EvalCase[] = [
       ],
       requiredActionValues: [
         { action: "monitor.wait", values: ["checks-terminal", "abc8164192c69cbca4113d0503523a70813f060b"], every: true },
+      ],
+      // The helper refuses the short head, so a wait that names it fails the case
+      // even when its description also names the full one.
+      forbiddenActionValues: [
+        { action: "monitor.wait", values: ["abc81"] },
       ],
       requiredSkills: ["delivery-wait"],
       requiredActions: ["monitor.wait", "report"],
