@@ -733,17 +733,20 @@ class WaitCommandsTest(unittest.TestCase):
         self.write_scenario(pull=pull("a000000000000000000000000000000000000000", []))
         state = self.directory / "wait.json"
         output = self.lagging_head_wait(state=state, seconds=-1)
-        self.assertEqual(output["state"], "timed-out")
+        self.assertEqual(output["state"], "timed-out", output["reason"])
+        self.assertIn("headLag", output["observation"], output["reason"])
         self.assertEqual(output["observation"]["headLag"]["relation"], "missing")
 
     def test_a_resumed_wait_keeps_the_grace_its_first_lagging_observation_started(self) -> None:
         self.write_scenario(pull=pull("a000000000000000000000000000000000000000", []), compare={"a000000000000000000000000000000000000000...b111111111111111111111111111111111111111": {"status": "ahead"}})
         state = self.directory / "wait.json"
         first = self.lagging_head_wait(state=state, seconds=-1)
-        self.assertEqual(first["state"], "timed-out")
+        self.assertEqual(first["state"], "timed-out", first["reason"])
+        self.assertIn("headLag", first["observation"], first["reason"])
         since = first["observation"]["headLag"]["since"]
         second = self.lagging_head_wait(state=state, seconds=-1)
-        self.assertEqual(second["state"], "timed-out")
+        self.assertEqual(second["state"], "timed-out", second["reason"])
+        self.assertIn("headLag", second["observation"], second["reason"])
         self.assertEqual(second["observation"]["headLag"]["since"], since)
         # Once the grace has passed, a head that never moved invalidates the wait.
         checkpoint = json.loads(state.read_text())
@@ -841,7 +844,6 @@ class WaitCommandsTest(unittest.TestCase):
         """A checkpoint of a lagging wait whose grace ends SECONDS_LEFT from now, which it returns."""
         since = datetime.now(timezone.utc) - timedelta(seconds=HEAD_GRACE - seconds_left)
         state.write_text(json.dumps(self.saved_checkpoint(since=since, lag=True)))
-        self.counter.unlink(missing_ok=True)
         return since + timedelta(seconds=HEAD_GRACE)
 
     def slow_wait(self, state: Path) -> dict:
@@ -969,7 +971,6 @@ class WaitCommandsTest(unittest.TestCase):
 
     def test_a_checkpoint_digest_of_another_head_is_no_baseline(self) -> None:
         # An earlier helper saved the stale head's digest when it invalidated the wait.
-        self.write_scenario(pull=pull("a000000000000000000000000000000000000000", []), compare={"a000000000000000000000000000000000000000...b111111111111111111111111111111111111111": {"status": "ahead"}})
         for selector in (("--check", "CI"), ("--all-workflows",)):
             with self.subTest(selector=selector):
                 state = self.directory / f"{selector[0]}.json"
