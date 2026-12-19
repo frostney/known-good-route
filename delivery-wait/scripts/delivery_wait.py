@@ -824,12 +824,14 @@ class SilentHead:
             pass
 
 
-def workflow_events(text: str) -> set[str]:
+def workflow_events(text: str) -> set[str] | None:
     """The event names at the first level of a workflow file's top-level `on:`.
 
     Only those start the workflow: a job, an `if:` condition, an input or a
     branch or path filter under an event that names one starts nothing.
-    Branch, path and type filters are not evaluated.
+    Branch, path and type filters are not evaluated. None when the `on:`
+    value is a flow list or mapping that goes on past its line, a form read
+    no further: what starts the workflow is then unknown.
     """
     unquote = lambda value: value.strip().strip("'\"").strip()
     lines = [re.sub(r"(^|\s)#.*$", "", line).rstrip() for line in text.lstrip("\ufeff").splitlines()]
@@ -839,6 +841,8 @@ def workflow_events(text: str) -> set[str]:
             continue
         value = match.group(1).strip()
         if value.startswith("["):
+            if not value.endswith("]"):
+                return None
             return {unquote(item) for item in value.strip("[]").split(",") if unquote(item)}
         if value.startswith("{"):
             # The keys at depth one of a flow mapping.
@@ -856,7 +860,7 @@ def workflow_events(text: str) -> set[str]:
                     token = ""
                 elif depth == 0:
                     token += character
-            return events
+            return events if depth < 0 else None
         if value:
             return {unquote(value)}
         events, indent = set(), None
@@ -914,9 +918,9 @@ def dispatchable_workflows(gh: Gh, repo: str, head: str, branch: str | None) -> 
     candidates, others, unread = [], [], []
     for workflow in workflows:
         path = str(workflow.get("path") or "")
-        if workflow.get("state") != "active" or not path.startswith(".github/workflows/"):
+        if workflow.get("state") != "active" or not path.startswith(f"{WORKFLOWS_DIRECTORY}/"):
             continue
-        file = path.removeprefix(".github/workflows/")
+        file = path.removeprefix(f"{WORKFLOWS_DIRECTORY}/")
         try:
             # A rate-limited read raises, so a partial list is never final.
             text = read_repo_file(gh, repo, path, head)
@@ -928,6 +932,9 @@ def dispatchable_workflows(gh: Gh, repo: str, head: str, branch: str | None) -> 
             # head it runs for nothing there.
             continue
         events = workflow_events(text)
+        if events is None:
+            unread.append(file)
+            continue
         if "pull_request" not in events:
             continue
         (candidates if "workflow_dispatch" in events else others).append(file)
@@ -940,13 +947,21 @@ def dispatchable_workflows(gh: Gh, repo: str, head: str, branch: str | None) -> 
 # latest commit.
 NO_HEAD_RUN_EVENTS = UNBOUND_EVENTS | {"workflow_dispatch", "workflow_call"}
 WORKFLOWS_DIRECTORY = ".github/workflows"
-# GitHub-managed workflows have no file in the repository, only an entry in
-# its workflow list, such as Copilot code review, which records its runs on a
-# pull request's head. Dependabot's record theirs on the default branch's tip,
-# whatever commit that is, so they say nothing about a head.
-NO_HEAD_RUN_DYNAMIC = ("dynamic/dependabot/",)
-# Ruleset rules whose results come from a run GitHub starts itself.
-RULES_THAT_RUN = {"code_scanning", "copilot_code_review"}
+# Ruleset rules that GitHub checks itself when a ref is pushed or merged,
+# with no run or check on the head. required_status_checks and workflows are
+# read for what they name; any other rule, such as code_scanning,
+# copilot_code_review or one GitHub adds later, may need a run GitHub starts
+# or a result another service reports, so it counts as required.
+RULES_THAT_START_NOTHING = {
+    "branch_name_pattern", "commit_author_email_pattern", "commit_message_pattern", "committer_email_pattern",
+    "creation", "deletion", "file_extension_restriction", "file_path_restriction", "max_file_path_length",
+    "max_file_size", "merge_queue", "non_fast_forward", "pull_request", "required_linear_history",
+    "required_signatures", "tag_name_pattern", "update",
+}
+# How long a head with no workflow that can run for it, and no check, must
+# stay so before the wait ends no-checks: an app outside Actions, such as an
+# external CI, can post its first status some time after the push.
+NO_CHECKS_GRACE = 120
 
 
 class ConfiguredChecks:
@@ -955,41 +970,46 @@ class ConfiguredChecks:
     Called with the head, and for a pull request its base branch, it returns
     `workflows`, the first workflow file found whose `on:` names an event that
     can start a run on the head (one that names none counts too), after which
-    it reads no more, or else the active GitHub-managed workflows that can,
-    `unread`, the files it could not read, and `idle`, the others read. A pull
-    request's runs take their
-    workflow files from its test merge, so the base's files count as well as
-    the head's. Branch, path and type filters are not evaluated, so a file
-    counts whether or not its filters match. Only when none can run does it
-    also read the base's branch protection and rulesets: `requiredChecks`,
-    the status check contexts they require, and `requiredWorkflows`, the
-    workflows a ruleset runs from another repository and the rules whose
-    results come from a run GitHub starts (RULES_THAT_RUN). A commit has no base,
-    so it gets empty lists; a pull request whose base is unknown gets
-    neither, and decides nothing.
+    it reads no more, `unread`, the files it could not read or whose `on:` it
+    could not parse, and `idle`, the others read. A pull request's runs take
+    their workflow files from its test merge, so the base's files count as
+    well as the head's. Branch, path and type filters are not evaluated, so a
+    file counts whether or not its filters match. GitHub-managed workflows,
+    such as Copilot code review, run only when someone asks for them or a
+    ruleset rule requires them, so only the rule counts. Only when no file
+    can run does it also read the base's branch protection and rulesets:
+    `requiredChecks`, the status check contexts they require, and
+    `requiredWorkflows`, the workflows a ruleset runs from another repository
+    and every other rule that does not start nothing (RULES_THAT_START_NOTHING).
+    A commit has no base, so it gets empty lists; a pull request whose base is
+    unknown gets neither, and decides nothing.
+
+    A complete record whose base requires nothing also gets `since`, when
+    this wait first saw the head so; the checkpoint keeps it, so a resumed
+    wait does not restart NO_CHECKS_GRACE.
 
     A file's events never change, so each is read once per blob, and the
     listing of a commit once per commit.
     """
 
-    def __init__(self, gh: Gh, repo: str) -> None:
+    def __init__(self, gh: Gh, repo: str, clock: Callable[[], float] = time.time) -> None:
         self.gh = gh
         self.repo = repo
+        self.clock = clock
         self.events: dict[str, set[str] | None] = {}
         self.listings: dict[str, list[dict[str, Any]]] = {}
-        self.managed: list[str] | None = None
+        self.since: float | None = None
 
-    def dynamic(self) -> list[str]:
-        """The active GitHub-managed workflows that can run on a head, read once per wait."""
-        if self.managed is None:
-            workflows = rest_census(self.gh.rest_pages(f"repos/{self.repo}/actions/workflows?per_page=100"), "workflows", "workflow")
-            self.managed = sorted(
-                str(workflow.get("path")) for workflow in workflows
-                if workflow.get("state") == "active"
-                and not str(workflow.get("path") or "").startswith(f"{WORKFLOWS_DIRECTORY}/")
-                and not str(workflow.get("path") or "").startswith(NO_HEAD_RUN_DYNAMIC)
-            )
-        return self.managed
+    def export(self) -> dict[str, Any]:
+        return {"since": None if self.since is None else timestamp(self.since)}
+
+    def restore(self, saved: Any) -> None:
+        if not isinstance(saved, dict) or not saved.get("since"):
+            return
+        try:
+            self.since = parse_time(str(saved["since"]))
+        except WaitError:
+            pass
 
     def files(self, ref: str, fixed: bool) -> list[dict[str, Any]]:
         """The workflow files at REF; FIXED caches a commit's listing."""
@@ -1059,8 +1079,8 @@ class ConfiguredChecks:
                     contexts |= {str(item["context"]) for item in parameters.get("required_status_checks") or [] if item.get("context")}
                 elif rule.get("type") == "workflows":
                     workflows |= {str(item.get("path")) for item in parameters.get("workflows") or []}
-                elif rule.get("type") in RULES_THAT_RUN:
-                    workflows.add(f"the {rule['type']} rule")
+                elif rule.get("type") not in RULES_THAT_START_NOTHING:
+                    workflows.add(f"the {rule.get('type')} rule")
         return sorted(contexts), sorted(workflows)
 
     def __call__(self, head: str, base: str | None, pull_request: bool) -> dict[str, Any]:
@@ -1080,20 +1100,23 @@ class ConfiguredChecks:
                     idle.add(name)
             if runnable or unread:
                 break
-        if not runnable and not unread:
-            runnable.update(self.dynamic())
         record: dict[str, Any] = {"workflows": sorted(runnable), "unread": sorted(unread), "idle": sorted(idle - runnable - unread)}
         if pull_request:
             record["base"] = base
-        if runnable or unread or (pull_request and not base):
-            return record
-        # Both lists are present only when the record is complete, which is
-        # what lets WorkflowCensusGate.unconfigured decide from it.
-        required = self.required(str(base)) if pull_request else ([], [])
-        if required is None:
-            record["requiredUnread"] = True
+        required = None
+        if not runnable and not unread and (base or not pull_request):
+            # Both lists are present only when the record is complete, which is
+            # what lets WorkflowCensusGate.unconfigured decide from it.
+            required = self.required(str(base)) if pull_request else ([], [])
+            if required is None:
+                record["requiredUnread"] = True
+            else:
+                record["requiredChecks"], record["requiredWorkflows"] = required
+        if required is not None and not required[1]:
+            self.since = self.clock() if self.since is None else self.since
+            record["since"] = timestamp(self.since)
         else:
-            record["requiredChecks"], record["requiredWorkflows"] = required
+            self.since = None
         return record
 
 
@@ -1801,13 +1824,12 @@ class WorkflowCensusGate:
 
     @staticmethod
     def unconfigured(observation: dict[str, Any]) -> bool:
-        """Whether no workflow can start a run on the head, so its empty run census is complete.
-
-        ConfiguredChecks reads what the base requires only once no file can
-        run, so `requiredChecks` is present only on a complete record.
-        """
+        """Whether no workflow can start a run on the head, so its empty run census is complete."""
         configured = observation.get("configured") or {}
-        return "requiredChecks" in configured and not configured.get("requiredWorkflows")
+        return (
+            "requiredChecks" in configured and not configured.get("requiredWorkflows")
+            and not configured.get("workflows") and not configured.get("unread")
+        )
 
     def stable(self, observation: dict[str, Any]) -> bool:
         """Whether OBSERVATION's census matches the previous one, which it then becomes."""
@@ -2029,13 +2051,18 @@ class WorkflowCensusGate:
         return "satisfied", f"all {summary} on the head succeeded across two identical observations{uncounted}{lagged}{early}{unrun}"
 
     def no_checks(self, observation: dict[str, Any]) -> tuple[str, str]:
-        """`no-checks` once two identical observations show nothing that reports on the head."""
-        reason = f"no checks are configured for the head: {configured_reason(observation['configured'])}; no check or status is on it"
+        """`no-checks` once nothing has reported on the head for NO_CHECKS_GRACE, across two identical observations."""
+        configured = observation["configured"]
+        reason = f"no checks are configured for the head: {configured_reason(configured)}; no check or status is on it"
         if not self.confirm:
             return "waiting", f"{reason} in this snapshot; only wait can confirm that none appears"
-        if not self.stable(observation):
+        stable = self.stable(observation)
+        until = parse_time(str(configured["since"])) + NO_CHECKS_GRACE
+        if time.time() < until:
+            return "waiting", f"{reason}; waiting until {timestamp(until)} for one an app may still post"
+        if not stable:
             return "waiting", f"{reason}; confirming that none appears"
-        return "no-checks", f"{reason}, across two identical observations"
+        return "no-checks", f"{reason}, since {configured['since']} and across two identical observations"
 
 
 def configured_reason(configured: dict[str, Any]) -> str:
@@ -2045,7 +2072,6 @@ def configured_reason(configured: dict[str, Any]) -> str:
     reason = f"no workflow file in {WORKFLOWS_DIRECTORY} {where} starts on an event that runs for it"
     if configured.get("idle"):
         reason += f" ({', '.join(configured['idle'])} start only by hand, from another workflow or on the default branch's latest commit)"
-    reason += ", nor does a GitHub-managed workflow"
     if base:
         reason += f"; {base} requires " + (", ".join(configured["requiredChecks"]) if configured.get("requiredChecks") else "no status check")
     return reason
@@ -2131,7 +2157,7 @@ KINDS_HELP = """kinds and the flags each needs besides --repo:
                      as a merge commit on the default branch (full SHA).
                      With --all-workflows, reports no-checks when no
                      workflow runs for the head, none is required and no
-                     check or status is on it.
+                     check or status is on it for two minutes.
   pr-merged          --pr N and --head SHA. Reports landed when the pull
                      request is open but its change is already on its base,
                      as after a merge call that answered an error: do not
@@ -2168,7 +2194,7 @@ def parser() -> argparse.ArgumentParser:
             "every GitHub Actions run and job on the head must pass, except runs GitHub records on the "
             "default branch's latest commit whatever started them (unboundRuns), such as repository_dispatch, "
             "and so must every commit status and other app's check run on it, such as Vercel's; a head no "
-            "workflow runs for, with no check and none required, ends no-checks"
+            "workflow runs for, with no check and none required for two minutes, ends no-checks"
         ))
         sub.add_argument("--rest-page-size", type=int, choices=range(1, 101), default=100, metavar="1..100")
         sub.add_argument("--json", action="store_true")
@@ -2359,7 +2385,7 @@ def main() -> int:
                                     for run in head_runs(gh, args.repo, args.head, args.rest_page_size)
                                 })
                         pace_fn, not_before_fn = gh.pacing(args.all_workflows or args.kind == "workflow-terminal")
-                        output = wait_for_transition(kind=args.kind, identity=identity, observe=observe, classify=classify, state_path=state_path, deadline=deadline, interval=args.interval, metrics=metrics, transition_key=transition_key, pace=pace_fn, not_before=not_before_fn, limits=gh, wake_by=ExpectedHead.due if pull_request else None, keep=({"expectedHead": expected_head, **({"silentHead": silent_head} if args.all_workflows else {})} if pull_request else None))
+                        output = wait_for_transition(kind=args.kind, identity=identity, observe=observe, classify=classify, state_path=state_path, deadline=deadline, interval=args.interval, metrics=metrics, transition_key=transition_key, pace=pace_fn, not_before=not_before_fn, limits=gh, wake_by=ExpectedHead.due if pull_request else None, keep=({"expectedHead": expected_head, **({"silentHead": silent_head, "noChecks": configured} if args.all_workflows else {})} if pull_request else ({"noChecks": configured} if args.all_workflows else None)))
                 except LockHeld as error:
                     output = held_result(args.kind, identity, metrics, error, state_path)
         emit(output, args.json)

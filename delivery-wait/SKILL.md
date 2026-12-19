@@ -277,25 +277,32 @@ requires its own identity flags, which `--help` also lists:
   - While the head has no run other than `unboundRuns`, the observation's
     `configured` records what could still report on it. `workflows` is the
     first file in `.github/workflows` found whose top-level `on:` names an
-    event that can start a run on the head (one naming no event counts), or
-    else the active GitHub-managed workflows that have no file, such as
-    Copilot code review, apart from Dependabot's, which run on the default
-    branch's tip. `unread` lists the files, or a `.github/workflows` that is
-    no directory, it could not read, and `idle` the files read that start only
+    event that can start a run on the head (one naming no event counts).
+    GitHub-managed workflows, such as Copilot code review, run only when
+    someone asks for them or a ruleset rule requires them, so only the rule
+    counts. `unread` lists the files, or a `.github/workflows` that is no
+    directory, it could not read, or whose `on:` is a form the helper does
+    not parse, such as a flow list that goes on past its line, and `idle` the
+    files read that start only
     by hand (`workflow_dispatch`), from another workflow (`workflow_call`) or
     on the default branch's tip. A pull request's runs take their files from
     its test merge, so the files on its base count too. Branch, path and type
     filters are not evaluated: a file counts whether or not they match. When
     nothing can run, it adds the status check contexts the base's branch
     protection and rulesets require (`requiredChecks`), and the workflows a
-    ruleset runs and its code scanning and Copilot review rules
-    (`requiredWorkflows`); a commit has no base, so both are empty, and
+    ruleset runs and every other ruleset rule except those GitHub checks
+    itself on a push or merge, such as `pull_request` or `non_fast_forward`
+    (`requiredWorkflows`; code scanning, Copilot review and any rule type the
+    helper does not know count); a commit has no base, so both are empty, and
     `requiredUnread` replaces them when GitHub refuses those reads. Only with
     both lists and nothing in either has no run been coming: the checks on
     the head, the `--check` names and `requiredChecks` then decide alone, a
     required check is awaited until it appears, and with none of them the
-    wait reports `no-checks` after the two identical observations that
-    `satisfied` needs.
+    wait reports `no-checks` once the head has stayed so for two minutes
+    from `configured.since`, kept in the checkpoint, and across the two
+    identical observations that `satisfied` needs: an app outside Actions,
+    such as an external CI, can post its first status some time after the
+    push.
   - GitHub's run listing filtered by a commit can leave out its runs for an
     hour after they finished, while the commit's check suites name them, as
     seen on 2 Dec 2026. GitHub Actions gives every workflow run a check suite
@@ -421,9 +428,9 @@ expected head, ref, or saved identity no longer matches, `timed-out` means the
 deadline passed, its reason giving what the wait still waited for and, when its
 last read failed or GitHub's budget held the next one, why it read no more, and `cancelled` means the wait was interrupted.
 `no-checks`, from `checks-terminal --all-workflows`, means no workflow file
-or GitHub-managed workflow can start a run on the head, its base requires no
-check, and no check or status appeared on it across two observations: there
-is no remote CI to call green. An app that reports later is not awaited
+can start a run on the head, its base requires no check or workflow, and no
+check or status appeared on it for two minutes: there is no remote CI to
+call green. An app that reports later is not awaited
 unless named with `--check`. Every result exits
 0 except `operational-error`, which exits 2. `inspect` can also report
 `waiting`.

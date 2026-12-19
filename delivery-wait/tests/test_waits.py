@@ -17,7 +17,7 @@ import unittest
 import unittest.mock
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -38,6 +38,7 @@ REVIEW = ROOT / "address-feedback" / "scripts" / "review_wait.py"
 sys.path.insert(0, str(DELIVERY.parent))
 import kgr_github  # noqa: E402
 from kgr_github import FOLLOW_UP_RETRY, HEAD_GRACE  # noqa: E402
+from delivery_wait import NO_CHECKS_GRACE  # noqa: E402
 
 
 FAKE_GH = r'''#!/usr/bin/env python3
@@ -4668,6 +4669,25 @@ class WaitCommandsTest(unittest.TestCase):
         values = dict(pull=head, census=[census()], workflowDirs={self.HEAD: None, "main": None})
         self.write_scenario(**{**values, **scenario})
 
+    def quiet_wait(self, wait: Callable[..., tuple[subprocess.CompletedProcess[str], dict]]) -> tuple[subprocess.CompletedProcess[str], dict]:
+        """Run WAIT on a head nothing reports on until NO_CHECKS_GRACE has passed, then once more with its checkpoint.
+
+        The first run sees the head quiet but waits out the grace; moving the
+        checkpoint's start of the quiet back lets the second run end. The
+        request log then holds only the second run's reads.
+        """
+        state = self.directory / "quiet.json"
+        state.unlink(missing_ok=True)
+        _, first = wait("--state", str(state), deadline=self.short_deadline())
+        self.assertEqual(first["state"], "timed-out", first["reason"])
+        self.assertIn("for one an app may still post", first["reason"])
+        checkpoint = json.loads(state.read_text())
+        since = datetime.now(timezone.utc) - timedelta(seconds=NO_CHECKS_GRACE + 60)
+        checkpoint["noChecks"]["since"] = since.isoformat().replace("+00:00", "Z")
+        state.write_text(json.dumps(checkpoint))
+        self.counter.with_name("counter.log").unlink(missing_ok=True)
+        return wait("--state", str(state))
+
     def test_a_head_no_workflow_runs_for_ends_no_checks(self) -> None:
         # Seen on 18 Dec 2026: a repository with no workflows, no branch
         # protection and no check on its pull requests' heads, where every
@@ -4685,16 +4705,18 @@ class WaitCommandsTest(unittest.TestCase):
                 self.reset_census()
                 self.counter.with_name("counter.log").unlink(missing_ok=True)
                 self.unconfigured_pull(workflowDirs=dirs)
-                result, output = self.census_wait()
+                result, output = self.quiet_wait(self.census_wait)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(output["state"], "no-checks", output["reason"])
-                self.assertEqual(output["observation"]["configured"], configured)
+                recorded = dict(output["observation"]["configured"])
+                self.assertTrue(recorded.pop("since"))
+                self.assertEqual(recorded, configured)
                 self.assertIn("no checks are configured for the head", output["reason"])
                 self.assertIn("no workflow file in .github/workflows at the head or on main starts on an event that runs for it", output["reason"])
                 self.assertIn("main requires no status check", output["reason"])
                 self.assertIn("no check or status is on it", output["reason"])
-                # Two identical observations, as satisfied needs, so a check
-                # an app posts a moment after the push is still seen.
+                self.assertNotIn("GitHub-managed", output["reason"])
+                # Two identical observations after the grace, as satisfied needs.
                 self.assertEqual(output["metrics"]["observations"], 2)
                 if configured["idle"]:
                     self.assertIn("(nightly.yml, release.yml start only by hand, from another workflow or on the default "
@@ -4755,8 +4777,23 @@ class WaitCommandsTest(unittest.TestCase):
         self.reset_census()
         self.unconfigured_pull(protection={"enabled": False, "required_status_checks": {
             "enforcement_level": "off", "contexts": ["build"], "checks": []}})
-        _, output = self.census_wait()
+        _, output = self.quiet_wait(self.census_wait)
         self.assertEqual(output["state"], "no-checks", output["reason"])
+
+    def test_a_check_posted_during_the_grace_decides_the_wait(self) -> None:
+        # An app outside Actions, such as an external CI, posts its first
+        # status some time after the push: two quiet observations are not
+        # enough, the wait goes on looking until the grace ends, and judges
+        # the check it then finds.
+        fields = dict(mergeable="MERGEABLE", mergeStateStatus="CLEAN", headRefName="feature", isCrossRepository=False)
+        quiet = {**pull(self.HEAD, []), **fields}
+        posted = {**pull(self.HEAD, [check("ci/external", "COMPLETED", "SUCCESS")]), **fields}
+        # The fake answers by request number; a quiet observation takes fewer than ten.
+        self.write_scenario(pullsByRequest=[quiet] * 40 + [posted], census=[census()], workflowDirs={self.HEAD: None, "main": None})
+        _, output = self.census_wait()
+        self.assertGreater(output["metrics"]["observations"], 3)
+        self.assertEqual(output["state"], "satisfied", output["reason"])
+        self.assertIn("the checks ci/external", output["reason"])
 
     def test_a_workflow_that_could_run_keeps_the_wait_for_its_run(self) -> None:
         for label, scenario, configured in (
@@ -4773,16 +4810,21 @@ class WaitCommandsTest(unittest.TestCase):
              {"workflows": [], "unread": [], "idle": [], "base": "main", "requiredChecks": [],
               "requiredWorkflows": [".github/workflows/policy.yml"]}),
             # Code scanning results come from a run GitHub starts itself.
-            ("a ruleset rule that runs", {"rules": [{"type": "code_scanning", "parameters": {"code_scanning_tools": []}}]},
+            ("a ruleset rule that runs", {"rules": [{"type": "code_scanning", "parameters": {"code_scanning_tools": []}},
+                                                    {"type": "pull_request", "parameters": {}}]},
              {"workflows": [], "unread": [], "idle": [], "base": "main", "requiredChecks": [],
               "requiredWorkflows": ["the code_scanning rule"]}),
-            # GitHub-managed workflows have no file; Copilot code review records its runs on the head.
-            ("a GitHub-managed workflow", {"workflows": [
-                {"id": 1, "name": "Copilot code review", "state": "active",
-                 "path": "dynamic/copilot-pull-request-reviewer/copilot-pull-request-reviewer"},
-                {"id": 2, "name": "Dependabot Updates", "state": "active", "path": "dynamic/dependabot/dependabot-updates"}]},
-             {"workflows": ["dynamic/copilot-pull-request-reviewer/copilot-pull-request-reviewer"], "unread": [], "idle": [],
-              "base": "main"}),
+            # A rule type this helper does not know may need a run or a result too.
+            ("a ruleset rule of another type", {"rules": [{"type": "code_quality", "parameters": {}}]},
+             {"workflows": [], "unread": [], "idle": [], "base": "main", "requiredChecks": [],
+              "requiredWorkflows": ["the code_quality rule"]}),
+            # A flow list that goes on past its line is a form the parser reads no further.
+            ("an on: list that goes on past its line",
+             {"workflowDirs": {self.HEAD: {".github/workflows/ci.yml": "on: [workflow_dispatch,\n  pull_request]\n"}}},
+             {"workflows": [], "unread": ["ci.yml"], "idle": [], "base": "main"}),
+            ("an on: mapping that goes on past its line",
+             {"workflowDirs": {self.HEAD: {".github/workflows/ci.yml": "on: {workflow_dispatch: {},\n  pull_request: {}}\n"}}},
+             {"workflows": [], "unread": ["ci.yml"], "idle": [], "base": "main"}),
             ("a workflows path that is not a directory", {"workflowsPathIsFile": True},
              {"workflows": [], "unread": [".github/workflows"], "idle": [], "base": "main"}),
             # A token that may not read the rulesets cannot tell what the base requires.
@@ -4814,9 +4856,8 @@ class WaitCommandsTest(unittest.TestCase):
         _, output = self.census_wait("--state", str(state), deadline=self.short_deadline())
         self.assertEqual(output["state"], "timed-out", output["reason"])
         self.assertNotIn("dispatch", output["observation"]["noRuns"])
-        # One read of the workflow list per wait, for GitHub-managed
-        # workflows; none for dispatch candidates.
-        self.assertEqual(len([entry for entry in self.rest_requests() if "/actions/workflows" in entry["args"][1]]), 2)
+        # No read of the workflow list for dispatch candidates.
+        self.assertFalse([entry for entry in self.rest_requests() if "/actions/workflows" in entry["args"][1]])
 
     def test_no_checks_reads_the_base_while_graphql_is_rate_limited(self) -> None:
         self.unconfigured_pull(
@@ -4824,17 +4865,23 @@ class WaitCommandsTest(unittest.TestCase):
             restPull={"head": {"sha": self.HEAD, "ref": "feature", "repo": {"id": 1}}, "base": {"ref": "main", "repo": {"id": 1}},
                       "mergeable": True, "merged": False, "merged_at": None, "merge_commit_sha": None},
         )
-        _, output = self.census_wait()
+        _, output = self.quiet_wait(self.census_wait)
         self.assertEqual(output["state"], "no-checks", output["reason"])
         self.assertGreaterEqual(output["metrics"]["rateLimitFallbacks"], 1)
 
-    def test_dependabot_workflows_record_on_the_default_branch_so_they_do_not_count(self) -> None:
+    def test_github_managed_workflows_do_not_count(self) -> None:
+        # Seen on 19 Dec 2026: a repository lists two active Copilot reviewer
+        # workflows, which ran 19 times in all, on its default branch, while
+        # its many pull requests carry no check. Such a workflow runs when
+        # someone asks for it, or when a ruleset rule requires it, which counts.
         self.unconfigured_pull(workflows=[
-            {"id": 2, "name": "Dependabot Updates", "state": "active", "path": "dynamic/dependabot/dependabot-updates"},
-            {"id": 3, "name": "Copilot code review", "state": "disabled_manually",
-             "path": "dynamic/copilot-pull-request-reviewer/copilot-pull-request-reviewer"}])
-        _, output = self.census_wait()
+            {"id": 1, "name": "Copilot code review", "state": "active",
+             "path": "dynamic/copilot-pull-request-reviewer/copilot-pull-request-reviewer"},
+            {"id": 2, "name": "Copilot cloud agent", "state": "active", "path": "dynamic/copilot-swe-agent/copilot"},
+            {"id": 3, "name": "Dependabot Updates", "state": "active", "path": "dynamic/dependabot/dependabot-updates"}])
+        _, output = self.quiet_wait(self.census_wait)
         self.assertEqual(output["state"], "no-checks", output["reason"])
+        self.assertEqual(output["observation"]["configured"]["workflows"], [])
 
     def test_a_commit_whose_only_runs_are_unbound_ends_no_checks(self) -> None:
         # A default-branch commit keeps getting scheduled and dispatched runs,
@@ -4842,18 +4889,19 @@ class WaitCommandsTest(unittest.TestCase):
         nightly = {".github/workflows/nightly.yml": "on:\n  schedule:\n    - cron: '0 3 * * *'\n"}
         self.write_scenario(commit=self.merge_commit(), census=[census(self.merge_run(101, "schedule", name="Nightly"))],
                             workflowDirs={self.MERGE: nightly})
-        _, output = self.commit_wait("--all-workflows")
+        _, output = self.quiet_wait(lambda *extra, **options: self.commit_wait("--all-workflows", *extra, **options))
         self.assertEqual(output["state"], "no-checks", output["reason"])
         self.assertEqual(output["observation"]["configured"]["idle"], ["nightly.yml"])
         self.assertEqual([run["id"] for run in output["observation"]["unboundRuns"]], [101])
 
     def test_a_commit_no_workflow_runs_for_ends_no_checks(self) -> None:
         self.write_scenario(commit=self.merge_commit(), census=[census()], workflowDirs={self.MERGE: None})
-        result, output = self.commit_wait("--all-workflows")
+        result, output = self.quiet_wait(lambda *extra, **options: self.commit_wait("--all-workflows", *extra, **options))
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(output["state"], "no-checks", output["reason"])
-        self.assertEqual(output["observation"]["configured"],
-                         {"workflows": [], "unread": [], "idle": [], "requiredChecks": [], "requiredWorkflows": []})
+        recorded = dict(output["observation"]["configured"])
+        self.assertTrue(recorded.pop("since"))
+        self.assertEqual(recorded, {"workflows": [], "unread": [], "idle": [], "requiredChecks": [], "requiredWorkflows": []})
         self.assertIn("no workflow file in .github/workflows at the head starts on an event that runs for it", output["reason"])
         self.assertNotIn("requires", output["reason"])
         # A commit has no base whose protection could require a check.
