@@ -150,6 +150,8 @@ workflow invoked returns to its caller.
   authorized ordinary PR or complete native stack as soon as it is ready.
   Confirm the merge: the PR or stack reports merged, or is `landed` as
   below, and the remote default branch contains the integrated revision.
+  Then remove merged worktrees as `git-workflow`'s
+  [Merge](../git-workflow/SKILL.md#merge) says.
   After a merge call that answers an error or does not report a merge, check
   whether the change landed, as `git-workflow`'s
   [Merge](../git-workflow/SKILL.md#merge) says, before retrying. When

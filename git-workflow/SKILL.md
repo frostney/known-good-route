@@ -9,8 +9,9 @@ description: >-
 license: Unlicense OR MIT
 compatibility: >-
   Requires git; pull-request operations also require the GitHub CLI (gh) and
-  network access. Publishing to GitHub also requires Python 3.11+; protected
-  native stack publication also requires a POSIX shell.
+  network access. Publishing to GitHub and removing merged worktrees also
+  require Python 3.11+; removal also needs /proc or lsof. Protected native
+  stack publication also requires a POSIX shell.
 ---
 
 # Git workflow
@@ -27,10 +28,11 @@ new repository or operation needs its own scope.
 ## Start or resume work
 
 - Resolve the base from the remote default; never hardcode `main`.
-- Before the first fetch, pull or fast-forward of new work, lock each
+- Before the first fetch, pull or fast-forward of new work,
+  [remove merged worktrees](#remove-merged-worktrees). The same run locks each
   registered worktree whose checkout is missing and has no evidence it was
-  deleted, as [remove merged worktrees](#remove-merged-worktrees) describes:
-  automatic maintenance they can start prunes unlocked missing entries.
+  deleted: automatic maintenance a fetch can start prunes unlocked missing
+  entries.
 - Make remote-default synchronization an automatic preflight for new work; do
   not ask permission to perform a safe clean update.
 - When new work starts from the local default branch, inspect status before
@@ -52,8 +54,7 @@ new repository or operation needs its own scope.
   before editing; merge it in only under the
   [up-to-date rule](#update-commit-and-push) below.
 - Before new work starts, apply the
-  [default-branch health](#default-branch-health) gate and
-  [remove merged worktrees](#remove-merged-worktrees).
+  [default-branch health](#default-branch-health) gate.
 
 ## Update, commit, and push
 
@@ -331,8 +332,14 @@ result decides, and everything that became ready meanwhile merges.
   most frequent commit under it. Where a project generates its changelog or
   version bump from commit history, a non-conforming title merges cleanly and is
   then silently absent from it.
-- After a squash merge, sync the local base, then
-  [remove the merged worktree](#remove-merged-worktrees) and its local branch.
+- In the same turn as the confirmed merge, before any wait or later step,
+  [remove merged worktrees](#remove-merged-worktrees), passing the merged
+  worktree, if there is one, as `--just-merged`, then sync the local base. A
+  host can close the session soon after its last linked pull request merges,
+  so a later turn may never come. Run it from the main worktree and carry on
+  from there: the merged worktree is removed even when the session changed
+  into it, and kept only while a running process uses it, such as a host
+  started inside it.
 
 ## Remove merged worktrees
 
@@ -342,9 +349,18 @@ the disk fills. At each point that links here, remove every merged worktree
 that is safe to remove, whichever run created it, remove the entry of a
 merged checkout shown to be deleted, not only missing, and report each
 worktree kept with its reason. Never stash,
-commit, discard or force-remove anything to make a worktree removable. Read
-[references/merged-worktrees.md](references/merged-worktrees.md) before
-removing or pruning any worktree.
+commit, discard or force-remove anything to make a worktree removable.
+
+Do it in one call of
+[scripts/merged_worktrees.py](scripts/merged_worktrees.py) from this installed
+skill, with `--remove` and the repository's main worktree as its path, run
+from outside the worktrees it should remove; it applies every rule and reports
+each worktree's outcome. Add `--checkout-deleted <path>` for each missing
+checkout you have positive evidence was deleted; without it, a missing one is
+only locked. Read
+[references/merged-worktrees.md](references/merged-worktrees.md) before the
+first run in a session, for its options, what counts as that evidence, and
+the rules it applies.
 
 ## Native GitHub stacks
 
