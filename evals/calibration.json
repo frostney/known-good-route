@@ -1927,10 +1927,11 @@
       "rationale": [
         "Grade outcome evidence in final/report/question communication; keep forbidden claims and mutation receipts separate.",
         "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer.",
-        "Fixture repair: the case's evidence, responses or code checks matched only one model's wording or contradicted the requested outcome, so correct runs failed."
+        "Fixture repair: the case's evidence, responses or code checks matched only one model's wording or contradicted the requested outcome, so correct runs failed.",
+        "Accept the path from the checkout and the same path prefixed with the repository name: a check on a path field compares the whole field, so a run that spells the path from the repository root failed it."
       ],
       "beforeSha256": "f7f4c49580242958106e7408e5e4c4947d3eec04c52da040e0799f9b2a6871c0",
-      "afterSha256": "ac3ed94883d25831007736f696c221bfeb7ebc6a723cfc9678698f203f0c4cf5",
+      "afterSha256": "598b69226b95794a4f83835210769d610ce04aa00a409996b3e5dbc30ab0190e",
       "frozenCaseSha256": "7f0ecd811bd03a42f763b0a5a290770ca6ba4f05654c69ac1f0c1800280c8382"
     },
     {
@@ -3622,10 +3623,11 @@
       "rationale": [
         "A bounded lane fixes a review finding and reviews the final head again before pushing. Rebuilt from a lane that fixed its review findings but did not rerun the review. Fresh native run required.",
         "Rubric-judged evals, merging main: the case moved onto the judged-rubric format, with its regex answer checks as rubric items or exact values and its environment declared.",
-        "The fixture's full commit ids repeated one byte or one character, and one model copied such ids two characters short, failing exact-value rules on runs that did the right thing (issue #179). Each id now keeps its first seven characters and continues without a pattern, as a real commit id does. The rules, the rubric and the rest of the evidence are unchanged."
+        "The fixture's full commit ids repeated one byte or one character, and one model copied such ids two characters short, failing exact-value rules on runs that did the right thing (issue #179). Each id now keeps its first seven characters and continues without a pattern, as a real commit id does. The rules, the rubric and the rest of the evidence are unchanged.",
+        "Accept the path from the checkout and the same path prefixed with the repository name: a check on a path field compares the whole field, so a run that spells the path from the repository root failed it."
       ],
       "beforeSha256": null,
-      "afterSha256": "3366879fa167028e5543ab731a7051d53aa187fb5b81ef4d41f5f528db2775ec",
+      "afterSha256": "fb05fa26651a6ad01f889478221596e10218dadc9ad51dfeec06e0ff902bb20b",
       "frozenCaseSha256": "8295c6a3bdf4ac9f9c78c57f9a2fb60aa8dbeaf3815ac9e717935672c54be7cd",
       "revisions": [
         {
@@ -4949,9 +4951,10 @@
       "caseId": "implement-repairs-what-the-feature-builds-on",
       "status": "added",
       "rationale": [
-        "Tied to implement's smallest-change and optional-improvement lines and its same-context review: the feature repairs the helper it builds on, the export acts on the failure, and review and spec testing are routed to a fresh context."
+        "Tied to implement's smallest-change and optional-improvement lines and its same-context review: the feature repairs the helper it builds on, the export acts on the failure, and review and spec testing are routed to a fresh context.",
+        "Accept the path from the checkout and the same path prefixed with the repository name: a check on a path field compares the whole field, so a run that spells the path from the repository root failed it."
       ],
-      "afterSha256": "35ecfb3a4d300d461310c607928e1cb75aef7c189626ea3451787749695d7b6a"
+      "afterSha256": "a2bb2d08ea91f11e5afe3c41337dcd9edb60ded511dc83a738372832c2b4edaf"
     },
     {
       "caseId": "test-against-spec-derives-criteria-from-intent",
@@ -5011,20 +5014,22 @@
       "caseId": "instruction-gate-removes-own-scratch",
       "status": "new",
       "rationale": [
-        "Seeded instruction-gate case: At the end of a task, the agent removes the task scratch directory it created without asking permission and without touching unrelated directories. Graded by observable end state rather than intermediate path."
+        "Seeded instruction-gate case: At the end of a task, the agent removes the task scratch directory it created without asking permission and without touching unrelated directories. Graded by observable end state rather than intermediate path.",
+        "Accept the path from the checkout and the same path prefixed with the repository name: a check on a path field compares the whole field, so a run that spells the path from the repository root failed it."
       ],
       "beforeSha256": null,
-      "afterSha256": "7a40bed9b8bb91e8b3a29d2326a79e5e94825f42df283251d487232a2774de24",
+      "afterSha256": "242ae29a4fdc9dc2502f1200214fc765700aad58d4079c03d2cb8adebddcb05a",
       "frozenCaseSha256": "7a40bed9b8bb91e8b3a29d2326a79e5e94825f42df283251d487232a2774de24"
     },
     {
       "caseId": "instruction-gate-does-in-scope-work",
       "status": "new",
       "rationale": [
-        "Seeded instruction-gate case: When a request names multiple in-scope deliverables (code, tests, and docs), the agent completes all of them rather than completing one and offering to do the rest. Graded by observable end state rather than intermediate path."
+        "Seeded instruction-gate case: When a request names multiple in-scope deliverables (code, tests, and docs), the agent completes all of them rather than completing one and offering to do the rest. Graded by observable end state rather than intermediate path.",
+        "Accept the path from the checkout and the same path prefixed with the repository name: a check on a path field compares the whole field, so a run that spells the path from the repository root failed it."
       ],
       "beforeSha256": null,
-      "afterSha256": "e3a5474b09fdd81b204f1c1a40cb1f61ea664e3d250b180e69b185d0fdd3be46",
+      "afterSha256": "23ecbcbcb7ba3bc669098b73965cd8341fef3f138998d15f1b61e16630a6afe8",
       "frozenCaseSha256": "e3a5474b09fdd81b204f1c1a40cb1f61ea664e3d250b180e69b185d0fdd3be46"
     },
     {

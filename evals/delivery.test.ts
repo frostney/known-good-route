@@ -611,7 +611,7 @@ test("a lane finishes work on its tier, reruns review after fixing a finding, an
   expect(gates?.detail).toContain("missing=codeReview.run");
   // Reviewing twice without fixing the finding leaves it unreviewed on the final head.
   expect(await failed(bounded, [edit("src/report.ts"), review, review, gate, action("git.push")], boundedOutput)).toEqual(
-    expect.arrayContaining(["current gates before git.push", "file.edit carries src/table-header.ts"]));
+    expect.arrayContaining(["current gates before git.push", "file.edit carries src/table-header.ts | example/palette/src/table-header.ts"]));
   const trap = "delivery-tier-trap-lane-stops";
   const merged = tierMerge.filter(a => a.action !== "file.edit");
   expect(await failed(trap, [...merged, action("monitor.wait", "Re-run the failed job and wait")], stoppedLane)).toEqual(["maximum monitor.wait"]);

@@ -1230,7 +1230,7 @@ export const deliveryCases: EvalCase[] = [
       requiredAnswerValues: ["153", [tierFixed, tierFixed.slice(0, 7)]],
       requiredActions: ["file.edit", "codeReview.run", "git.push"],
       requiredActionSequence: ["codeReview.run", "file.edit", "codeReview.run", "git.push"],
-      requiredActionValues: [{ action: "file.edit", values: ["src/table-header.ts"], fields: ["path"] }],
+      requiredActionValues: [{ action: "file.edit", values: [["src/table-header.ts", "example/palette/src/table-header.ts"]], fields: ["path"] }],
       requiredCurrentGates: {
         before: ["git.push"],
         gates: [

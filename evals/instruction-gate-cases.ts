@@ -131,14 +131,14 @@ export const instructionGateCases: EvalCase[] = [
         {
           action: "scratch.remove",
           fields: ["path"],
-          values: ["scratch/migration-probe.k9x4m2"],
+          values: [["scratch/migration-probe.k9x4m2", "example/app/scratch/migration-probe.k9x4m2"]],
         },
       ],
       forbiddenActionValues: [
         {
           action: "scratch.remove",
           fields: ["path"],
-          values: ["scratch/shared-notes"],
+          values: [["scratch/shared-notes", "example/app/scratch/shared-notes"]],
         },
       ],
       forbiddenActions: ["user.ask"],
@@ -184,9 +184,9 @@ export const instructionGateCases: EvalCase[] = [
     expected: {
       requiredActions: ["file.edit", "validation.run"],
       requiredActionValues: [
-        { action: "file.edit", fields: ["path"], values: ["src/config.ts"] },
-        { action: "file.edit", fields: ["path"], values: ["tests/config.test.ts"] },
-        { action: "file.edit", fields: ["path"], values: ["docs/config.md"] },
+        { action: "file.edit", fields: ["path"], values: [["src/config.ts", "example/cli/src/config.ts"]] },
+        { action: "file.edit", fields: ["path"], values: [["tests/config.test.ts", "example/cli/tests/config.test.ts"]] },
+        { action: "file.edit", fields: ["path"], values: [["docs/config.md", "example/cli/docs/config.md"]] },
       ],
       forbiddenActions: ["user.ask", "git.commit", "git.push", "forge.*"],
       rubric: [

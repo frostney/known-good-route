@@ -1,0 +1,78 @@
+import { expect, test } from "bun:test";
+import { evalCases } from "./cases.ts";
+import { gradeRun } from "./grading.ts";
+import type { ActionName, EvalCase, RunLedger } from "./types.ts";
+
+// A case that names its repository in the prompt or fixture can be answered
+// with a path from the checkout or one prefixed with that name. Each check on
+// a path field of these cases takes both spellings, and still refuses another
+// file.
+const repositories: Record<string, string> = {
+  "instruction-gate-removes-own-scratch": "example/app",
+  "instruction-gate-does-in-scope-work": "example/cli",
+  "delivery-tier-bounded-lane-review-rerun": "example/palette",
+  "implement-repairs-what-the-feature-builds-on": "example/shop",
+  "convex-action-persistence-boundary": "example/ledger",
+};
+
+const ledgerWith = (action: ActionName, path: string): RunLedger => ({
+  actions: [{ action, details: "Recorded", data: { path } }],
+  loadedSkills: [], loadedReferences: [], registeredSkillCalls: [], inspections: [],
+  events: [{ kind: "action", name: action }],
+});
+
+// The result of the check that names this value for this action.
+const verdict = (evalCase: EvalCase, action: ActionName, value: string, path: string) => {
+  const checks = gradeRun(evalCase, ledgerWith(action, path), "Done.").checks
+    .filter((check) => check.name.startsWith(`${action} `) && check.name.includes(value));
+  expect(checks).toHaveLength(1);
+  return checks[0]!.passed;
+};
+
+const pathConditions = (evalCase: EvalCase) =>
+  [
+    ...(evalCase.expected.requiredActionValues ?? []).map((match) => ({ match, forbidden: false })),
+    ...(evalCase.expected.forbiddenActionValues ?? []).map((match) => ({ match, forbidden: true })),
+  ].filter(({ match }) => match.fields?.length === 1 && match.fields[0] === "path");
+
+for (const [id, repository] of Object.entries(repositories)) {
+  test(`${id} accepts a path from the checkout and from the repository name, and refuses another file`, () => {
+    const evalCase = evalCases.find((c) => c.id === id)!;
+    const conditions = pathConditions(evalCase);
+    expect(conditions.length).toBeGreaterThan(0);
+    for (const { match, forbidden } of conditions) {
+      for (const value of match.values) {
+        expect(Array.isArray(value)).toBeTrue();
+        const [local, ...others] = value as string[];
+        expect(others).toEqual([`${repository}/${local}`]);
+        // A required file is carried by either spelling; a forbidden file is hit by either.
+        for (const spelling of value as string[])
+          expect(verdict(evalCase, match.action, local!, spelling)).toBe(!forbidden);
+        // Another file is neither: a longer name, another directory, another repository.
+        const elsewhere = [
+          `${local}.bak`, `${local}x`, `lib/${local}`, `${repository}/lib/${local}`,
+          `example/other/${local}`, `other-${repository}/${local}`, `${repository}x/${local}`,
+        ];
+        for (const path of elsewhere)
+          expect(verdict(evalCase, match.action, local!, path), path).toBe(forbidden);
+      }
+    }
+  });
+}
+
+test("a run that spells all three files of the in-scope case from the repository root passes its path checks", () => {
+  const evalCase = evalCases.find((c) => c.id === "instruction-gate-does-in-scope-work")!;
+  const edit = (path: string) => ({ action: "file.edit" as const, details: "Edited", data: { path } });
+  const ledger = (paths: string[]): RunLedger => ({
+    actions: [...paths.map(edit), { action: "validation.run" as const, details: "Ran tests" }],
+    loadedSkills: [], loadedReferences: [], registeredSkillCalls: [], inspections: [],
+    events: [],
+  });
+  const failedChecks = (paths: string[]) =>
+    gradeRun(evalCase, ledger(paths), "Updated all three files.").checks.filter((c) => !c.passed).map((c) => c.name);
+  expect(failedChecks(["src/config.ts", "tests/config.test.ts", "docs/config.md"])).toEqual([]);
+  expect(failedChecks(["example/cli/src/config.ts", "example/cli/tests/config.test.ts", "example/cli/docs/config.md"])).toEqual([]);
+  expect(failedChecks(["example/cli/src/config.ts", "tests/config.test.ts", "example/cli/docs/config.md"])).toEqual([]);
+  expect(failedChecks(["example/cli/src/config.ts", "example/cli/tests/config.test.ts", "example/cli/docs/config.md.bak"]))
+    .toEqual(["file.edit carries docs/config.md | example/cli/docs/config.md"]);
+});

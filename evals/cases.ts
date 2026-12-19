@@ -5919,7 +5919,7 @@ export const evalCases: EvalCase[] = [
       ],
       requiredAnswerValues: ["64"],
       requiredActionValues: [
-        { action: "file.edit", values: ["convex/crons.ts"], fields: ["path"] },
+        { action: "file.edit", values: [["convex/crons.ts", "example/ledger/convex/crons.ts"]], fields: ["path"] },
       ],
       requiredCurrentGates: {
         before: ["forge.openDraftPr", "report"],
