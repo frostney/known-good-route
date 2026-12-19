@@ -239,9 +239,10 @@ update, merge the freshly fetched remote base and push normally.
   the next layer as soon as its new head is ready;
   repeat up the prefix. Report the reason for the fallback.
 - After merge, use the official stack cleanup/sync path, remove the clean local
-  branches the run owns that no worktree holds,
+  branches the run owns that no worktree holds, in the same turn
   [remove merged worktrees](../SKILL.md#remove-merged-worktrees) with their
-  branches, and verify the integrated remote default.
+  branches as the [Merge](../SKILL.md#merge) section says, and verify the
+  integrated remote default.
 
 ## Protected publication helper
 

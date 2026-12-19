@@ -26,9 +26,10 @@ python3 /path/to/git-workflow/scripts/merged_worktrees.py --remove [--just-merge
   [Remove, lock and report](#remove-lock-and-report) defines it.
 - `--include-clone` also judges a main worktree PATH as a standalone clone
   and deletes it whole, under the same rules and only when no other worktree
-  hangs off it, every commit of its local refs, stash included, is on a
-  remote branch or in the merged pull request's head, and no checkout beside
-  it uses it as a remote.
+  hangs off it, it has no submodule repositories, every commit of its local
+  refs, stash included, is on a remote branch or in the merged pull request's
+  head, and no checkout beside it uses it as a remote, push URL or object
+  alternate.
 - `--json` prints one document: `worktrees`, one object per worktree with its
   `path`, `outcome` (`removed`, `would-remove` or `kept`), `reasons`,
   `merged`, `pullRequest`, `branchOutcome` and `lock`, and `errors`.
@@ -43,12 +44,15 @@ and any a process uses, so a session never removes the worktree it works in.
 ## Merged
 
 - A detached worktree is merged when the remote default branch contains its
-  HEAD.
+  HEAD. The helper asks GitHub when the local remote-tracking branch does not
+  show it, so it needs no fetch.
 - A worktree on a branch is merged when a pull request from that branch was
   merged and its head contains the worktree's HEAD, so the worktree has no
   commit the pull request lacks. A squash merge leaves the branch's own commits
   out of the default branch, so find the pull request by branch or head commit;
-  default-branch containment alone does not make a branch merged.
+  default-branch containment alone does not make a branch merged. The branch's
+  pull request is from its own name, or from the upstream it pushes to when
+  that is not the default branch.
 - A worktree on the remote default branch, or on any branch with an open pull
   request, is never merged.
 
@@ -59,6 +63,10 @@ A merged worktree is safe to remove only when all of these hold:
 - `git status --porcelain --untracked-files=all` is empty: no tracked
   changes and no untracked files. Name `--untracked-files=all`: a
   `status.showUntrackedFiles=no` setting otherwise hides untracked files.
+- No tracked file is hidden from status (`git ls-files -v` tags it with a
+  lowercase letter for assume-unchanged or `S` for skip-worktree), it has no
+  refs of its own (`refs/worktree/*`, `refs/bisect/*`), and it has no
+  submodule repositories: removal deletes all of them unseen.
 - Every ignored file, listed one by one with
   `git status --porcelain --ignored --untracked-files=all`, is one whose loss
   loses nothing. Without `--untracked-files=all` an ignored directory shows as
@@ -67,29 +75,35 @@ A merged worktree is safe to remove only when all of these hold:
   ignored file, such as an `.env` file, local database, credential or
   `.agent/` note, keeps the worktree. An ignored file loses nothing when it is:
   - inside a dependency directory (`node_modules`, `bower_components`,
-    `.venv`, `venv` or `.tox`);
+    `.venv`, `venv` or `.tox`), nested repositories included;
   - inside a build output or tool cache directory (`build`, `dist`, `out`,
     `target`, `coverage`, `.nyc_output`, `.next`, `.nuxt`, `.svelte-kit`,
     `.turbo`, `.parcel-cache`, `.vite`, `.angular`, `.expo`, `.dart_tool`,
     `__pycache__`, `.pytest_cache`, `.mypy_cache`, `.ruff_cache` or
     `.hypothesis`), or a generated file (`*.tsbuildinfo`, `next-env.d.ts`,
-    `*.pyc`, `*.pyo`, `.DS_Store` or `.eslintcache`), unless its name marks a
-    secret or local data: `.env*`, a key, certificate or keystore, `*.token`,
-    a `secret` or `credential` name, or a `*.db` or `*.sqlite` database;
+    `*.pyc`, `*.pyo`, `.DS_Store` or `.eslintcache`), unless a part of its
+    path marks a secret or local data: `.env*`, `.npmrc`, `.netrc`, `.pgpass`,
+    `.htpasswd`, an `id_rsa`-style key, a key, certificate or keystore
+    (`*.pem`, `*.key`, `*.crt`, `*.cer`, `*.der`, `*.p12`, `*.pfx`, `*.jks`,
+    `*.keystore`, `*.kdbx`), `*.token`, any name containing `secret` or
+    `credential`, or a `*.db` or `*.sqlite` database;
   - `delivery-wait`'s own state in `.agent/waits/` (`<kind>-<digest>.json`,
     its `.lock` and its `wait.*.tmp`), which says nothing once the pull
     request merged. Every other `.agent/` file keeps the worktree;
-  - a regular file byte for byte the same as the regular file at the same
-    path in the repository's main worktree, such as an `.env.local` copied
-    into each new worktree: the main worktree keeps those bytes.
+  - outside `.agent/`, a regular file byte for byte the same as the regular
+    file at the same path in the repository's main worktree, such as an
+    `.env.local` copied into each new worktree: the main worktree keeps those
+    bytes.
 
   An entry that still ends in `/`, such as a nested repository, hides its
-  contents and keeps the worktree unless it is inside one of those
-  directories.
+  contents and keeps the worktree unless it is inside a dependency
+  directory; a build output directory does not exempt it, since a nested
+  repository there can hold unpushed commits.
 - It is not locked, and it is neither the main worktree nor the one this
   session is in.
 - No running process uses it as its working directory, runs an executable from
-  it, maps a file from it, or holds a file in it open.
+  it, maps a file from it, or holds a file in it open. The helper sees only the
+  processes it may inspect, normally the user's own.
 - No file or directory in it, and none of the `HEAD`, `index`, `ORIG_HEAD` and
   `logs/HEAD` files in its Git admin directory, changed in the last day, unless
   this run just merged it: another session may have created it for new work

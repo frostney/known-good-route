@@ -1,5 +1,7 @@
 """merged_worktrees.py against real repositories, with a fake `gh` that answers as GitHub would."""
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import re
@@ -10,6 +12,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 SKILL = Path(__file__).resolve().parents[1]
 SCRIPT = SKILL / "scripts/merged_worktrees.py"
@@ -40,6 +43,11 @@ if parts[3] == "pulls":
     print(json.dumps([p for p in state["pulls"] if p["base"] == name and p["head"]["ref"] == branch
                       and p["head"]["repo"]["full_name"].split("/")[0].lower() == owner.lower()]))
     sys.exit(0)
+if parts[3] == "compare":
+    status = state.get("compare", {}).get(urllib.parse.unquote(parts[4]))
+    if status is None:
+        sys.stderr.write("gh: Not Found (HTTP 404)\n"); sys.exit(1)
+    print(json.dumps({"status": status})); sys.exit(0)
 if parts[3] == "commits":
     sha = parts[4]
     if sha not in state.get("pushed", []):
@@ -67,7 +75,8 @@ class Fixture(unittest.TestCase):
         gh = bin_dir / "gh"
         gh.write_text(f"#!{sys.executable}\n{FAKE_GH}", encoding="utf-8")
         gh.chmod(0o755)
-        self.state = {"repos": {REPO: {"full_name": REPO, "default_branch": "main"}}, "pulls": [], "pushed": []}
+        self.state = {"repos": {REPO: {"full_name": REPO, "default_branch": "main"}}, "pulls": [], "pushed": [],
+                      "compare": {}}
         self.state_file, self.log = self.temp / "gh.json", self.temp / "gh.log"
         self.home = self.temp / "home"
         self.home.mkdir()
@@ -131,6 +140,31 @@ class Fixture(unittest.TestCase):
         except json.JSONDecodeError:
             self.fail(f"no JSON (exit {result.returncode}): {result.stdout}\n{result.stderr}")
         report["exit"] = result.returncode
+        report["by"] = {Path(w["path"]).name: w for w in report["worktrees"]}
+        return report
+
+    def in_process(self, *args, after_judge=None):
+        """Run main() in this process, calling AFTER_JUDGE(path) once each worktree's check took its snapshot."""
+        self.state_file.write_text(json.dumps(self.state), encoding="utf-8")
+        judge = helper.Run.judge
+
+        def judged(run, top, *rest):
+            found = judge(run, top, *rest)
+            if after_judge and found[1] is not None:
+                after_judge(Path(top))
+            return found
+
+        out = io.StringIO()
+        here = os.getcwd()
+        os.chdir(self.home)
+        try:
+            with mock.patch.dict(os.environ, self.env, clear=True), mock.patch.object(helper.Run, "judge", judged), \
+                    contextlib.redirect_stdout(out):
+                code = helper.main(["--json", *args])
+        finally:
+            os.chdir(here)
+        report = json.loads(out.getvalue())
+        report["exit"] = code
         report["by"] = {Path(w["path"]).name: w for w in report["worktrees"]}
         return report
 
@@ -198,6 +232,15 @@ class RemovalTests(Fixture):
         self.age_all()
         report = self.helper("--remove", str(self.main))
         self.assertEqual(report["by"]["built"]["outcome"], "removed", report)
+
+    def test_delivery_wait_state_alone_is_removed(self):
+        path, _, _ = self.merged("waited")
+        (path / ".agent/waits").mkdir(parents=True)
+        for name in ("checks-terminal-0123456789ab.json", "checks-terminal-0123456789ab.json.lock", "wait.x1y2.tmp"):
+            (path / ".agent/waits" / name).write_text("{}")
+        self.age_all()
+        report = self.helper("--remove", str(self.main))
+        self.assertEqual(report["by"]["waited"]["outcome"], "removed", report)
         self.assertFalse(path.exists())
 
     def test_an_ignored_file_identical_to_the_main_worktrees_is_a_copy(self):
@@ -225,6 +268,40 @@ class RemovalTests(Fixture):
         self.assertEqual(list(report["by"]), ["one"])
         self.assertFalse(one.exists())
         self.assertTrue(two.exists())
+
+    def test_a_branch_tracking_the_default_branch_is_judged_by_its_own_name(self):
+        path, sha = self.worktree("tracking", "lane/tracking")
+        self.git(path, "branch", "--set-upstream-to", "origin/main")
+        self.pull("lane/tracking", sha)
+        self.age_all()
+        report = self.helper("--remove", str(self.main))
+        self.assertEqual(report["by"]["tracking"]["outcome"], "removed", report)
+
+    def test_github_shows_containment_when_local_refs_cannot(self):
+        path, sha = self.worktree("ahead", None)  # detached at a commit local origin/main lacks
+        self.state["compare"][f"main...{sha}"] = "behind"
+        other, other_sha = self.worktree("elsewhere", "lane/elsewhere")
+        pushed_head = "f" * 40  # the pull request's head, which this clone never fetched
+        self.state["pulls"].append({"number": 9, "base": REPO, "state": "closed", "merged_at": "2026-12-01T00:00:00Z",
+                                    "head": {"ref": "lane/elsewhere", "sha": pushed_head, "repo": {"full_name": REPO}}})
+        self.state["compare"][f"{pushed_head}...{other_sha}"] = "behind"
+        self.age_all()
+        report = self.helper("--remove", str(self.main))
+        self.assertEqual(report["by"]["ahead"]["outcome"], "removed", report)
+        self.assertEqual(report["by"]["elsewhere"]["outcome"], "removed", report)
+        self.assertEqual(report["by"]["elsewhere"]["pullRequest"], 9)
+
+    def test_a_bare_repository_path_judges_its_worktrees(self):
+        bare = self.temp / "bare.git"
+        self.git(self.temp, "clone", "-q", "--bare", str(self.main), str(bare))
+        self.git(bare, "remote", "set-url", "origin", f"https://github.com/{REPO}.git")
+        self.git(bare, "update-ref", "refs/remotes/origin/main", "main")
+        path = self.temp / "from-bare"
+        self.git(bare, "worktree", "add", "-q", "--detach", str(path), "main")
+        self.age_all()
+        report = self.helper("--remove", str(bare))
+        self.assertEqual(report["by"]["from-bare"]["outcome"], "removed", report)
+        self.assertFalse(path.exists())
 
     def test_a_branch_is_deleted_only_while_it_points_at_the_proven_head(self):
         _, first, _ = self.merged("moved")
@@ -300,6 +377,37 @@ class KeptTests(Fixture):
         (path / ".agent/HANDOFF.md").write_text("next steps\n")
         self.assert_kept("noted", r"^ignored \.agent/HANDOFF\.md ")
 
+    def test_secret_names_inside_build_output_keep_it(self):
+        for number, name in enumerate(("dist/.envrc", "build/server.crt", "build/secrets/api.txt",
+                                       "dist/clientsecret.json", "out/.npmrc")):
+            with self.subTest(name=name):
+                path, _, _ = self.merged(f"named{number}")
+                (path / name).parent.mkdir(parents=True, exist_ok=True)
+                (path / name).write_text("x")
+                self.git(self.main, "config", "core.excludesFile", str(self.home / "ignore"))
+                (self.home / "ignore").write_text("dist/\nout/\n")
+                self.assert_kept(f"named{number}", rf"^ignored {name.replace('.', '[.]')} ")
+
+    def test_an_agent_note_under_a_build_name_keeps_it(self):
+        path, _, _ = self.merged("agentout")
+        (path / ".agent/out").mkdir(parents=True)
+        (path / ".agent/out/HANDOFF.md").write_text("next\n")
+        self.assert_kept("agentout", r"^ignored \.agent/out/HANDOFF\.md is an agent's note$")
+
+    def test_a_nested_repository_in_build_output_keeps_it(self):
+        path, _, _ = self.merged("nested")
+        self.git(self.temp, "init", "-q", str(path / "build"))
+        (path / "build/page.html").write_text("x")
+        self.git(path / "build", "add", ".")
+        self.git(path / "build", "commit", "-q", "-m", "unpushed")
+        self.assert_kept("nested", r"^ignored build/ hides its contents")
+
+    def test_a_file_hidden_from_status_keeps_it(self):
+        path, _, _ = self.merged("hidden")
+        self.git(path, "update-index", "--skip-worktree", "a.txt")
+        (path / "a.txt").write_text("local edit\n")
+        self.assert_kept("hidden", r"^tracked files hidden from status .*: a\.txt$")
+
     def test_a_recent_change_keeps_it(self):
         path, _, _ = self.merged("recent")
         self.age_all()
@@ -335,6 +443,26 @@ class KeptTests(Fixture):
         report = self.helper("--remove", str(self.main), cwd=path)
         self.assertIn("this helper runs inside it", report["by"]["here"]["reasons"])
         self.assertTrue(path.exists())
+
+    def test_a_change_after_the_check_keeps_it(self):
+        path, _, _ = self.merged("racing")
+        self.age_all()
+        report = self.in_process("--remove", str(self.main),
+                                 after_judge=lambda top: (top / "new.txt").write_text("new\n"))
+        self.assertEqual(report["by"]["racing"]["reasons"], ["changed after its check: its status changed"])
+        self.assertTrue(path.exists())
+
+    def test_a_branch_moved_after_the_check_keeps_it_and_its_branch(self):
+        path, _, _ = self.merged("moving")
+        self.age_all()
+
+        def commit(top):
+            (top / "late.txt").write_text("late\n")
+            self.git(top, "add", ".")
+            self.git(top, "commit", "-q", "-m", "late")
+        report = self.in_process("--remove", str(self.main), after_judge=commit)
+        self.assertEqual(report["by"]["moving"]["reasons"], ["changed after its check: its HEAD or branch moved"])
+        self.assertTrue(self.branch_exists("lane/moving"))
 
     def test_a_missing_checkout_is_locked_never_pruned_and_unlocked_once_back(self):
         path, _, _ = self.merged("gone")
@@ -427,6 +555,22 @@ class CloneTests(Fixture):
         report = self.helper("--remove", "--include-clone", str(self.main))
         self.assertEqual(report["by"]["app"]["reasons"], [f"{self.temp / 'user'} uses it as a remote"])
 
+    def test_a_clone_with_a_submodule_is_kept(self):
+        library = self.temp / "library"
+        self.git(self.temp, "init", "-q", str(library))
+        (library / "l.txt").write_text("l\n")
+        self.git(library, "add", ".")
+        self.git(library, "commit", "-q", "-m", "library")
+        self.git(self.main, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(library), "lib")
+        self.git(self.main, "commit", "-q", "-m", "add lib")
+        self.git(self.main, "push", "-q", "origin", "lane/clone")
+        self.state["pulls"][0]["head"]["sha"] = self.git(self.main, "rev-parse", "HEAD")
+        self.age_all()
+        report = self.helper("--remove", "--include-clone", str(self.main))
+        self.assertIn("it has submodule repositories, whose commits this check does not see",
+                      report["by"]["app"]["reasons"])
+        self.assertTrue(self.main.exists())
+
     def test_a_clone_with_a_worktree_hanging_off_it_is_kept(self):
         self.worktree("child", "lane/child")
         self.age_all()
@@ -458,6 +602,24 @@ class ErrorTests(Fixture):
         self.assertEqual(report["by"]["unknown"]["outcome"], "kept")
         self.assertRegex(report["by"]["unknown"]["reasons"][0], r"^could not check it: .*api\.github\.com")
         self.assertTrue(path.exists())
+
+    def test_a_worktree_whose_repository_is_gone_is_kept_without_an_error(self):
+        orphan = self.temp / "orphan"
+        orphan.mkdir()
+        (orphan / ".git").write_text(f"gitdir: {self.temp / 'deleted/.git/worktrees/orphan'}\n")
+        report = self.helper("--remove", str(orphan))
+        self.assertEqual(report["exit"], 0, report)
+        self.assertRegex(report["by"]["orphan"]["reasons"][0], r"^its \.git file points to .*, which is not a directory$")
+        self.assertTrue(orphan.exists())
+
+    def test_a_list_github_may_have_cut_off_is_refused(self):
+        _, sha = self.worktree("crowded", "lane/crowded")
+        for _ in range(100):
+            self.pull("lane/crowded", sha, state="closed")
+        self.age_all()
+        report = self.helper("--remove", str(self.main))
+        self.assertEqual(report["exit"], 2)
+        self.assertRegex(report["by"]["crowded"]["reasons"][0], r"listed 100 pull requests or more")
 
     def test_a_never_pushed_branch_without_a_pull_request_is_simply_kept(self):
         self.worktree("local", "lane/local")

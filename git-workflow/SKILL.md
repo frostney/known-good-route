@@ -9,8 +9,9 @@ description: >-
 license: Unlicense OR MIT
 compatibility: >-
   Requires git; pull-request operations also require the GitHub CLI (gh) and
-  network access. Publishing to GitHub also requires Python 3.11+; protected
-  native stack publication also requires a POSIX shell.
+  network access. Publishing to GitHub and removing merged worktrees also
+  require Python 3.11+; removal also needs /proc or lsof. Protected native
+  stack publication also requires a POSIX shell.
 ---
 
 # Git workflow
@@ -331,11 +332,13 @@ result decides, and everything that became ready meanwhile merges.
   most frequent commit under it. Where a project generates its changelog or
   version bump from commit history, a non-conforming title merges cleanly and is
   then silently absent from it.
-- In the same turn as the confirmed merge, sync the local base and
+- In the same turn as the confirmed merge,
   [remove merged worktrees](#remove-merged-worktrees), passing the merged
-  worktree, if there is one, as `--just-merged`. A host can close the session
-  soon after its last linked pull request merges, so a later turn may never
-  come.
+  worktree, if there is one, as `--just-merged`, then sync the local base. A
+  host can close the session soon after its last linked pull request merges,
+  so a later turn may never come. A session working inside the merged
+  worktree keeps it, since its own process uses it; the run still removes the
+  others.
 
 ## Remove merged worktrees
 
@@ -351,9 +354,12 @@ Do it in one call of
 [scripts/merged_worktrees.py](scripts/merged_worktrees.py) from this installed
 skill, with `--remove` and the repository's main worktree as its path, run
 from outside the worktrees it should remove; it applies every rule and reports
-each worktree's outcome. Read
-[references/merged-worktrees.md](references/merged-worktrees.md) for its
-options and rules before removing or pruning any worktree another way.
+each worktree's outcome. Add `--checkout-deleted <path>` for each missing
+checkout you have positive evidence was deleted; without it, a missing one is
+only locked. Read
+[references/merged-worktrees.md](references/merged-worktrees.md) before the
+first run in a session, for its options, what counts as that evidence, and
+the rules it applies.
 
 ## Native GitHub stacks
 
