@@ -919,17 +919,58 @@ class WaitCommandsTest(unittest.TestCase):
         state.write_text(json.dumps(checkpoint))
         self.assertEqual(self.lagging_head_wait(state=state, seconds=-1)["state"], "timed-out")
 
+    def earlier_helper_checkpoint(self, selector: tuple[str, ...]) -> dict:
+        """The checkpoint an earlier helper saved of a wait for the expected head while GitHub still reported another.
+
+        It has the observation of that head without `headLag` and the digest
+        of that head. It is written here rather than by a wait with a deadline
+        already past: that wait takes one observation and, when the
+        observation fails or outlasts its one transport timeout, saves none
+        (see test_a_wait_whose_one_observation_fails_saves_no_observation), so
+        a test that needs the observation to exist cannot get it from a wait.
+        """
+        expected_head = "b111111111111111111111111111111111111111"
+        return {
+            "schemaVersion": 1,
+            "kind": "checks-terminal",
+            "identity": {
+                "repo": "owner/repo", "pr": 7, "head": expected_head, "runId": None, "tag": None,
+                "checks": [] if selector == ("--all-workflows",) else ["CI"], "assets": [],
+                **({"allWorkflows": True} if selector == ("--all-workflows",) else {}),
+            },
+            "observation": {"head": "a000000000000000000000000000000000000000", "state": "OPEN", "checks": []},
+            "digest": "0" * 64,
+            "reason": "GitHub still reports another head",
+            "updatedAt": kgr_github.utc_now(),
+            "expectedHead": {"seen": False, "since": kgr_github.utc_now(), "relation": "ancestor"},
+        }
+
+    def test_a_wait_whose_one_observation_fails_saves_no_observation(self) -> None:
+        # A deadline already past allows one observation within one transport
+        # timeout, and a wait that cannot take it ends with the reason and no
+        # observation, in its output and in its checkpoint.
+        for selector in (("--check", "CI"), ("--all-workflows",)):
+            with self.subTest(selector=selector):
+                self.counter.unlink(missing_ok=True)
+                state = self.directory / f"{selector[0]}.json"
+                self.write_scenario(
+                    pull=pull("a000000000000000000000000000000000000000", []),
+                    compare={"a000000000000000000000000000000000000000...b111111111111111111111111111111111111111": {"status": "ahead"}},
+                    transientFailures=1,
+                )
+                output = self.lagging_head_wait(*selector, state=state, seconds=-1)
+                self.assertEqual(output["state"], "timed-out")
+                self.assertIn("the last read failed", output["reason"])
+                self.assertEqual(output["observation"], {})
+                self.assertEqual(json.loads(state.read_text())["observation"], {})
+
     def test_a_checkpoint_digest_of_another_head_is_no_baseline(self) -> None:
         # An earlier helper saved the stale head's digest when it invalidated the wait.
         self.write_scenario(pull=pull("a000000000000000000000000000000000000000", []), compare={"a000000000000000000000000000000000000000...b111111111111111111111111111111111111111": {"status": "ahead"}})
         for selector in (("--check", "CI"), ("--all-workflows",)):
             with self.subTest(selector=selector):
                 state = self.directory / f"{selector[0]}.json"
-                self.write_scenario(pull=pull("a000000000000000000000000000000000000000", []), compare={"a000000000000000000000000000000000000000...b111111111111111111111111111111111111111": {"status": "ahead"}})
-                self.lagging_head_wait(*selector, state=state, seconds=-1)
-                checkpoint = json.loads(state.read_text())
-                checkpoint["observation"].pop("headLag")
-                checkpoint["digest"] = "0" * 64
+                checkpoint = self.earlier_helper_checkpoint(selector)
                 for lagging in (True, False):
                     state.write_text(json.dumps(checkpoint))
                     arrived = [pull("b111111111111111111111111111111111111111", [check("CI", "IN_PROGRESS", None)])]
