@@ -371,6 +371,20 @@ class RemovalTests(Fixture):
         self.assertIn("then failed: RuntimeError: boom", report["by"]["half"]["branchOutcome"])
         self.assertFalse(path.exists())
 
+    def test_worktrees_with_relative_paths_are_removed(self):
+        # worktree.useRelativePaths writes each .git file and gitdir file relative to the other's location.
+        self.git(self.main, "config", "worktree.useRelativePaths", "true")
+        present, _, _ = self.merged("relative")
+        deleted, _, _ = self.merged("deleted")
+        self.assertFalse(Path(self.main / ".git/worktrees/relative/gitdir").read_text().startswith("/"))
+        shutil.rmtree(deleted)
+        self.age_all()
+        report = self.helper("--remove", "--checkout-deleted", str(deleted), str(self.main))
+        self.assertEqual(report["by"]["relative"]["outcome"], "removed", report)
+        self.assertEqual(report["by"]["deleted"]["outcome"], "removed", report)
+        self.assertFalse(present.exists())
+        self.assertEqual(self.registered(), ["app"])
+
     def test_a_branch_is_deleted_only_while_it_points_at_the_proven_head(self):
         _, first, _ = self.merged("moved")
         self.git(self.main, "worktree", "remove", str(self.temp / "moved"))
@@ -641,6 +655,81 @@ class KeptTests(Fixture):
         self.assertEqual(report["by"]["staged"]["reasons"], ["its saved index holds staged changes"])
         self.assertEqual(self.registered(), ["app", "staged"])
 
+    def test_a_copy_of_a_worktree_is_kept_and_its_entry_left_alone(self):
+        # A checkout copied, or moved with its drive, keeps a .git file naming the original's entry.
+        path, _, _ = self.merged("original")
+        copy = self.temp / "elsewhere" / "original"
+        shutil.copytree(path, copy, symlinks=True)
+        self.age_all()
+        report = self.helper("--remove", str(copy))
+        self.assertEqual(report["exit"], 0, report)
+        self.assertEqual([(w["path"], w["outcome"], w["reasons"]) for w in report["worktrees"]],
+                         [(str(copy), "kept", [f"its .git names the worktree entry of {path}, not this checkout"])])
+        self.assertEqual(self.registered(), ["app", "original"])
+        self.assertTrue(copy.exists() and path.exists())
+
+    def clean_pair(self, name):
+        """A merged worktree NAME and a locked one, OTHER, on the same commit with clean trees: without the
+        entry check each would pass every other rule, so only that check keeps NAME and exits 0."""
+        path, sha = self.worktree(name, f"lane/{name}", commit=False)
+        self.pull(f"lane/{name}", sha)
+        other, _ = self.worktree("other", "lane/other", commit=False)
+        self.git(self.main, "worktree", "lock", "--reason", "kept for the test", str(other))
+        return path, other
+
+    def test_a_worktree_whose_git_names_another_entry_is_kept(self):
+        # git worktree list names a checkout by its entry's gitdir file, whatever entry its own .git names.
+        path, other = self.clean_pair("crossed")
+        (path / ".git").write_text((other / ".git").read_text())
+        self.age_all()
+        report = self.helper("--remove", str(self.main))
+        self.assertEqual(report["exit"], 0, report)
+        self.assertEqual(report["by"]["crossed"]["reasons"],
+                         [f"its .git names the worktree entry of {other}, not this checkout"])
+        self.assertIn("crossed", self.registered())
+        self.assertTrue(path.exists())
+
+    def test_a_worktree_whose_git_names_another_repositorys_entry_is_kept(self):
+        path, sha = self.worktree("foreign", "lane/foreign", commit=False)
+        self.pull("lane/foreign", sha)
+        other = self.temp / "other-repo"
+        self.git(self.temp, "clone", "-q", str(self.main), str(other))
+        self.git(other, "worktree", "add", "-q", "--detach", str(self.temp / "other-wt"), sha)
+        (path / ".git").write_text((self.temp / "other-wt" / ".git").read_text())
+        self.age_all()
+        report = self.helper("--remove", str(self.main))
+        self.assertEqual(report["exit"], 0, report)
+        admin = other / ".git" / "worktrees" / "other-wt"
+        self.assertEqual(report["by"]["foreign"]["reasons"],
+                         [f"its .git names {admin}, which is not a worktree entry of {self.main / '.git'}"])
+        self.assertTrue(path.exists())
+
+    def test_a_git_file_rewritten_after_the_check_keeps_it(self):
+        path, other = self.clean_pair("moving")
+
+        def rewrite(top):
+            if top == path:  # a rewrite that keeps the old time, so only the entry check sees it
+                (path / ".git").write_text((other / ".git").read_text())
+                os.utime(path / ".git", (OLD, OLD))
+        self.age_all()
+        report = self.in_process("--remove", str(self.main), after_judge=rewrite)
+        self.assertEqual(report["exit"], 0, report)
+        self.assertEqual(report["by"]["moving"]["reasons"],
+                         [f"changed after its check: its .git names the worktree entry of {other}, not this checkout"])
+        self.assertIn("moving", self.registered())
+        self.assertTrue(path.exists())
+
+    def test_a_worktree_whose_git_is_not_a_gitfile_is_kept(self):
+        path, _, _ = self.merged("linked")
+        admin = Path(helper.admin_dir(str(path)))
+        (path / ".git").unlink()
+        (path / ".git").symlink_to(admin)
+        self.age_all()
+        report = self.helper("--remove", str(self.main))
+        self.assertEqual(report["exit"], 0, report)
+        self.assertEqual(report["by"]["linked"]["reasons"], ["its .git is not a file that names a worktree entry"])
+        self.assertTrue(path.exists())
+
     def test_a_deleted_checkout_with_refs_of_its_own_is_kept(self):
         path, sha, _ = self.merged("saved")
         (path / "w.txt").write_text("unmerged\n")
@@ -766,6 +855,52 @@ class CloneTests(Fixture):
         self.age_all()
         report = self.helper("--include-clone", str(self.main))
         self.assertEqual(report["by"]["app"]["reasons"], [f"{self.temp / 'borrower.git'} uses it as a remote"])
+
+    def aliases(self):
+        """A folder whose .git is a symlink to the clone's .git, and one whose .git is a gitfile naming it."""
+        link = self.temp / "aliases" / "link"
+        link.mkdir(parents=True)
+        (link / ".git").symlink_to(self.main / ".git")
+        gitfile = self.temp / "aliases" / "gitfile"
+        gitfile.mkdir()
+        (gitfile / ".git").write_text(f"gitdir: {self.main / '.git'}\n")
+        return link, gitfile
+
+    def assert_only_alias_kept(self, report, alias):
+        self.assertEqual(report["exit"], 0, report)
+        self.assertEqual([(w["path"], w["kind"], w["outcome"], w["reasons"]) for w in report["worktrees"]],
+                         [(str(alias), "main", "kept", [f"its repository's main checkout is elsewhere: {self.main}"])])
+
+    def test_a_folder_whose_git_links_to_this_clone_never_removes_the_clone(self):
+        for alias in self.aliases():
+            with self.subTest(alias=alias.name):
+                self.age_all()
+                self.assert_only_alias_kept(self.helper("--remove", "--include-clone", str(alias)), alias)
+                self.assertTrue((self.main / "c.txt").exists())
+                self.assertEqual([p.name for p in self.temp.iterdir() if p.name.startswith(".app")], [])
+
+    def test_a_folder_whose_git_links_to_this_clone_judges_none_of_its_worktrees(self):
+        path, _, _ = self.merged("lane")
+        for alias in self.aliases():
+            with self.subTest(alias=alias.name):
+                self.age_all()
+                self.assert_only_alias_kept(self.helper("--remove", str(alias)), alias)
+                self.assertTrue(path.exists())
+                self.assertEqual(self.registered(), ["app", "lane"])
+        self.assertEqual(self.helper(str(self.main))["by"]["lane"]["outcome"], "would-remove")
+
+    def test_a_separate_git_dir_clone_still_judges_its_worktrees(self):
+        separate = self.temp / "separate"
+        self.git(self.temp, "clone", "-q", "--separate-git-dir", str(self.temp / "separate.git"),
+                 str(self.main), str(separate))
+        self.git(separate, "remote", "set-url", "origin", f"https://github.com/{REPO}.git")
+        self.git(separate, "update-ref", "refs/remotes/origin/main", "refs/remotes/origin/lane/clone")
+        self.git(separate, "worktree", "add", "-q", "--detach", str(self.temp / "child"))
+        self.age_all()
+        report = self.helper("--remove", "--include-clone", str(separate))
+        self.assertEqual(report["by"]["child"]["outcome"], "removed", report)
+        self.assertEqual(report["by"]["separate.git"]["reasons"], ["its Git directory is outside it"])
+        self.assertTrue((separate / "c.txt").exists())
 
     def test_a_worktree_added_after_the_check_keeps_the_clone(self):
         self.age_all()
