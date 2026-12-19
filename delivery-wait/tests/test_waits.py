@@ -733,17 +733,20 @@ class WaitCommandsTest(unittest.TestCase):
         self.write_scenario(pull=pull("a000000000000000000000000000000000000000", []))
         state = self.directory / "wait.json"
         output = self.lagging_head_wait(state=state, seconds=-1)
-        self.assertEqual(output["state"], "timed-out")
+        self.assertEqual(output["state"], "timed-out", output["reason"])
+        self.assertIn("headLag", output["observation"], output["reason"])
         self.assertEqual(output["observation"]["headLag"]["relation"], "missing")
 
     def test_a_resumed_wait_keeps_the_grace_its_first_lagging_observation_started(self) -> None:
         self.write_scenario(pull=pull("a000000000000000000000000000000000000000", []), compare={"a000000000000000000000000000000000000000...b111111111111111111111111111111111111111": {"status": "ahead"}})
         state = self.directory / "wait.json"
         first = self.lagging_head_wait(state=state, seconds=-1)
-        self.assertEqual(first["state"], "timed-out")
+        self.assertEqual(first["state"], "timed-out", first["reason"])
+        self.assertIn("headLag", first["observation"], first["reason"])
         since = first["observation"]["headLag"]["since"]
         second = self.lagging_head_wait(state=state, seconds=-1)
-        self.assertEqual(second["state"], "timed-out")
+        self.assertEqual(second["state"], "timed-out", second["reason"])
+        self.assertIn("headLag", second["observation"], second["reason"])
         self.assertEqual(second["observation"]["headLag"]["since"], since)
         # Once the grace has passed, a head that never moved invalidates the wait.
         checkpoint = json.loads(state.read_text())
@@ -839,17 +842,8 @@ class WaitCommandsTest(unittest.TestCase):
 
     def grace_nearly_over(self, state: Path, seconds_left: float) -> datetime:
         """A checkpoint of a lagging wait whose grace ends SECONDS_LEFT from now, which it returns."""
-        self.write_scenario(pull=pull("a000000000000000000000000000000000000000", []), compare={"a000000000000000000000000000000000000000...b111111111111111111111111111111111111111": {"status": "ahead"}})
-        self.lagging_head_wait(state=state, seconds=-1)
-        checkpoint = json.loads(state.read_text())
         since = datetime.now(timezone.utc) - timedelta(seconds=HEAD_GRACE - seconds_left)
-        checkpoint["expectedHead"]["since"] = since.isoformat().replace("+00:00", "Z")
-        checkpoint["observation"]["headLag"].update(
-            since=checkpoint["expectedHead"]["since"],
-            until=(since + timedelta(seconds=HEAD_GRACE)).isoformat().replace("+00:00", "Z"),
-        )
-        state.write_text(json.dumps(checkpoint))
-        self.counter.unlink()
+        state.write_text(json.dumps(self.saved_checkpoint(since=since, lag=True)))
         return since + timedelta(seconds=HEAD_GRACE)
 
     def slow_wait(self, state: Path) -> dict:
@@ -919,17 +913,68 @@ class WaitCommandsTest(unittest.TestCase):
         state.write_text(json.dumps(checkpoint))
         self.assertEqual(self.lagging_head_wait(state=state, seconds=-1)["state"], "timed-out")
 
+    def saved_checkpoint(self, selector: tuple[str, ...] = ("--check", "CI"), since: datetime | None = None, lag: bool = False) -> dict:
+        """The checkpoint of a wait for the expected head, saved while GitHub still reported another, SINCE its first read of it.
+
+        With LAG, as the helper saves it now, the observation has the `headLag`
+        of that read and the digest is none; without, as an earlier helper
+        saved it, the observation has no `headLag` and the digest is that of
+        the other head. It is written here rather than by a wait with a
+        deadline already past: that wait takes one observation and, when the
+        observation fails or outlasts its one transport timeout, saves none
+        (see test_a_wait_whose_one_observation_fails_saves_no_observation), so
+        a test that needs the observation to exist cannot get it from a wait.
+        A test of what the wait itself observes still runs one.
+        """
+        expected_head = "b111111111111111111111111111111111111111"
+        since = since or datetime.now(timezone.utc)
+        read = since.isoformat().replace("+00:00", "Z")
+        observation: dict[str, Any] = {"head": "a000000000000000000000000000000000000000", "state": "OPEN", "checks": []}
+        if lag:
+            observation["headLag"] = {
+                "relation": "ancestor", "since": read, "readAt": read,
+                "until": (since + timedelta(seconds=HEAD_GRACE)).isoformat().replace("+00:00", "Z"),
+            }
+        return {
+            "schemaVersion": 1,
+            "kind": "checks-terminal",
+            "identity": {
+                "repo": "owner/repo", "pr": 7, "head": expected_head, "runId": None, "tag": None,
+                "checks": [] if selector == ("--all-workflows",) else ["CI"], "assets": [],
+                **({"allWorkflows": True} if selector == ("--all-workflows",) else {}),
+            },
+            "observation": observation,
+            "digest": None if lag else "0" * 64,
+            "reason": "GitHub still reports another head",
+            "updatedAt": kgr_github.utc_now(),
+            "expectedHead": {"seen": False, "since": read, "relation": "ancestor"},
+        }
+
+    def test_a_wait_whose_one_observation_fails_saves_no_observation(self) -> None:
+        # A deadline already past allows one observation within one transport
+        # timeout, and a wait that cannot take it ends with the reason and no
+        # observation, in its output and in its checkpoint.
+        for selector in (("--check", "CI"), ("--all-workflows",)):
+            with self.subTest(selector=selector):
+                self.counter.unlink(missing_ok=True)
+                state = self.directory / f"{selector[0]}.json"
+                self.write_scenario(
+                    pull=pull("a000000000000000000000000000000000000000", []),
+                    compare={"a000000000000000000000000000000000000000...b111111111111111111111111111111111111111": {"status": "ahead"}},
+                    transientFailures=1,
+                )
+                output = self.lagging_head_wait(*selector, state=state, seconds=-1)
+                self.assertEqual(output["state"], "timed-out")
+                self.assertIn("the last read failed", output["reason"])
+                self.assertEqual(output["observation"], {})
+                self.assertEqual(json.loads(state.read_text())["observation"], {})
+
     def test_a_checkpoint_digest_of_another_head_is_no_baseline(self) -> None:
         # An earlier helper saved the stale head's digest when it invalidated the wait.
-        self.write_scenario(pull=pull("a000000000000000000000000000000000000000", []), compare={"a000000000000000000000000000000000000000...b111111111111111111111111111111111111111": {"status": "ahead"}})
         for selector in (("--check", "CI"), ("--all-workflows",)):
             with self.subTest(selector=selector):
                 state = self.directory / f"{selector[0]}.json"
-                self.write_scenario(pull=pull("a000000000000000000000000000000000000000", []), compare={"a000000000000000000000000000000000000000...b111111111111111111111111111111111111111": {"status": "ahead"}})
-                self.lagging_head_wait(*selector, state=state, seconds=-1)
-                checkpoint = json.loads(state.read_text())
-                checkpoint["observation"].pop("headLag")
-                checkpoint["digest"] = "0" * 64
+                checkpoint = self.saved_checkpoint(selector)
                 for lagging in (True, False):
                     state.write_text(json.dumps(checkpoint))
                     arrived = [pull("b111111111111111111111111111111111111111", [check("CI", "IN_PROGRESS", None)])]
@@ -945,11 +990,8 @@ class WaitCommandsTest(unittest.TestCase):
     def test_a_lagging_head_is_looked_at_again_when_its_grace_ends(self) -> None:
         self.write_scenario(pull=pull("a000000000000000000000000000000000000000", []), compare={"a000000000000000000000000000000000000000...b111111111111111111111111111111111111111": {"status": "ahead"}})
         state = self.directory / "wait.json"
-        self.lagging_head_wait(state=state, seconds=-1)
-        checkpoint = json.loads(state.read_text())
         almost = datetime.now(timezone.utc) - timedelta(seconds=HEAD_GRACE - STARTUP_ROOM)
-        checkpoint["expectedHead"]["since"] = almost.isoformat().replace("+00:00", "Z")
-        state.write_text(json.dumps(checkpoint))
+        state.write_text(json.dumps(self.saved_checkpoint(since=almost, lag=True)))
         deadline = (datetime.now(timezone.utc) + timedelta(seconds=WAIT_GUARD)).isoformat()
         _, output = self.run_json(
             DELIVERY, "wait", "checks-terminal", "--repo", "owner/repo", "--pr", "7", "--head", "b111111111111111111111111111111111111111",
