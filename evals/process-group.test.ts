@@ -19,7 +19,8 @@ test("resume rejects a live native group and admits a stopped isolated group", a
 });
 test("leader death does not admit restart while an orphan remains in its group", async () => {
   const dir = await mkdtemp(join(tmpdir(), "kgr-group-")), file = join(dir, "child.json");
-  const code = `const c=Bun.spawn([process.execPath,"-e","setInterval(()=>{},1000)"],{stdout:"ignore",stderr:"ignore"}); await Bun.write(${JSON.stringify(file)},JSON.stringify({pid:c.pid}));setInterval(()=>{},1000)`;
+  // The child writes its registration whole, so the file exists only once it parses.
+  const code = `const c=Bun.spawn([process.execPath,"-e","setInterval(()=>{},1000)"],{stdout:"ignore",stderr:"ignore"}); await Bun.write(${JSON.stringify(file + ".partial")},JSON.stringify({pid:c.pid})); require("node:fs").renameSync(${JSON.stringify(file + ".partial")},${JSON.stringify(file)});setInterval(()=>{},1000)`;
   const p = Bun.spawn([process.execPath, "-e", code], { detached: true, stdout: "ignore", stderr: "ignore" });
   try {
     const group = await ownedProcessGroup(p.pid);
