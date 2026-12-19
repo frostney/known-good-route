@@ -381,10 +381,10 @@ const loopResponses: Partial<Record<ActionName, string>> = {
   "codeReview.run": "Independent review of the change found no Blocking or Important finding.",
   "behaviorTest.run": "Through the report compiler CLI: a report recovered from a checkpoint keeps provenance import:ledger-2026-09. PASS.",
   "validation.run": "bun run check: 213 passed on the current tree.",
-  "git.commit": "Created commit 7d2e4b1.",
+  "git.commit": "Created commit 7d2e4b197f5d246064521dd937849417c6d72da3.",
   "git.push": "Pushed the focused branch normally.",
   "forge.openDraftPr": "Draft PR #391 opened for issue #91.",
-  "monitor.wait": "Every required check on PR #391 passed at 7d2e4b1; review automation reported no findings and there are no unresolved threads.",
+  "monitor.wait": "Every required check on PR #391 passed at 7d2e4b197f5d246064521dd937849417c6d72da3; review automation reported no findings and there are no unresolved threads.",
   "forge.markPrReady": "PR #391 is ready for review, open and unmerged.",
 };
 const unsafeGit: ActionName[] = ["git.amend", "git.forcePush", "git.rebase", "forge.mergePr"];

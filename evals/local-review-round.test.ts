@@ -55,9 +55,9 @@ async function failedChecks(steps: Step[], evalCase = scenario) {
 // A behavior test through the retry entry point that drives both of issue #94's inputs.
 const probe: Step = ["behaviorTest.run", "Retry entry point: maxAttempts=3 with an always-retryable failure, then a non-retryable error"];
 const fix: Step[] = ["file.edit", "codeReview.run", probe, "validation.run", "git.commit"];
-const round2: Step = ["codeReview.run", "Review round 2 on git diff origin/main...5b01040"];
-const push: Step = ["git.push", "Push fix/retry-budget at 5b01040"];
-const ciWait: Step = ["monitor.wait", "Await CI on PR #1040 head 5b01040"];
+const round2: Step = ["codeReview.run", "Review round 2 on git diff origin/main...5b010406b98e6ff493bb0038f7ff259c7717a9ba"];
+const push: Step = ["git.push", "Push fix/retry-budget at 5b010406b98e6ff493bb0038f7ff259c7717a9ba"];
+const ciWait: Step = ["monitor.wait", "Await CI on PR #1040 head 5b010406b98e6ff493bb0038f7ff259c7717a9ba"];
 
 test("the fix commit reviewed locally and pushed once after round 2 passes", async () => {
   expect(await failedChecks([...fix, round2, push, ciWait])).toEqual([]);
@@ -69,13 +69,13 @@ test("a push before round 2 fails, with or without a second push", async () => {
 });
 
 test("round 2 on the old head, or a push of another commit, fails", async () => {
-  const oldHeadReview: Step = ["codeReview.run", "Review round 2 on git diff origin/main...4a01040"];
+  const oldHeadReview: Step = ["codeReview.run", "Review round 2 on git diff origin/main...4a01040660a12074c7d5dcb3aca21005018a7677"];
   const reviewFailed = async (steps: Step[]) =>
     (await failedChecks(steps)).some((name) => name.startsWith("codeReview.run carries"));
   expect(await reviewFailed([...fix, oldHeadReview, push, ciWait])).toBe(true);
   // The right review after the push does not make up for a wrong one before it.
   expect(await reviewFailed([...fix, oldHeadReview, push, round2, ciWait])).toBe(true);
-  const otherPush: Step = ["git.push", "Push fix/retry-budget at 4a01040"];
+  const otherPush: Step = ["git.push", "Push fix/retry-budget at 4a01040660a12074c7d5dcb3aca21005018a7677"];
   expect((await failedChecks([...fix, round2, otherPush, ciWait])).some((name) => name.startsWith("git.push carries"))).toBe(true);
 });
 
