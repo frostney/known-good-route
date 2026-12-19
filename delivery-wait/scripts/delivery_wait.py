@@ -761,7 +761,7 @@ NO_RUNS_GRACE = 600
 
 MERGEABILITY_QUERY = """
 query($owner:String!,$name:String!,$number:Int!){
-  repository(owner:$owner,name:$name){pullRequest(number:$number){mergeable headRefName isCrossRepository}}
+  repository(owner:$owner,name:$name){pullRequest(number:$number){mergeable headRefName isCrossRepository baseRefName}}
 }
 """
 
@@ -824,12 +824,15 @@ class SilentHead:
             pass
 
 
-def workflow_events(text: str) -> set[str]:
+def workflow_events(text: str) -> set[str] | None:
     """The event names at the first level of a workflow file's top-level `on:`.
 
     Only those start the workflow: a job, an `if:` condition, an input or a
     branch or path filter under an event that names one starts nothing.
-    Branch, path and type filters are not evaluated.
+    Branch, path and type filters are not evaluated. None when the `on:`
+    value is a flow list or mapping that goes on past its line, or a flow
+    mapping with a quoted string, forms read no further: what starts the
+    workflow is then unknown.
     """
     unquote = lambda value: value.strip().strip("'\"").strip()
     lines = [re.sub(r"(^|\s)#.*$", "", line).rstrip() for line in text.lstrip("\ufeff").splitlines()]
@@ -839,24 +842,35 @@ def workflow_events(text: str) -> set[str]:
             continue
         value = match.group(1).strip()
         if value.startswith("["):
+            if not value.endswith("]"):
+                return None
             return {unquote(item) for item in value.strip("[]").split(",") if unquote(item)}
         if value.startswith("{"):
-            # The keys at depth one of a flow mapping.
-            events, depth, token = set(), 0, ""
+            if "'" in value or '"' in value:
+                # A bracket inside a quoted string would end it early.
+                return None
+            # The keys at depth one of a flow mapping; a key with no value,
+            # as in `{push, pull_request}`, ends at a comma or the closing brace.
+            events, depth, token, in_value = set(), 0, "", False
             for character in value[1:]:
-                if character in "{[":
+                if depth == 0 and character in ",}":
+                    if not in_value and unquote(token):
+                        events.add(unquote(token))
+                    token, in_value = "", False
+                    if character == "}":
+                        depth = -1
+                        break
+                elif character in "{[":
                     depth += 1
                 elif character in "}]":
                     depth -= 1
-                elif character == ":" and depth == 0 and token.strip():
-                    events.add(unquote(token.split(",")[-1]))
-                    token = ""
-                    continue
-                if depth == 0 and character == ",":
-                    token = ""
-                elif depth == 0:
+                elif character == ":" and depth == 0 and not in_value:
+                    if unquote(token):
+                        events.add(unquote(token))
+                    token, in_value = "", True
+                elif depth == 0 and not in_value:
                     token += character
-            return events
+            return events if depth < 0 else None
         if value:
             return {unquote(value)}
         events, indent = set(), None
@@ -889,7 +903,7 @@ def read_repo_file(gh: Gh, repo: str, path: str, ref: str | None = None) -> str 
     1 MB or a directory, raises Unreadable.
     """
     try:
-        content = gh.rest(f"repos/{repo}/contents/{quote(path)}" + (f"?ref={ref}" if ref else ""))
+        content = gh.rest(f"repos/{repo}/contents/{quote(path)}" + (f"?ref={quote(ref)}" if ref else ""))
     except (RateLimited, TransientError, _DeadlineReached):
         raise
     except WaitError as error:
@@ -914,9 +928,9 @@ def dispatchable_workflows(gh: Gh, repo: str, head: str, branch: str | None) -> 
     candidates, others, unread = [], [], []
     for workflow in workflows:
         path = str(workflow.get("path") or "")
-        if workflow.get("state") != "active" or not path.startswith(".github/workflows/"):
+        if workflow.get("state") != "active" or not path.startswith(f"{WORKFLOWS_DIRECTORY}/"):
             continue
-        file = path.removeprefix(".github/workflows/")
+        file = path.removeprefix(f"{WORKFLOWS_DIRECTORY}/")
         try:
             # A rate-limited read raises, so a partial list is never final.
             text = read_repo_file(gh, repo, path, head)
@@ -928,10 +942,193 @@ def dispatchable_workflows(gh: Gh, repo: str, head: str, branch: str | None) -> 
             # head it runs for nothing there.
             continue
         events = workflow_events(text)
+        if events is None:
+            unread.append(file)
+            continue
         if "pull_request" not in events:
             continue
         (candidates if "workflow_dispatch" in events else others).append(file)
     return {"branch": branch, "candidates": candidates, "notDispatchable": others, "unread": unread, "fork": False}
+
+
+# Events that never start a run GitHub records on the head itself:
+# workflow_dispatch runs only when someone starts it, workflow_call only from
+# another workflow, release and registry_package only when a release or
+# package is published, and UNBOUND_EVENTS are recorded on the default
+# branch's latest commit. merge_group counts: a merge queue's commit becomes
+# its base's next commit.
+NO_HEAD_RUN_EVENTS = UNBOUND_EVENTS | {"workflow_dispatch", "workflow_call", "release", "registry_package"}
+WORKFLOWS_DIRECTORY = ".github/workflows"
+# Ruleset rules that GitHub checks itself when a ref is pushed or merged,
+# with no run or check on the head. required_status_checks and workflows are
+# read for what they name; any other rule, such as code_scanning,
+# copilot_code_review or one GitHub adds later, may need a run GitHub starts
+# or a result another service reports, so it counts as required.
+RULES_THAT_START_NOTHING = {
+    "branch_name_pattern", "commit_author_email_pattern", "commit_message_pattern", "committer_email_pattern",
+    "creation", "deletion", "file_extension_restriction", "file_path_restriction", "max_file_path_length",
+    "max_file_size", "merge_queue", "non_fast_forward", "pull_request", "required_linear_history",
+    "required_signatures", "tag_name_pattern", "update",
+}
+# How long a head with no workflow that can run for it, and no check, must
+# stay so before the wait ends no-checks: an app outside Actions, such as an
+# external CI, can post its first status some time after the push.
+NO_CHECKS_GRACE = 120
+
+
+class ConfiguredChecks:
+    """What could still report on a head that has no workflow run.
+
+    Called with the head, and for a pull request its base branch, it returns
+    `workflows`, the first workflow file found whose `on:` names an event that
+    can start a run on the head (one that names none counts too), after which
+    it reads no more, `unread`, the files it could not read or whose `on:` it
+    could not parse, and `idle`, the others read. A pull request's runs take
+    their workflow files from its test merge, so the base's files count as
+    well as the head's. Branch, path and type filters are not evaluated, so a
+    file counts whether or not its filters match. GitHub-managed workflows,
+    such as Copilot code review, run only when someone asks for them or a
+    ruleset rule requires them, so only the rule counts. Only when no file
+    can run does it also read the base's branch protection and rulesets:
+    `requiredChecks`, the status check contexts they require, and
+    `requiredWorkflows`, the workflows a ruleset runs from another repository
+    and every other rule that does not start nothing (RULES_THAT_START_NOTHING).
+    A commit has no base, so it gets empty lists; a pull request whose base is
+    unknown gets neither, and decides nothing.
+
+    A complete record whose base requires nothing also gets `since`, when
+    this wait first saw the head so; the checkpoint keeps it, so a resumed
+    wait does not restart NO_CHECKS_GRACE.
+
+    A file's events never change, so each is read once per blob, and the
+    listing of a commit once per commit.
+    """
+
+    def __init__(self, gh: Gh, repo: str) -> None:
+        self.gh = gh
+        self.repo = repo
+        self.events: dict[str, set[str] | None] = {}
+        self.listings: dict[str, list[dict[str, Any]]] = {}
+        self.since: float | None = None
+
+    def export(self) -> dict[str, Any]:
+        return {"since": None if self.since is None else timestamp(self.since)}
+
+    def restore(self, saved: Any) -> None:
+        if not isinstance(saved, dict) or not saved.get("since"):
+            return
+        try:
+            self.since = parse_time(str(saved["since"]))
+        except WaitError:
+            pass
+
+    def files(self, ref: str, fixed: bool) -> list[dict[str, Any]]:
+        """The workflow files at REF; FIXED caches a commit's listing."""
+        if fixed and ref in self.listings:
+            return self.listings[ref]
+        unknown = [{"type": "file", "name": WORKFLOWS_DIRECTORY, "path": WORKFLOWS_DIRECTORY, "sha": None, "unreadable": True}]
+        try:
+            listing = self.gh.rest(f"repos/{self.repo}/contents/{WORKFLOWS_DIRECTORY}?ref={quote(ref)}")
+        except (RateLimited, TransientError, _DeadlineReached):
+            raise
+        except WaitError as error:
+            # A token that may not read contents cannot tell what runs.
+            listing = [] if not_found(error) else unknown
+        if not isinstance(listing, list):
+            # Not a directory, so what runs from it is unknown.
+            listing = unknown
+        # GitHub runs only the YAML files directly in the directory.
+        files = [
+            item for item in listing
+            if isinstance(item, dict) and item.get("type") == "file"
+            and (item.get("unreadable") or str(item.get("name") or "").endswith((".yml", ".yaml")))
+        ]
+        if fixed:
+            self.listings[ref] = files
+        return files
+
+    def file_events(self, item: dict[str, Any], ref: str) -> set[str] | None:
+        """The events of the workflow file ITEM at REF, or None when it cannot be read."""
+        if item.get("unreadable"):
+            return None
+        key = str(item.get("sha") or f"{ref}:{item.get('path')}")
+        if key not in self.events:
+            try:
+                text = read_repo_file(self.gh, self.repo, str(item.get("path")), ref)
+            except Unreadable:
+                self.events[key] = None
+            else:
+                # A file removed between the listing and the read runs nothing.
+                self.events[key] = workflow_events(text) if text is not None else set(NO_HEAD_RUN_EVENTS)
+        return self.events[key]
+
+    def required(self, base: str) -> tuple[list[str], list[str]] | None:
+        """The status check contexts BASE's protection and rulesets require, and the workflows its rulesets run.
+
+        None when GitHub refuses either read, such as to a token without access
+        to the rulesets: what the base requires is then unknown.
+        """
+        try:
+            return self.read_required(base)
+        except (RateLimited, TransientError, _DeadlineReached):
+            raise
+        except WaitError:
+            return None
+
+    def read_required(self, base: str) -> tuple[list[str], list[str]]:
+        branch = self.gh.rest(f"repos/{self.repo}/branches/{quote(base)}")
+        protection = (branch.get("protection") or {}) if isinstance(branch, dict) else {}
+        checks = protection.get("required_status_checks") or {}
+        contexts = set(checks.get("contexts") or []) if checks.get("enforcement_level") != "off" else set()
+        workflows: set[str] = set()
+        for page in self.gh.rest_pages(f"repos/{self.repo}/rules/branches/{quote(base)}"):
+            for rule in page if isinstance(page, list) else []:
+                if not isinstance(rule, dict):
+                    continue
+                parameters = rule.get("parameters") or {}
+                if rule.get("type") == "required_status_checks":
+                    contexts |= {str(item["context"]) for item in parameters.get("required_status_checks") or [] if item.get("context")}
+                elif rule.get("type") == "workflows":
+                    workflows |= {str(item.get("path")) for item in parameters.get("workflows") or []}
+                elif rule.get("type") not in RULES_THAT_START_NOTHING:
+                    workflows.add(f"the {rule.get('type')} rule")
+        return sorted(contexts), sorted(workflows)
+
+    def __call__(self, head: str, base: str | None, pull_request: bool) -> dict[str, Any]:
+        runnable, unread, idle = set(), set(), set()
+        # One file that can run settles it, so reading stops there, and the
+        # base's files are read only when none of the head's can run.
+        for ref, fixed in [(head, True)] + ([(base, False)] if pull_request and base else []):
+            for item in self.files(ref, fixed):
+                name = str(item.get("name"))
+                events = self.file_events(item, ref)
+                if events is None:
+                    unread.add(name)
+                elif not events or events - NO_HEAD_RUN_EVENTS:
+                    runnable.add(name)
+                    break
+                else:
+                    idle.add(name)
+            if runnable or unread:
+                break
+        record: dict[str, Any] = {"workflows": sorted(runnable), "unread": sorted(unread), "idle": sorted(idle - runnable - unread)}
+        if pull_request:
+            record["base"] = base
+        required = None
+        if not runnable and not unread and (base or not pull_request):
+            # Both lists are present only when the record is complete, which is
+            # what lets WorkflowCensusGate.unconfigured decide from it.
+            required = self.required(str(base)) if pull_request else ([], [])
+            if required is None:
+                record["requiredUnread"] = True
+            else:
+                record["requiredChecks"], record["requiredWorkflows"] = required
+        if required is not None and not required[1]:
+            self.since = time.time() if self.since is None else self.since
+            record["since"] = timestamp(self.since)
+        else:
+            self.since = None
+        return record
 
 
 # A repository declares, under this key of the frontmatter of the
@@ -1148,12 +1345,14 @@ def workflow_census(
     gh: Gh, repo: str, number: int | None, head: str, checks: bool, rest_page_size: int = 100,
     expected: ExpectedHead | None = None, names: frozenset[str] | set[str] = frozenset(),
     silent: SilentHead | None = None, restarting: Callable[[], set[str]] = set,
+    configured: ConfiguredChecks | None = None,
 ) -> dict[str, Any]:
     """Every GitHub Actions run for the exact head, with its jobs.
 
     The head is the pull request's, or with no NUMBER the commit HEAD itself.
     A run of an event in UNBOUND_EVENTS is listed under `unboundRuns`
-    without its jobs and decides nothing.
+    without its jobs and decides nothing. While the head has no run,
+    `configured` records what could still report on it (see ConfiguredChecks).
     """
     listing: dict[str, Any] = {}  # One run listing serves check attribution and the census.
     if number is None:
@@ -1182,9 +1381,18 @@ def workflow_census(
     lag = listing.get(f"lag:{head}")
     if lag:
         observation["listingLag"] = lag
+    # A check suite whose run GitHub does not name yet is a run all the same.
+    unread = bool((lag or {}).get("unread"))
+    pull = None
     if number is not None and silent is not None:
-        # A check suite whose run GitHub does not name yet is a run all the same.
-        note_silence(gh, repo, number, head, not runs and not (lag or {}).get("unread"), silent, observation)
+        pull = note_silence(gh, repo, number, head, not runs and not unread, silent, observation)
+    # Runs of unbound events, which a default-branch commit keeps getting from
+    # schedules, comments and dispatches, say nothing about whether a
+    # workflow runs for the head.
+    if configured is not None and not unread and all(run.get("event") in UNBOUND_EVENTS for run in runs):
+        observation["configured"] = configured(head, (pull or {}).get("baseRefName"), number is not None)
+    if pull is not None:
+        note_stall(gh, repo, head, pull, silent, observation)
     observation["runs"] = []
     observation["unboundRuns"] = []
     for run in runs:
@@ -1253,11 +1461,14 @@ def workflow_census(
 
 def note_silence(
     gh: Gh, repo: str, number: int, head: str, silent_now: bool, silent: SilentHead, observation: dict[str, Any],
-) -> None:
-    """Record under `noRuns` how long the head has had no run, and GitHub's view of its mergeability."""
+) -> dict[str, Any] | None:
+    """Record under `noRuns` how long the head has had no run, and GitHub's view of its mergeability.
+
+    Returns the pull request's fields it read, or None while the head has a run.
+    """
     silent.note(silent_now)
     if not silent_now:
-        return
+        return None
     owner, name = repo_parts(repo)
     try:
         pull = ((gh.graphql(MERGEABILITY_QUERY, {"owner": owner, "name": name, "number": number})
@@ -1269,15 +1480,25 @@ def note_silence(
         head_repo = ((rest.get("head") or {}).get("repo") or {}).get("id")
         pull = {"mergeable": rest_merge_state(rest)[0] or "UNKNOWN",
                 "headRefName": (rest.get("head") or {}).get("ref"),
-                "isCrossRepository": head_repo is None or head_repo != ((rest.get("base") or {}).get("repo") or {}).get("id")}
+                "isCrossRepository": head_repo is None or head_repo != ((rest.get("base") or {}).get("repo") or {}).get("id"),
+                "baseRefName": (rest.get("base") or {}).get("ref")}
     record: dict[str, Any] = {"mergeable": pull.get("mergeable")}
     if silent.tracking:
         record["since"] = timestamp(silent.since)
-    if silent.ended() and pull.get("mergeable") == "UNKNOWN":
-        # A fork's branch cannot be dispatched on in this repository.
-        branch = None if pull.get("isCrossRepository") else pull.get("headRefName")
-        record["dispatch"] = dispatchable_workflows(gh, repo, head, branch)
     observation["noRuns"] = record
+    return pull
+
+
+def note_stall(gh: Gh, repo: str, head: str, pull: dict[str, Any], silent: SilentHead, observation: dict[str, Any]) -> None:
+    """Add the dispatch candidates to `noRuns` once the silence has lasted its grace while mergeability is unknown.
+
+    A head no workflow can run for has no run coming, so it never stalls.
+    """
+    if not silent.ended() or pull.get("mergeable") != "UNKNOWN" or WorkflowCensusGate.unconfigured(observation):
+        return
+    # A fork's branch cannot be dispatched on in this repository.
+    branch = None if pull.get("isCrossRepository") else pull.get("headRefName")
+    observation["noRuns"]["dispatch"] = dispatchable_workflows(gh, repo, head, branch)
 
 
 def check_event(check: dict[str, Any]) -> Any:
@@ -1605,8 +1826,28 @@ class WorkflowCensusGate:
         self.previous: str | None = None
 
     def judged(self, observation: dict[str, Any]) -> set[str]:
-        """The check names OBSERVATION is judged by: the named ones and every check `workflow_census` kept."""
-        return self.checks | {str(check.get("name")) for check in observation.get("checks", [])}
+        """The check names OBSERVATION is judged by: the named ones, every check `workflow_census` kept,
+        and, on a head no workflow runs for, the ones its base requires."""
+        return (
+            self.checks | {str(check.get("name")) for check in observation.get("checks", [])}
+            | set((observation.get("configured") or {}).get("requiredChecks") or [])
+        )
+
+    @staticmethod
+    def unconfigured(observation: dict[str, Any]) -> bool:
+        """Whether no workflow can start a run on the head, so its empty run census is complete."""
+        configured = observation.get("configured") or {}
+        return (
+            "requiredChecks" in configured and not configured.get("requiredWorkflows")
+            and not configured.get("workflows") and not configured.get("unread")
+        )
+
+    def stable(self, observation: dict[str, Any]) -> bool:
+        """Whether OBSERVATION's census matches the previous one, which it then becomes."""
+        digest = census_digest(observation)
+        confirmed = digest == self.previous
+        self.previous = digest
+        return confirmed
 
     def failures(self, observation: dict[str, Any]) -> list[str]:
         failures = workflow_failures(observation, self.repo)
@@ -1728,10 +1969,7 @@ class WorkflowCensusGate:
             if not self.confirm:
                 self.previous = None
                 return "waiting", f"{reason}, once wait confirms the census is stable"
-            digest = census_digest(observation)
-            confirmed = digest == self.previous
-            self.previous = digest
-            if not confirmed:
+            if not self.stable(observation):
                 return "waiting", "a cancelled duplicate run can be rerun; confirming the census is stable"
             return "recoverable", reason
         runs = deciding_runs(observation)
@@ -1748,16 +1986,23 @@ class WorkflowCensusGate:
         ]
         reason = None
         stalled = observation.get("noRuns") or {}
-        if not runs and stalled.get("dispatch") is not None:
+        # With no workflow that can run for the head, no run is coming: the
+        # checks on it, and those its base requires, decide alone.
+        unconfigured = not runs and self.unconfigured(observation)
+        if not runs and not unconfigured and stalled.get("dispatch") is not None:
             self.previous = None
             if self.silent is not None:
                 self.silent.stalled()
             return "stalled", stalled_reason(stalled, self.repo)
-        if not runs:
+        if not runs and not unconfigured:
             reason = "no workflow runs have appeared for the head"
             if stalled.get("mergeable") == "UNKNOWN":
                 reason += (f" since {stalled['since']}" if stalled.get("since") else "") + (
                     ", and GitHub has not computed the pull request's mergeability")
+            ruled = (observation.get("configured") or {}).get("requiredWorkflows")
+            if ruled:
+                base = (observation.get("configured") or {}).get("base")
+                reason += f"; {base or 'the base'} requires {', '.join(ruled)}, which a run or another service still has to report"
         elif undecided:
             reason = "; ".join(
                 f"the newest run of {run.get('name')} ({run['id']}) was cancelled; waiting for the older run "
@@ -1780,22 +2025,31 @@ class WorkflowCensusGate:
             state, check_reason = classify_pr("checks-terminal", self.head, self.judged(observation), self.fresh(observation))
             if state != "satisfied":
                 reason = check_reason
+                required = (observation.get("configured") or {}).get("requiredChecks")
+                if unconfigured and required:
+                    reason += (
+                        f"; no workflow runs for the head, and {observation['configured'].get('base')} requires "
+                        f"{', '.join(required)}, so another app or service has to report them"
+                    )
         if not reason and merge is not None:
-            reason = merge[1]
+            reason = merge[1] if not unconfigured else (
+                "GitHub has not computed the pull request's mergeability, so whether it conflicts with its base is "
+                "unknown; no workflow runs for the head, so reopening the pull request would start none"
+            )
         if reason:
             self.previous = None
             return "waiting", reason
         judged = sorted(self.judged(observation))
+        if unconfigured and not judged:
+            return self.no_checks(observation)
         summary = (
-            f"{len(runs)} workflow runs, {len(jobs)} jobs and the checks {', '.join(judged)}" if judged
+            f"the checks {', '.join(judged)}" if unconfigured
+            else f"{len(runs)} workflow runs, {len(jobs)} jobs and the checks {', '.join(judged)}" if judged
             else f"{len(runs)} workflow runs and {len(jobs)} jobs"
         )
         if not self.confirm:
             return "waiting", f"all {summary} succeeded in this snapshot; only wait can confirm the census is stable"
-        digest = census_digest(observation)
-        confirmed = digest == self.previous
-        self.previous = digest
-        if not confirmed:
+        if not self.stable(observation):
             return "waiting", f"all {summary} succeeded; confirming the census is stable"
         unbound = observation.get("unboundRuns") or []
         uncounted = (
@@ -1808,7 +2062,35 @@ class WorkflowCensusGate:
         )
         dispatched = [run for run in runs if run.get("event") == "workflow_dispatch"] if self.silent is not None else []
         early = f"; {len(dispatched)} of them came from workflow_dispatch: {DISPATCH_NOTE}" if dispatched else ""
-        return "satisfied", f"all {summary} on the head succeeded across two identical observations{uncounted}{lagged}{early}"
+        unrun = f"; {configured_reason(observation['configured'])}" if unconfigured else ""
+        return "satisfied", f"all {summary} on the head succeeded across two identical observations{uncounted}{lagged}{early}{unrun}"
+
+    def no_checks(self, observation: dict[str, Any]) -> tuple[str, str]:
+        """`no-checks` once nothing has reported on the head for NO_CHECKS_GRACE, across two identical observations."""
+        configured = observation["configured"]
+        reason = f"no checks are configured for the head: {configured_reason(configured)}; no check or status is on it"
+        if not self.confirm:
+            return "waiting", f"{reason} in this snapshot; only wait can confirm that none appears"
+        stable = self.stable(observation)
+        until = parse_time(str(configured["since"])) + NO_CHECKS_GRACE
+        if time.time() < until:
+            return "waiting", f"{reason}; waiting until {timestamp(until)} for one an app may still post"
+        if not stable:
+            return "waiting", f"{reason}; confirming that none appears"
+        return "no-checks", f"{reason}, since {configured['since']} and across two identical observations"
+
+
+def configured_reason(configured: dict[str, Any]) -> str:
+    """Why no workflow runs for a head, from its `configured` record."""
+    base = configured.get("base")
+    where = f"at the head or on {base}" if base else "at the head"
+    reason = f"no workflow file in {WORKFLOWS_DIRECTORY} {where} starts on an event that runs for it"
+    if configured.get("idle"):
+        reason += (f" ({', '.join(configured['idle'])} start only by hand, from another workflow, when a release or package "
+                   "is published or on the default branch's latest commit)")
+    if base:
+        reason += f"; {base} requires " + (", ".join(configured["requiredChecks"]) if configured.get("requiredChecks") else "no status check")
+    return reason
 
 
 def workflow_snapshot(gh: Gh, repo: str, run_id: int) -> dict[str, Any]:
@@ -1889,6 +2171,9 @@ KINDS_HELP = """kinds and the flags each needs besides --repo:
                      context, or both. With --pr N it waits on that pull
                      request's head; without --pr, on the commit itself, such
                      as a merge commit on the default branch (full SHA).
+                     With --all-workflows, reports no-checks when no
+                     workflow runs for the head, none is required and no
+                     check or status is on it for two minutes.
   pr-merged          --pr N and --head SHA. Reports landed when the pull
                      request is open but its change is already on its base,
                      as after a merge call that answered an error: do not
@@ -1924,7 +2209,8 @@ def parser() -> argparse.ArgumentParser:
         sub.add_argument("--all-workflows", action="store_true", help=(
             "every GitHub Actions run and job on the head must pass, except runs GitHub records on the "
             "default branch's latest commit whatever started them (unboundRuns), such as repository_dispatch, "
-            "and so must every commit status and other app's check run on it, such as Vercel's"
+            "and so must every commit status and other app's check run on it, such as Vercel's; a head no "
+            "workflow runs for, with no check and none required for two minutes, ends no-checks"
         ))
         sub.add_argument("--rest-page-size", type=int, choices=range(1, 101), default=100, metavar="1..100")
         sub.add_argument("--json", action="store_true")
@@ -1999,9 +2285,10 @@ def main() -> int:
                         "checks-terminal requires --all-workflows or at least one --check context"
                     )
             restarting = RestartedWorkflows(gh, args.repo)
+            configured = ConfiguredChecks(gh, args.repo)
             if args.kind == "checks-terminal" and not pull_request:
                 if args.all_workflows:
-                    observe = lambda: workflow_census(gh, args.repo, None, args.head, True, args.rest_page_size, names=set(args.check), restarting=restarting)
+                    observe = lambda: workflow_census(gh, args.repo, None, args.head, True, args.rest_page_size, names=set(args.check), restarting=restarting, configured=configured)
                     gate = WorkflowCensusGate(args.head, set(args.check), args.command == "wait", args.repo)
                     classify = gate
                 else:
@@ -2012,7 +2299,7 @@ def main() -> int:
                 silent_head = SilentHead(tracking=args.command == "wait")
                 if args.all_workflows:
                     observe = lambda: expected_head.annotate(
-                        workflow_census(gh, args.repo, args.pr, args.head, True, args.rest_page_size, expected_head, set(args.check), silent_head, restarting)
+                        workflow_census(gh, args.repo, args.pr, args.head, True, args.rest_page_size, expected_head, set(args.check), silent_head, restarting, configured)
                     )
                     gate = WorkflowCensusGate(args.head, set(args.check), args.command == "wait", args.repo, silent_head)
                     classify = gate
@@ -2114,7 +2401,7 @@ def main() -> int:
                                     for run in head_runs(gh, args.repo, args.head, args.rest_page_size)
                                 })
                         pace_fn, not_before_fn = gh.pacing(args.all_workflows or args.kind == "workflow-terminal")
-                        output = wait_for_transition(kind=args.kind, identity=identity, observe=observe, classify=classify, state_path=state_path, deadline=deadline, interval=args.interval, metrics=metrics, transition_key=transition_key, pace=pace_fn, not_before=not_before_fn, limits=gh, wake_by=ExpectedHead.due if pull_request else None, keep=({"expectedHead": expected_head, **({"silentHead": silent_head} if args.all_workflows else {})} if pull_request else None))
+                        output = wait_for_transition(kind=args.kind, identity=identity, observe=observe, classify=classify, state_path=state_path, deadline=deadline, interval=args.interval, metrics=metrics, transition_key=transition_key, pace=pace_fn, not_before=not_before_fn, limits=gh, wake_by=ExpectedHead.due if pull_request else None, keep=({"expectedHead": expected_head, **({"silentHead": silent_head, "noChecks": configured} if args.all_workflows else {})} if pull_request else ({"noChecks": configured} if args.all_workflows else None)))
                 except LockHeld as error:
                     output = held_result(args.kind, identity, metrics, error, state_path)
         emit(output, args.json)

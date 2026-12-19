@@ -185,6 +185,8 @@ readiness. Recording a walkthrough does not replace behavior testing.
     time. A `stalled` result means GitHub started no workflow for the head
     and never computed the PR's mergeability: close and reopen the PR, which
     sends the event its workflows start from, and wait again on the same head.
+    Handle a `no-checks` result as
+    [pr-readiness](../address-feedback/references/pr-readiness.md) says.
     A workflow run dispatched with `workflow_dispatch` is an early signal
     only, since GitHub does not evaluate its checks for a required status
     check; a run held as `action_required` (a PR opened or updated with
@@ -199,13 +201,15 @@ readiness. Recording a walkthrough does not replace behavior testing.
     unavailable external dependency remains pending or blocked, never a
     passed check. Call CI green only after the
     wait reports it satisfied for the current head, and then say so in plain
-    words. Call a local check passing from its actual result on the tested
-    content. Treat a failure as flaky or transient only after its failing log
+    words; after `no-checks`, say the head has no remote CI. Call a local
+    check passing from its actual result on the tested content. Treat a failure as flaky or transient only after its failing log
     shows it is intermittent. Blaming something other than the change, or
     leaving the failure out of repair, needs its own evidence; a flaky failure
     the change introduced is in scope.
 13. Once the PR is missing nothing required by the publication and PR-specific
-    phases and all applicable CI is observed green for its exact head, mark it
+    phases and all applicable CI is observed green for its exact head, or the
+    wait reported `no-checks` for it and pr-readiness's condition for that
+    holds, mark it
     ready for review, then read `mergeStateStatus` again for the exact head:
     `CLEAN`, `UNSTABLE` or `HAS_HOOKS` confirms it. `BLOCKED` with every
     required context passed means a required review is missing, which is

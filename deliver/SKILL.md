@@ -305,7 +305,10 @@ whole report, including tables and parenthetical remarks, following
 [Left open block](../agent-writing/SKILL.md#end-with-a-left-open-block).
 
 Call remote CI green, or a PR ready, only after `delivery-wait` reports it
-satisfied for the current head commit, and then say so in plain words. Call a
+satisfied for the current head commit, and then say so in plain words. A
+`no-checks` result means the head has no remote CI: say that instead, and
+rest readiness on the local gate result, as
+[pr-readiness](../address-feedback/references/pr-readiness.md) says. Call a
 local check passing from its actual result on the tested content. Treat a
 failure as flaky or transient only after its failing log shows it is
 intermittent. Blaming something other than the change, or leaving the failure
