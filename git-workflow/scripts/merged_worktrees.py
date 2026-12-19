@@ -8,9 +8,10 @@ or kept with its reasons. Without --remove it changes nothing.
 Each PATH is the top of a checkout or a bare repository's directory: a linked
 worktree judges that worktree alone; a main worktree or a bare repository
 judges every linked worktree of the repository, and with --include-clone the
-main worktree itself as a standalone clone. It acts only on the PATH given: one whose
-.git links to another checkout's Git directory or worktree entry is kept, and nothing
-else is judged.
+main worktree itself as a standalone clone. A PATH whose .git links to another
+checkout's Git directory or worktree entry is kept, and nothing else is judged.
+Git lists a --separate-git-dir repository by its Git directory, so any folder
+whose .git names that directory is judged as the repository's checkout.
 
 Standard library only; needs git and an authenticated gh. Exits 0 after it ran,
 whatever it kept, and 2 on an error; it still reports every worktree, keeping
@@ -253,7 +254,7 @@ def backlink(admin: str | Path) -> str | None:
         gitdir = Path(admin, "gitdir").read_text(encoding="utf-8").strip()
     except OSError:
         return None
-    return real(os.path.dirname(os.path.join(real(admin), gitdir))) if gitdir else None
+    return real(os.path.dirname(os.path.join(admin, gitdir))) if gitdir else None
 
 
 def foreign_entry(common: str, top: str) -> str | None:

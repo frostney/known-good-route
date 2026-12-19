@@ -18,11 +18,15 @@ python3 /path/to/git-workflow/scripts/merged_worktrees.py --remove [--just-merge
   linked worktree judges that worktree alone; a main worktree or a bare
   repository judges every linked worktree of the repository. Pass the
   repository's main worktree to cover them all.
-- It acts only on the PATH it was given. A PATH whose `.git` is a symlink or
-  gitfile to another clone's Git directory, which makes git list that clone
-  as its main worktree, is kept with the reason that its repository's main
-  checkout is elsewhere, and nothing else is judged. So is a PATH whose
-  `.git` names a worktree entry that git lists for another checkout.
+- A PATH whose `.git` is a symlink or gitfile to another clone's `.git`
+  directory, which makes git list that clone as its main worktree, is kept
+  with the reason that its repository's main checkout is elsewhere, and
+  nothing else is judged. So is a PATH whose `.git` names a worktree entry
+  that git lists for another checkout. A repository whose Git directory is
+  not named `.git`, such as a `git clone --separate-git-dir` clone, is listed
+  by that directory, so git and the helper cannot tell its checkout from
+  another folder whose `.git` names it: any such folder is judged as the
+  repository's checkout.
 - Without `--remove` it is a dry run that changes nothing.
 - `--just-merged WORKTREE` names a worktree this run merged, which is exempt
   from the no-change-in-a-day rule below.

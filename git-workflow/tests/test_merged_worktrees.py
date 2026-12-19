@@ -680,6 +680,34 @@ class KeptTests(Fixture):
         self.assertIn("crossed", self.registered())
         self.assertTrue(path.exists())
 
+    def test_a_worktree_whose_git_names_another_repositorys_entry_is_kept(self):
+        path, _, _ = self.merged("foreign")
+        other = self.temp / "other-repo"
+        self.git(self.temp, "init", "-q", "-b", "main", str(other))
+        self.git(other, "commit", "-q", "--allow-empty", "-m", "other")
+        self.git(other, "worktree", "add", "-q", "--detach", str(self.temp / "other-wt"))
+        (path / ".git").write_text((self.temp / "other-wt" / ".git").read_text())
+        self.age_all()
+        report = self.helper("--remove", str(self.main))
+        admin = other / ".git" / "worktrees" / "other-wt"
+        self.assertEqual(report["by"]["foreign"]["reasons"],
+                         [f"its .git names {admin}, which is not a worktree entry of {self.main / '.git'}"])
+        self.assertTrue(path.exists())
+
+    def test_a_git_file_rewritten_after_the_check_keeps_it(self):
+        path, _, _ = self.merged("moving")
+        other, _, _ = self.merged("other")
+
+        def rewrite(top):
+            if top == path:
+                (path / ".git").write_text((other / ".git").read_text())
+        self.age_all()
+        report = self.in_process("--remove", str(self.main), after_judge=rewrite)
+        self.assertEqual(report["by"]["moving"]["reasons"],
+                         [f"changed after its check: its .git names the worktree entry of {other}, not this checkout"])
+        self.assertIn("moving", self.registered())
+        self.assertTrue(path.exists())
+
     def test_a_worktree_whose_git_is_not_a_gitfile_is_kept(self):
         path, _, _ = self.merged("linked")
         admin = Path(helper.admin_dir(str(path)))
