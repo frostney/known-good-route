@@ -18,7 +18,7 @@ SKILL = Path(__file__).resolve().parents[1]
 SCRIPT = SKILL / "scripts/merged_worktrees.py"
 SPEC = importlib.util.spec_from_file_location("merged_worktrees", SCRIPT)
 helper = importlib.util.module_from_spec(SPEC)
-sys.modules[SPEC.name] = helper  # dataclasses look the module up by name before Python 3.13
+sys.modules[SPEC.name] = helper  # dataclasses look the module up by name through Python 3.14
 SPEC.loader.exec_module(helper)
 
 REPO = "example-org/app"
