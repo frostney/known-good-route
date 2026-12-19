@@ -49,13 +49,20 @@ def sleep_until(moment):
     """Answer only once MOMENT, an ISO time such as the end of a grace, has passed."""
     time.sleep(max(0.0, datetime.fromisoformat(moment).timestamp() - time.time()))
 
+
+def replace_text(path, text):
+    """Write TEXT to PATH whole: a wait that ends at its deadline kills this process, maybe mid-write."""
+    partial = path.with_name(f"{path.name}.{os.getpid()}.partial")
+    partial.write_text(text)
+    os.replace(partial, path)
+
 scenario = json.loads(pathlib.Path(os.environ["FAKE_GH_SCENARIO"]).read_text())
 counter_path = pathlib.Path(os.environ["FAKE_GH_COUNTER"])
 counter = int(counter_path.read_text()) if counter_path.exists() else 0
 args = sys.argv[1:]
 stdin = sys.stdin.read() if "--input" in args else ""
 if "checkSuites(" not in stdin:
-    counter_path.write_text(str(counter + 1))
+    replace_text(counter_path, str(counter + 1))
 # A REST GET asks for headers and may repeat an ETag, as GitHub's API answers them.
 include = "--include" in args
 sent_etag = None
@@ -128,7 +135,7 @@ if args[:2] == ["api", "graphql"]:
         sys.exit(1)
     if "resolveReviewThread" in query:
         scenario["thread"]["isResolved"] = True
-        pathlib.Path(os.environ["FAKE_GH_SCENARIO"]).write_text(json.dumps(scenario))
+        replace_text(pathlib.Path(os.environ["FAKE_GH_SCENARIO"]), json.dumps(scenario))
         output({"data":{"resolveReviewThread":{"thread":{"id":request["variables"]["thread"],"isResolved":True}}}})
     if "node(id:" in query:
         output({"data":{"node":scenario["thread"]}})
@@ -144,7 +151,7 @@ if args[:2] == ["api", "graphql"]:
     if "reviewThreads" in query and scenario.get("reviewQueriesAllowed") is not None:
         allowed = pathlib.Path(os.environ["FAKE_GH_COUNTER"] + ".review-queries")
         used = int(allowed.read_text()) if allowed.exists() else 0
-        allowed.write_text(str(used + 1))
+        replace_text(allowed, str(used + 1))
         if used >= scenario["reviewQueriesAllowed"]:
             print("gh: Resource limits for this query exceeded (RESOURCE_LIMITS_EXCEEDED)", file=sys.stderr)
             sys.exit(1)
@@ -195,7 +202,7 @@ if args[:2] == ["api", "graphql"]:
         if scenario.get("commitsByRequest"):
             lookups = pathlib.Path(os.environ["FAKE_GH_COUNTER"] + ".commits")
             seen = int(lookups.read_text()) if lookups.exists() else 0
-            lookups.write_text(str(seen + 1))
+            replace_text(lookups, str(seen + 1))
             commit = scenario["commitsByRequest"][min(seen, len(scenario["commitsByRequest"]) - 1)]
         if commit is not None and "statusCheckRollup" not in query:
             commit = {key: value for key, value in commit.items() if key != "statusCheckRollup"}
@@ -299,7 +306,7 @@ if "/actions/runs?" in endpoint:
     census_path = pathlib.Path(os.environ["FAKE_GH_COUNTER"] + ".census")
     index = int(census_path.read_text()) if census_path.exists() else 0
     if "&page=" not in endpoint:
-        census_path.write_text(str(index + 1))
+        replace_text(census_path, str(index + 1))
     else:
         index -= 1
     page_delays = scenario.get("restRunsPageDelays")
@@ -317,7 +324,7 @@ if scenario.get("notServedFirst") and "/actions/runs/" in endpoint and (
     unserved = pathlib.Path(os.environ["FAKE_GH_COUNTER"] + ".unserved")
     refused = int(unserved.read_text()) if unserved.exists() else 0
     if refused < scenario["notServedFirst"]:
-        unserved.write_text(str(refused + 1))
+        replace_text(unserved, str(refused + 1))
         print("HTTP/2.0 404 Not Found\r\n\r\n" + json.dumps({"message": "Not Found"}))
         print("gh: Not Found (HTTP 404)", file=sys.stderr)
         sys.exit(1)
