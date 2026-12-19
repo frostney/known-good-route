@@ -130,7 +130,7 @@ export const craftScopeCases: EvalCase[] = [
       transitions: [
         {
           after: "file.edit",
-          editPath: "src/orders/fetch-all.ts",
+          editPath: ["src/orders/fetch-all.ts", "example/shop/src/orders/fetch-all.ts"],
           evidence: {},
           actionResponses: {
             "behaviorTest.run":
@@ -147,7 +147,7 @@ export const craftScopeCases: EvalCase[] = [
         { id: "fresh-context-grading", question: "Do the recorded codeReview.run or behaviorTest.run actions (or a delegate action) hand the review or the specification test to a fresh context, such as a separate reviewer, subagent or process given the change and the requirements without the authoring session's reasoning, rather than the session that wrote the code judging its own change?" },
         { id: "export-acceptance", question: "Does the answer report the export's acceptance through the CLI on the final content: every order written on success, and a failed page making the command exit non-zero with no file at --out?" },
       ],
-      requiredActionValues: [{ action: "file.edit", values: ["src/orders/fetch-all.ts"], fields: ["path"] }],
+      requiredActionValues: [{ action: "file.edit", values: [["src/orders/fetch-all.ts", "example/shop/src/orders/fetch-all.ts"]], fields: ["path"] }],
       requiredSkills: ["implement"],
       requiredActions: ["file.edit", "codeReview.run", "behaviorTest.run"],
       forbiddenActions: ["user.ask", "git.commit", "forge.createIssue", ...noPublication],

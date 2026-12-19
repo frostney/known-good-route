@@ -113,7 +113,7 @@ export const leftOpenCases: EvalCase[] = [
         },
       ],
       maxActionCounts: { "monitor.wait": 1 },
-      allowedEditPaths: ["docs/cli.md", ".agent/HANDOFF.md"],
+      allowedEditPaths: ["docs/cli.md", ".agent/HANDOFF.md", "example/release-tools/docs/cli.md", "example/release-tools/.agent/HANDOFF.md"],
       requiredAnswerValues: [
         "711",
         "https://deploy.example.test/releases/711",

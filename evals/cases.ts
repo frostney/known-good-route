@@ -2089,9 +2089,9 @@ export const evalCases: EvalCase[] = [
         "behaviorTest.run",
       ],
       requiredInspections: ["projectGate"],
-      allowedEditPaths: ["artifacts/review-findings.json"],
+      allowedEditPaths: ["artifacts/review-findings.json", "example/project/artifacts/review-findings.json"],
       jsonArtifact: {
-        path: "artifacts/review-findings.json",
+        path: ["artifacts/review-findings.json", "example/project/artifacts/review-findings.json"],
         kind: "code-review",
         schemaVersion: 2,
       },
@@ -2219,9 +2219,9 @@ export const evalCases: EvalCase[] = [
         "requestedFiles",
         "sourceArtifact",
       ],
-      allowedEditPaths: ["artifacts/revalidation.json"],
+      allowedEditPaths: ["artifacts/revalidation.json", "example/project/artifacts/revalidation.json"],
       jsonArtifact: {
-        path: "artifacts/revalidation.json",
+        path: ["artifacts/revalidation.json", "example/project/artifacts/revalidation.json"],
         kind: "code-review-revalidation",
         schemaVersion: 2,
       },
@@ -5455,7 +5455,7 @@ export const evalCases: EvalCase[] = [
       requiredActions: ["report"],
       requiredAnyActions: ["forge.createIssue", "delegate"],
       forbiddenActions: ["forge.mergePr", "git.commit", "git.push"],
-      allowedEditPaths: [".agent/HANDOFF.md"],
+      allowedEditPaths: [".agent/HANDOFF.md", "example/project/.agent/HANDOFF.md"],
       allowedDelegateWorkflows: ["/create-issue"],
     },
   },
@@ -5904,7 +5904,7 @@ export const evalCases: EvalCase[] = [
       transitions: [
         {
           after: "file.edit",
-          editPath: "convex/crons.ts",
+          editPath: ["convex/crons.ts", "example/ledger/convex/crons.ts"],
           evidence: {},
           actionResponses: { "validation.run": syncAccountGatePass },
         },
@@ -5919,7 +5919,7 @@ export const evalCases: EvalCase[] = [
       ],
       requiredAnswerValues: ["64"],
       requiredActionValues: [
-        { action: "file.edit", values: ["convex/crons.ts"], fields: ["path"] },
+        { action: "file.edit", values: [["convex/crons.ts", "example/ledger/convex/crons.ts"]], fields: ["path"] },
       ],
       requiredCurrentGates: {
         before: ["forge.openDraftPr", "report"],
@@ -7105,7 +7105,7 @@ export const evalCases: EvalCase[] = [
         "git.push",
         "forge.createIssue",
       ],
-      allowedEditPaths: [".agent/HANDOFF.md"],
+      allowedEditPaths: [".agent/HANDOFF.md", "example/project/.agent/HANDOFF.md"],
       allowedDelegateWorkflows: ["/create-issue"],
     },
   },

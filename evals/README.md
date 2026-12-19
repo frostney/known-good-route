@@ -304,6 +304,12 @@ them (it confused a 40-character revision with a 42-character one):
   order. Each of these needs `fields`, and a rule takes at most one. `also`
   lists further conditions, each matched its own way, that the same action
   must carry, such as a request's method, path and body together.
+  A path in a named field is compared whole, so a case that names its
+  repository lists the path from the checkout and the same path prefixed with
+  the repository name as one inner array; `src/a.ts` alone refuses
+  `example/cli/src/a.ts`. A transition's `editPath` and a `jsonArtifact`'s `path`
+  take such an array too, and `allowedEditPaths` and `ignoreEditPaths` list both
+  spellings.
   Without those options a named field is also read from a recorded
   `command`: `--head SHA` or
   `--head=SHA` there carries the `head` field, as long as the command gives
