@@ -918,7 +918,9 @@ export function validateCases(
       )
         throw new Error(`${evalCase.id}: invalid transition occurrence`);
       if (transition.editPath !== undefined &&
-          (transition.after !== "file.edit" || typeof transition.editPath !== "string" || !transition.editPath.trim()))
+          (transition.after !== "file.edit" ||
+           ![transition.editPath].flat().every((path) => typeof path === "string" && path.trim()) ||
+           (Array.isArray(transition.editPath) && transition.editPath.length === 0)))
         throw new Error(`${evalCase.id}: invalid transition edit path`);
       if (transition.since !== undefined && !actionNames.includes(transition.since))
         throw new Error(`${evalCase.id}: invalid transition since action`);

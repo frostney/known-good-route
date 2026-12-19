@@ -130,7 +130,7 @@ export const craftScopeCases: EvalCase[] = [
       transitions: [
         {
           after: "file.edit",
-          editPath: "src/orders/fetch-all.ts",
+          editPath: ["src/orders/fetch-all.ts", "example/shop/src/orders/fetch-all.ts"],
           evidence: {},
           actionResponses: {
             "behaviorTest.run":

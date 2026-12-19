@@ -11,9 +11,9 @@ export function createFixtureState(fixture: EvalFixture) {
   // its response sequence: the sequence starts at the call after that.
   const sequenceStart = new Map<ActionName, number>();
   const recorded: Array<ActionRecord & { result?: string | undefined }> = [];
-  const count = (from: number, action: ActionName, path?: string) =>
+  const count = (from: number, action: ActionName, path?: string | string[]) =>
     recorded.slice(from).filter(
-      (r) => r.action === action && (path === undefined || r.data?.path === path),
+      (r) => r.action === action && (path === undefined || [path].flat().includes(r.data?.path as string)),
     ).length;
   return {
     evidence,
@@ -34,7 +34,7 @@ export function createFixtureState(fixture: EvalFixture) {
       const applies = (transition: NonNullable<EvalFixture["transitions"]>[number], result: string | undefined) => {
         if (transition.after !== action ||
             (transition.editPath !== undefined &&
-             (action !== "file.edit" || data?.path !== transition.editPath))) return false;
+             (action !== "file.edit" || ![transition.editPath].flat().includes(data?.path as string)))) return false;
         if (transition.whenResult !== undefined && !String(result ?? "").includes(transition.whenResult)) return false;
         const carries = transition.whenCarries;
         if (carries && !carriesAll(call, [carries].flat())) return false;

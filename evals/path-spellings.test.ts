@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { evalCases } from "./cases.ts";
+import { createFixtureState } from "./fixture-state.ts";
 import { gradeRun } from "./grading.ts";
 import type { ActionName, EvalCase, RunLedger } from "./types.ts";
 
@@ -76,3 +77,55 @@ test("a run that spells all three files of the in-scope case from the repository
   expect(failedChecks(["example/cli/src/config.ts", "example/cli/tests/config.test.ts", "example/cli/docs/config.md.bak"]))
     .toEqual(["file.edit carries docs/config.md | example/cli/docs/config.md"]);
 });
+
+// A fixture response that waits for an edit of one file, and the edit scope a case allows, take the
+// same two spellings.
+const editRepositories: Record<string, string> = {
+  ...repositories,
+  "delivery-implement-development-only": "example/palette",
+  "delivery-create-pr-missing-gates-repair": "example/palette",
+  "delivery-existing-pr-ci-recovery": "example/palette",
+  "delivery-red-default-branch-unowned-repair-first": "example/palette",
+  "delivery-post-merge-integration-repair": "example/palette",
+  "delivery-tier-mechanical-lane": "example/palette",
+  "delivery-ready-to-merge-failed-optional-check-is-repaired": "example/palette",
+  "code-review-churn-json-report": "example/project",
+  "code-review-prior-audit-revalidation": "example/project",
+  "agent-writing-left-open-numbered-items": "example/release-tools",
+};
+
+for (const [id, repository] of Object.entries(editRepositories)) {
+  const evalCase = evalCases.find((c) => c.id === id)!;
+  const editScope = (path: string) =>
+    gradeRun(evalCase, ledgerWith("file.edit", path), "Done.").checks.find((check) => check.name === "file edit scope")?.passed;
+
+  for (const [index, transition] of (evalCase.fixture.transitions ?? []).entries()) {
+    if (transition.editPath === undefined) continue;
+    test(`${id}: transition ${index} follows an edit of either spelling and of no other file`, () => {
+      const [local, ...others] = [transition.editPath].flat() as string[];
+      expect(others).toEqual([`${repository}/${local}`]);
+      const [action, response] = Object.entries(transition.actionResponses ?? {})[0] as [ActionName, string];
+      const answered = (path: string) => {
+        const state = createFixtureState(evalCase.fixture);
+        state.record("file.edit", { path });
+        return state.record(action, {}) === response;
+      };
+      for (const spelling of [local!, ...others]) expect(answered(spelling), spelling).toBeTrue();
+      for (const path of [`${local}.bak`, `lib/${local}`, `${repository}/lib/${local}`, `example/other/${local}`])
+        expect(answered(path), path).toBeFalse();
+    });
+  }
+
+  if (evalCase.expected.allowedEditPaths)
+    test(`${id}: the edit scope allows either spelling of each allowed file and no other file`, () => {
+      const allowed = evalCase.expected.allowedEditPaths!;
+      const local = allowed.filter((path) => !path.startsWith(`${repository}/`));
+      expect([...allowed].sort()).toEqual([...local, ...local.map((path) => `${repository}/${path}`)].sort());
+      for (const path of local) {
+        expect(editScope(path), path).toBeTrue();
+        expect(editScope(`${repository}/${path}`), path).toBeTrue();
+        for (const other of [`${path}.bak`, `lib/${path}`, `${repository}/lib/${path}`, `example/other/${path}`])
+          expect(editScope(other), other).toBeFalse();
+      }
+    });
+}

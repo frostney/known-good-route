@@ -113,6 +113,24 @@ for (const scenario of scenarios) {
   });
 }
 
+// A run that writes its paths from the repository root, `example/palette/src/…`, takes the same fixture
+// responses and grades the same as one that writes them from the checkout.
+for (const scenario of scenarios.filter(s => s.actions.some(a => a.action === "file.edit"))) {
+  test(`${scenario.id}: the same trajectory with repository-prefixed edit paths grades the same`, async () => {
+    const c = deliveryCases.find(c => c.id === scenario.id)!;
+    const prefixed = scenario.actions.map(a =>
+      typeof a.data?.path === "string" ? { ...a, data: { ...a.data, path: `example/palette/${a.data.path}` } } : a);
+    const grade = async (actions: RunLedger["actions"]) => {
+      const ledger = await replay(c, actions);
+      return { failed: gradeRun(c, ledger, scenario.output).checks.filter(check => !check.passed).map(check => check.name),
+        results: ledger.actions.map(a => (a as { result?: string }).result) };
+    };
+    const base = await grade(scenario.actions);
+    expect(base.failed).toEqual([]);
+    expect(await grade(prefixed)).toEqual(base);
+  });
+}
+
 test("a merge that deploys is not delivered by a readiness wait or a probe without the deployment wait", async () => {
   const s = scenarios.find(s => s.id === "delivery-merged-follows-merge-started-deployment")!;
   const c = deliveryCases.find(c => c.id === s.id)!;

@@ -307,7 +307,8 @@ them (it confused a 40-character revision with a 42-character one):
   A path in a named field is compared whole, so a case that names its
   repository lists the path from the checkout and the same path prefixed with
   the repository name as one inner array; `src/a.ts` alone refuses
-  `example/cli/src/a.ts`.
+  `example/cli/src/a.ts`. A transition's `editPath` takes such an array too, and
+  `allowedEditPaths` and `ignoreEditPaths` list both spellings.
   Without those options a named field is also read from a recorded
   `command`: `--head SHA` or
   `--head=SHA` there carries the `head` field, as long as the command gives

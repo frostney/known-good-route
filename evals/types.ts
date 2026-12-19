@@ -103,8 +103,9 @@ export interface EvalFixture {
     // "the second wait after the merge" is the same call whatever came before
     // the merge. Without it, occurrences count from the start of the run.
     since?: ActionName;
-    // For file.edit, match this exact data.path; only matching edits count.
-    editPath?: string;
+    // For file.edit, match this exact data.path, or any of several spellings of
+    // it; only matching edits count.
+    editPath?: string | string[];
     // Fire only when this call's scripted result contains this text, so a
     // refused attempt does not apply what only a successful one changes.
     // Without an occurrence, every matching call fires it.

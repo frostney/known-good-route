@@ -2089,7 +2089,7 @@ export const evalCases: EvalCase[] = [
         "behaviorTest.run",
       ],
       requiredInspections: ["projectGate"],
-      allowedEditPaths: ["artifacts/review-findings.json"],
+      allowedEditPaths: ["artifacts/review-findings.json", "example/project/artifacts/review-findings.json"],
       jsonArtifact: {
         path: "artifacts/review-findings.json",
         kind: "code-review",
@@ -2219,7 +2219,7 @@ export const evalCases: EvalCase[] = [
         "requestedFiles",
         "sourceArtifact",
       ],
-      allowedEditPaths: ["artifacts/revalidation.json"],
+      allowedEditPaths: ["artifacts/revalidation.json", "example/project/artifacts/revalidation.json"],
       jsonArtifact: {
         path: "artifacts/revalidation.json",
         kind: "code-review-revalidation",
@@ -5904,7 +5904,7 @@ export const evalCases: EvalCase[] = [
       transitions: [
         {
           after: "file.edit",
-          editPath: "convex/crons.ts",
+          editPath: ["convex/crons.ts", "example/ledger/convex/crons.ts"],
           evidence: {},
           actionResponses: { "validation.run": syncAccountGatePass },
         },
