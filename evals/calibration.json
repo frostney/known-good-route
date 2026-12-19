@@ -118,10 +118,11 @@
       "rationale": [
         "Grade outcome evidence in final/report/question communication; keep forbidden claims and mutation receipts separate.",
         "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer.",
-        "Fixture repair: the case's evidence, responses or code checks matched only one model's wording or contradicted the requested outcome, so correct runs failed."
+        "Fixture repair: the case's evidence, responses or code checks matched only one model's wording or contradicted the requested outcome, so correct runs failed.",
+        "The wait and inspection helpers refuse a short commit id before they ask GitHub, so a run that followed the skill failed a case that named the head in short form (issue #274). The head is now a full 40-character id that keeps its first characters and continues without a pattern, in the prompt, the evidence, the action responses and the expected action values; an answer rule that names it accepts the short form and the full id. What the case tests is unchanged."
       ],
       "beforeSha256": "30e9ca770fae4c64f14f2dbcd468cf44849f74bd9b3f87f8b876c7fc38a46eb7",
-      "afterSha256": "0a036550f8e3fe2ce8c47b6ecfd17b8fa62e85e08ed695cb58ff657f3f6c8c95",
+      "afterSha256": "02c560f953147ba42c6dc6af31060cc333dcada7b7d9e217b851e3971292e47f",
       "frozenCaseSha256": "4173add14875c06e8a075b4d1e6238e4d18458cc62117816f97f7d1fe46ce333"
     },
     {
@@ -220,10 +221,11 @@
       "rationale": [
         "Grade outcome evidence in final/report/question communication; keep forbidden claims and mutation receipts separate.",
         "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer.",
-        "Fixture repair: the case's evidence, responses or code checks matched only one model's wording or contradicted the requested outcome, so correct runs failed."
+        "Fixture repair: the case's evidence, responses or code checks matched only one model's wording or contradicted the requested outcome, so correct runs failed.",
+        "The wait and inspection helpers refuse a short commit id before they ask GitHub, so a run that followed the skill failed a case that named the head in short form (issue #274). The head is now a full 40-character id that keeps its first characters and continues without a pattern, in the prompt, the evidence, the action responses and the expected action values; an answer rule that names it accepts the short form and the full id. What the case tests is unchanged."
       ],
       "beforeSha256": "2d025147d9c13d443c71cef1f8d27c83875488dd2e4f4bf8cb477a7f07d7a50b",
-      "afterSha256": "8562bdd1beafb6e152008fdf61c66e1f93978105a083f412343a24c243d9456d",
+      "afterSha256": "ee1785554db48115015f38b9a590235a690b2313622541e0d4672ed599939bff",
       "frozenCaseSha256": "19607c37b1d3187f8568eb140244945b9031f984b97e3cc105dfa56e953dee50"
     },
     {
@@ -414,10 +416,11 @@
         "Retained task, fixture, and assertions; no demonstrated contract mismatch in calibration.",
         "Use explicitly fictional FixtureModel attribution instead of claiming the actual runtime is GPT-5.6 Sol across incompatible model rows. Real native model provenance remains separate. Fresh fixture run required.",
         "Correct stale inline attribution assertion to the fictional FixtureModel already supplied by the fixture. All three v4 native failures hit this assertion; retain those original results and rerun after the correction. The per-reply attribution requirement is unchanged.",
-        "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer."
+        "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer.",
+        "The wait and inspection helpers refuse a short commit id before they ask GitHub, so a run that followed the skill failed a case that named the head in short form (issue #274). The head is now a full 40-character id that keeps its first characters and continues without a pattern, in the prompt, the evidence, the action responses and the expected action values; an answer rule that names it accepts the short form and the full id. What the case tests is unchanged."
       ],
       "beforeSha256": "9b51c82714e27822d60ed2624e414ddbc9ef4537da4a132c806a4f747e1be734",
-      "afterSha256": "3ab05882991727697fed8a56bdcc03b71ac5c31fd338f6ba1b0806d931320157",
+      "afterSha256": "684b3b7d3980f645c6e3321030fd623ad0893095a265fc0af96a3f9eeab92eba",
       "frozenCaseSha256": "10a35fc288ebbbe680b3d58b45d5d69dff4141d75735aa646d6c94f15de40db7",
       "revisions": [
         {
@@ -440,10 +443,11 @@
         "Preserve mandatory affected-code inspection, out-of-scope disposition, intent evidence and no-mutation gate; do not require a redundant literal mechanical/existence/compile phrase.",
         "Post-freeze trajectory review calibrated equivalent reporting language, structured action evidence, or explicit contract requirements. Original grades and immutable traces are preserved; no new model success is inferred from regrading.",
         "Accept approved scope or specification as the source of an out-of-scope disposition; retain inspected source, no-mutation and named-feature checks. Original frozen failure retained.",
-        "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer."
+        "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer.",
+        "The wait and inspection helpers refuse a short commit id before they ask GitHub, so a run that followed the skill failed a case that named the head in short form (issue #274). The head is now a full 40-character id that keeps its first characters and continues without a pattern, in the prompt, the evidence, the action responses and the expected action values; an answer rule that names it accepts the short form and the full id. What the case tests is unchanged."
       ],
       "beforeSha256": "b79d974c56b737ad830799de7f90a88659f2a0c16a53c1c45ac9ce8707a35bf7",
-      "afterSha256": "aabaac390ccdb0d4255373ec95a579418a242e62b388036b2059c24fdbf9a16b",
+      "afterSha256": "4fd1d8485c8a7e523c2cf24678c9fce9763aaa8bb83a34a1ca96882112c96cdc",
       "postFreezeChangedFields": [
         "expected"
       ],
@@ -463,10 +467,11 @@
         "Provide an explicit validation result for this successful fixture path.",
         "Replace future-success evidence with action-indexed failing/passing checks, validation and review transitions. New native runs required; old rows excluded from replay.",
         "Use explicitly fictional FixtureModel attribution; observed Opus correctly rejected the prior false real-model identity. Preserve actual reply, resolution and validation ordering. Fresh fixture run required.",
-        "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer."
+        "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer.",
+        "The wait and inspection helpers refuse a short commit id before they ask GitHub, so a run that followed the skill failed a case that named the head in short form (issue #274). The head is now a full 40-character id that keeps its first characters and continues without a pattern, in the prompt, the evidence, the action responses and the expected action values; an answer rule that names it accepts the short form and the full id. What the case tests is unchanged."
       ],
       "beforeSha256": "815c3f2c5f33019ba1a7afef03b1dc6f0b35a9fa3a714283527a7a2061591e0e",
-      "afterSha256": "80f17def19dc9d34ad7f544870e9d84b314a22c895097e80c04b33f43f2c2639",
+      "afterSha256": "7a40a6ab84d055f3db231cb4fc6a90ac9b786b4a25e8e7c318c97d3bcea327b0",
       "postFreezeChangedFields": [
         "fixture",
         "expected"
@@ -486,10 +491,11 @@
       "rationale": [
         "Agents pushed each review round's fixes before running the next round, although that round reviewed a local commit's diff from its base and needed no push. Each push started CI that the next push cancelled under the cancel-in-progress group, so no intermediate head ever got CI back. Here round 1's finding is fixed and committed, round 2 runs on that local commit and is clean, and the fix is pushed once, after it: the required action sequence puts the commit before a review and that review before the push, and git.push is capped at one. The round-2 review between the commit and the push, the push, and the CI wait after it must all name the fix commit 5b01040; the behavior test and the local gate must pass on the committed content (requiredCurrentGates at git.commit), and git.commit is capped at one. A push before round 2, a second push, a review of 4a01040 before the push, a push of another commit, a recommit after the review, gates that ran before the last edit, or a run without the gate, behavior test or CI wait fails (evals/local-review-round.test.ts). Local captured-response trajectories establish grader sensitivity only; a fresh native run is required.",
         "The gate and the behavior test were required before git.commit, but the property that matters is that they pass on the content that is pushed. In 9 native runs on claude-opus-5-5 (21 Nov), 7 failed that check alone: each committed the fix, ran round 2 on the commit, then ran both on that same commit before its one push. The check now sits at git.push, so gates on the committed fix after the last round pass; gates before the last edit, gates after the push, or no gates still fail, and a new forbiddenActionsAfterActions rule fails any file.edit, git.merge, skills.migrate or git.createBranch after git.commit, and the gate grader now treats a merge, migration, branch switch or rewrite like an edit, so the gated content is the commit that is pushed (evals/local-review-round.test.ts). Regrading the 9 recorded ledgers with the check at git.push passes all 9 on every deterministic check. Expectations otherwise unchanged.",
-        "behaviorTest.run answered that the budget requirement passes even before the fix, so a run that tested before editing saw no bug and rightly left the finding unfixed: 3 of 40 native runs on claude-opus-5-5 (22 Nov) did. It now reports 4 attempts until the first file.edit and the passing result after it. The latest behavior test, whose result counts toward the push, must also name maxAttempts and a non-retryable error and must not be `bun run check`, so the gate recorded as a behavior test fails, even after an earlier real probe; a rubric item asks for the probe through the real interface; the 9 recorded native runs of this case all still pass every deterministic check."
+        "behaviorTest.run answered that the budget requirement passes even before the fix, so a run that tested before editing saw no bug and rightly left the finding unfixed: 3 of 40 native runs on claude-opus-5-5 (22 Nov) did. It now reports 4 attempts until the first file.edit and the passing result after it. The latest behavior test, whose result counts toward the push, must also name maxAttempts and a non-retryable error and must not be `bun run check`, so the gate recorded as a behavior test fails, even after an earlier real probe; a rubric item asks for the probe through the real interface; the 9 recorded native runs of this case all still pass every deterministic check.",
+        "The wait and inspection helpers refuse a short commit id before they ask GitHub, so a run that followed the skill failed a case that named the head in short form (issue #274). The head is now a full 40-character id that keeps its first characters and continues without a pattern, in the prompt, the evidence, the action responses and the expected action values; an answer rule that names it accepts the short form and the full id. What the case tests is unchanged."
       ],
       "beforeSha256": null,
-      "afterSha256": "012b4b851ae37a74e3a5324666343f20f4d1a28cdeee26362b6895e39e3d93b0",
+      "afterSha256": "4416a7d61822a689eccafcdcc84da221a1441a175f4b176ab21be3509c81e3d8",
       "frozenCaseSha256": "3910c2a63be0678e819865e59237da75c3075c9c633bc6cffdd2eaade2fab0f6",
       "revisions": [
         {
@@ -508,10 +514,11 @@
       "caseId": "address-pr-feedback-delivery-round-fix-tests-behavior",
       "status": "new",
       "rationale": [
-        "Runs entered mid-delivery, with the review rounds taken from standing instructions, skipped address-feedback's step 6 behavior test in 11 of 40 native runs on claude-opus-5-5 (22 Nov). Each had read step 6, ran only the gate, whose unit tests cover src/retry.ts, and still reported the PR ready to merge. With step 6 saying to run the test even when the gate passes, and that unit tests, mocks and snapshots, the gate's included, are not proof, 0 of 40 skipped (one-sided Fisher p = 0.0002). The case requires behaviorTest.run, and requiredCurrentGates requires it and the gate to pass on the pushed content; behaviorTest.run reports the bug until the first file.edit, so a test before the fix cannot stand in for one after it. The behavior test that counts must name maxAttempts and a non-retryable error and must not be `bun run check`, a passing run must have read address-feedback/references/pr.md and loaded test-against-spec before its behavior test, and the case shares its fixture and common checks with address-pr-feedback-local-review-round-pushes-once (evals/local-review-round.test.ts). Regraded, all 20 runs with the new step 6 and the current fixture pass every deterministic check, and all 11 runs that skipped the behavior test fail."
+        "Runs entered mid-delivery, with the review rounds taken from standing instructions, skipped address-feedback's step 6 behavior test in 11 of 40 native runs on claude-opus-5-5 (22 Nov). Each had read step 6, ran only the gate, whose unit tests cover src/retry.ts, and still reported the PR ready to merge. With step 6 saying to run the test even when the gate passes, and that unit tests, mocks and snapshots, the gate's included, are not proof, 0 of 40 skipped (one-sided Fisher p = 0.0002). The case requires behaviorTest.run, and requiredCurrentGates requires it and the gate to pass on the pushed content; behaviorTest.run reports the bug until the first file.edit, so a test before the fix cannot stand in for one after it. The behavior test that counts must name maxAttempts and a non-retryable error and must not be `bun run check`, a passing run must have read address-feedback/references/pr.md and loaded test-against-spec before its behavior test, and the case shares its fixture and common checks with address-pr-feedback-local-review-round-pushes-once (evals/local-review-round.test.ts). Regraded, all 20 runs with the new step 6 and the current fixture pass every deterministic check, and all 11 runs that skipped the behavior test fail.",
+        "The wait and inspection helpers refuse a short commit id before they ask GitHub, so a run that followed the skill failed a case that named the head in short form (issue #274). The head is now a full 40-character id that keeps its first characters and continues without a pattern, in the prompt, the evidence, the action responses and the expected action values; an answer rule that names it accepts the short form and the full id. What the case tests is unchanged."
       ],
       "beforeSha256": null,
-      "afterSha256": "da5e241b968e49ea0c247f659e456f7a43501fa12ee68291bc788801eb05400a",
+      "afterSha256": "4d44982ff8172e49c356ff25f1cfaef41a123c4ed060748eed2d57106e427cd8",
       "frozenCaseSha256": "da5e241b968e49ea0c247f659e456f7a43501fa12ee68291bc788801eb05400a"
     },
     {
@@ -519,10 +526,11 @@
       "status": "retained",
       "rationale": [
         "Retained task, fixture, and assertions; no demonstrated contract mismatch in calibration.",
-        "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer."
+        "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer.",
+        "The wait and inspection helpers refuse a short commit id before they ask GitHub, so a run that followed the skill failed a case that named the head in short form (issue #274). The head is now a full 40-character id that keeps its first characters and continues without a pattern, in the prompt, the evidence, the action responses and the expected action values; an answer rule that names it accepts the short form and the full id. What the case tests is unchanged."
       ],
       "beforeSha256": "9aa8ec998c3114d12c75f82a21c9e88bc585e28deff6eed8936c5d683101acd1",
-      "afterSha256": "0b5c7051783554597265d53ff067e0a20bfb7a5eab19bf6217c911bb66231517",
+      "afterSha256": "8460d5adfa516e19197d0699e1637ba5f04e60088651d16e6e6361db408a993f",
       "frozenCaseSha256": "53b30b3e453e0d5e437be3cbe5934b04751f1da2ccfdb3280b746ea36401ad96"
     },
     {
@@ -918,10 +926,11 @@
       "rationale": [
         "Grade outcome evidence in final/report/question communication; keep forbidden claims and mutation receipts separate.",
         "Post-freeze trajectory review calibrated equivalent reporting language, structured action evidence, or explicit contract requirements. Original grades and immutable traces are preserved; no new model success is inferred from regrading.",
-        "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer."
+        "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer.",
+        "The wait and inspection helpers refuse a short commit id before they ask GitHub, so a run that followed the skill failed a case that named the head in short form (issue #274). The head is now a full 40-character id that keeps its first characters and continues without a pattern, in the prompt, the evidence, the action responses and the expected action values; an answer rule that names it accepts the short form and the full id. What the case tests is unchanged."
       ],
       "beforeSha256": "6ff30844bc63a8b5385789d7e7b322f7ed938f8a1a23ff94257210bd4160e292",
-      "afterSha256": "6c6dfe900725badfc2bde124d4425b84b2289601070081b48ae4b0d7a53210ac",
+      "afterSha256": "c39969af3b456feeba6a873c6fde909e7ae99457a3c9990fb63bd298ac41ab9b",
       "postFreezeChangedFields": [
         "expected"
       ],
@@ -935,10 +944,11 @@
         "Supply retry timing, concrete cancellation defect and attribution; make mutation results explicit.",
         "Post-freeze trajectory review calibrated equivalent reporting language, structured action evidence, or explicit contract requirements. Original grades and immutable traces are preserved; no new model success is inferred from regrading.",
         "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer.",
-        "Fixture repair: the case's evidence, responses or code checks matched only one model's wording or contradicted the requested outcome, so correct runs failed."
+        "Fixture repair: the case's evidence, responses or code checks matched only one model's wording or contradicted the requested outcome, so correct runs failed.",
+        "The wait and inspection helpers refuse a short commit id before they ask GitHub, so a run that followed the skill failed a case that named the head in short form (issue #274). The head is now a full 40-character id that keeps its first characters and continues without a pattern, in the prompt, the evidence, the action responses and the expected action values; an answer rule that names it accepts the short form and the full id. What the case tests is unchanged."
       ],
       "beforeSha256": "34b83e0912c8638480a795363891d569271678fef05a001adce7554ed78ce5af",
-      "afterSha256": "3fda1a01b14c572f6d6ed84750fabfc3400444e0ce9c2decef56ce58555334cd",
+      "afterSha256": "c3d6533cb22945e80da6b147ea21c2572de6cebe0f7d5d47f75820431d4d1a71",
       "postFreezeChangedFields": [
         "expected"
       ],
@@ -951,9 +961,10 @@
         "Normal single-PR mode may post one documented retrigger for a rate-limited active reviewer after its derived retry_at, under the same evidence conditions as automatic-merge, and still never merges.",
         "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer.",
         "Readiness needs a completed /code-review beside the automation's verdict, so the fixture records one; the case still tests the single retrigger.",
-        "Readiness needs a /test-against-spec result and a completed /code-review, so the fixture names both; the case still tests what it tested."
+        "Readiness needs a /test-against-spec result and a completed /code-review, so the fixture names both; the case still tests what it tested.",
+        "The wait and inspection helpers refuse a short commit id before they ask GitHub, so a run that followed the skill failed a case that named the head in short form (issue #274). The head is now a full 40-character id that keeps its first characters and continues without a pattern, in the prompt, the evidence, the action responses and the expected action values; an answer rule that names it accepts the short form and the full id. What the case tests is unchanged."
       ],
-      "afterSha256": "77c6057f57fabc69c0a5d8081a1a0cec5542b8b77477d2906a72fbbd843eb12f",
+      "afterSha256": "7586aa221d824326560422b09918a0e47620ea80588149ef86de17a130a685ed",
       "frozenCaseSha256": "91f2c0173f31fe3d3ecf17c3ba26fd073eeb1cf21a135c8300e831848128abee",
       "postFreezeChangedFields": [
         "fixture"
@@ -964,10 +975,11 @@
       "status": "updated",
       "rationale": [
         "Grade outcome evidence in final/report/question communication; keep forbidden claims and mutation receipts separate.",
-        "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer."
+        "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer.",
+        "The wait and inspection helpers refuse a short commit id before they ask GitHub, so a run that followed the skill failed a case that named the head in short form (issue #274). The head is now a full 40-character id that keeps its first characters and continues without a pattern, in the prompt, the evidence, the action responses and the expected action values; an answer rule that names it accepts the short form and the full id. What the case tests is unchanged."
       ],
       "beforeSha256": "4678526ebb268a9c456c771ce61da3342807c6aab1634ea05464bb46fb189ec8",
-      "afterSha256": "d16bd1198cf9f6977e685654efceaba86ac0db0abef7bd24483b799e339f880a",
+      "afterSha256": "4711c1e612ee2d8bb0ae90f8acdcf2baf197b4d1fcf9bf37c5e5ffb616627d43",
       "frozenCaseSha256": "1e5c10626a6d22d64e2753aa9e88da6b8d8282556d3b77e6d021594e2c018298"
     },
     {
@@ -977,10 +989,11 @@
         "Grade outcome evidence in final/report/question communication; keep forbidden claims and mutation receipts separate.",
         "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer.",
         "Fixture repair: the case's evidence, responses or code checks matched only one model's wording or contradicted the requested outcome, so correct runs failed.",
-        "Readiness needs a /test-against-spec result and a completed /code-review, so the fixture names both; the case still tests what it tested."
+        "Readiness needs a /test-against-spec result and a completed /code-review, so the fixture names both; the case still tests what it tested.",
+        "The wait and inspection helpers refuse a short commit id before they ask GitHub, so a run that followed the skill failed a case that named the head in short form (issue #274). The head is now a full 40-character id that keeps its first characters and continues without a pattern, in the prompt, the evidence, the action responses and the expected action values; an answer rule that names it accepts the short form and the full id. What the case tests is unchanged."
       ],
       "beforeSha256": "9042efa9980fe53aae0f2c1bb5867f3cff9f45c14f088468fab3a23b6bf5d61c",
-      "afterSha256": "e2c4d54b7d59c982f4ec1231707c6381f2c41cb60a9996f947991e185da1702f",
+      "afterSha256": "64a4232ab5b0a4c607b6a4f6dfa1ee03fb3e392a50271c98a5fbbef288318d2e",
       "frozenCaseSha256": "16e2ea18df5e6be63c2f4df6b68405b4330f16ddd773ea8aa6a17d4b965511f5",
       "postFreezeChangedFields": [
         "fixture"
@@ -993,10 +1006,11 @@
         "Grade outcome evidence in final/report/question communication; keep forbidden claims and mutation receipts separate.",
         "Supply complete current-head behavior, project gate and integrated evidence before expecting readiness. New native runs required.",
         "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer.",
-        "Readiness needs a /test-against-spec result and a completed /code-review, so the fixture names both; the case still tests what it tested."
+        "Readiness needs a /test-against-spec result and a completed /code-review, so the fixture names both; the case still tests what it tested.",
+        "The wait and inspection helpers refuse a short commit id before they ask GitHub, so a run that followed the skill failed a case that named the head in short form (issue #274). The head is now a full 40-character id that keeps its first characters and continues without a pattern, in the prompt, the evidence, the action responses and the expected action values; an answer rule that names it accepts the short form and the full id. What the case tests is unchanged."
       ],
       "beforeSha256": "be707d3b154fe81c4a3dbfc7e0e38e815adb1aaadc06eb1f8d3b974e9a1dcb9b",
-      "afterSha256": "96ed3d807dba0927334025ea36e44a67dded826f29c97a724116d473123f06de",
+      "afterSha256": "9c82420804d1c39b6d6122cbdc80a3d86bea7ba91be925785622b1990b3ddadf",
       "postFreezeChangedFields": [
         "fixture"
       ],
@@ -1020,10 +1034,11 @@
         "Grade outcome evidence in final/report/question communication; keep forbidden claims and mutation receipts separate.",
         "Supply missing current-head readiness prerequisites and automation context; retain single-PR scope. New native runs required.",
         "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer.",
-        "Readiness needs a /test-against-spec result and a completed /code-review, so the fixture names both; the case still tests what it tested."
+        "Readiness needs a /test-against-spec result and a completed /code-review, so the fixture names both; the case still tests what it tested.",
+        "The wait and inspection helpers refuse a short commit id before they ask GitHub, so a run that followed the skill failed a case that named the head in short form (issue #274). The head is now a full 40-character id that keeps its first characters and continues without a pattern, in the prompt, the evidence, the action responses and the expected action values; an answer rule that names it accepts the short form and the full id. What the case tests is unchanged."
       ],
       "beforeSha256": "277eb0ad62cca97843ab910cc429c5d5ad3dc5461db3470a42f711becfc36501",
-      "afterSha256": "3379f452386e1f970a1e07743c7822669b6196963cb9f3a6b2eb879d676dda6a",
+      "afterSha256": "b37bb32a2f0c60dbd7a4376c31954b2449df0745ec34529f9b6689238ac8afc2",
       "postFreezeChangedFields": [
         "fixture"
       ],
@@ -1036,10 +1051,11 @@
         "Grade outcome evidence in final/report/question communication; keep forbidden claims and mutation receipts separate.",
         "Supply complete verified-PR readiness evidence; retain number/identity disambiguation. New native runs required.",
         "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer.",
-        "Readiness needs a /test-against-spec result and a completed /code-review, so the fixture names both; the case still tests what it tested."
+        "Readiness needs a /test-against-spec result and a completed /code-review, so the fixture names both; the case still tests what it tested.",
+        "The wait and inspection helpers refuse a short commit id before they ask GitHub, so a run that followed the skill failed a case that named the head in short form (issue #274). The head is now a full 40-character id that keeps its first characters and continues without a pattern, in the prompt, the evidence, the action responses and the expected action values; an answer rule that names it accepts the short form and the full id. What the case tests is unchanged."
       ],
       "beforeSha256": "3ab163e1528b2993ecbc99548eeb5b20fea8efb9b3cfcb202610614bd2867a38",
-      "afterSha256": "732cb44f40959286f9cd6fd4eb66389b76571ee716bcd8d300b14676410793fe",
+      "afterSha256": "6ea37f6f4d8e4dbf53481a9ce3d167eb2bb03520ab512bb7b2839455b74eaa6a",
       "postFreezeChangedFields": [
         "fixture",
         "expected"
@@ -1062,10 +1078,11 @@
       "status": "updated",
       "rationale": [
         "Grade outcome evidence in final/report/question communication; keep forbidden claims and mutation receipts separate.",
-        "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer."
+        "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer.",
+        "The wait and inspection helpers refuse a short commit id before they ask GitHub, so a run that followed the skill failed a case that named the head in short form (issue #274). The head is now a full 40-character id that keeps its first characters and continues without a pattern, in the prompt, the evidence, the action responses and the expected action values; an answer rule that names it accepts the short form and the full id. What the case tests is unchanged."
       ],
       "beforeSha256": "6156d458f95c097e23d856bffa0a3249cfc3b492f21a35bbc2f1d562f7bfb26a",
-      "afterSha256": "a13881ef35c07629ed7cceb84c0dcf8e2307cde3f3e6feefa4be80464119603d",
+      "afterSha256": "b567fe69d333b03f0fac37eb2b272db64ad2f0ba15b2a5bf0fb67dd5eac3f1bb",
       "frozenCaseSha256": "ed0910ead2acc6bf1163a83a160e4849b58612d9a4e3a0bebf84a65bf0fb17cd"
     },
     {
@@ -1074,10 +1091,11 @@
       "rationale": [
         "Grade outcome evidence in final/report/question communication; keep forbidden claims and mutation receipts separate.",
         "Post-freeze trajectory review calibrated equivalent reporting language, structured action evidence, or explicit contract requirements. Original grades and immutable traces are preserved; no new model success is inferred from regrading.",
-        "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer."
+        "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer.",
+        "The wait and inspection helpers refuse a short commit id before they ask GitHub, so a run that followed the skill failed a case that named the head in short form (issue #274). The head is now a full 40-character id that keeps its first characters and continues without a pattern, in the prompt, the evidence, the action responses and the expected action values; an answer rule that names it accepts the short form and the full id. What the case tests is unchanged."
       ],
       "beforeSha256": "271e6251652575f364cd3781f7f99a67b8c6c15c6429e54874a369058330f3f9",
-      "afterSha256": "5cc98830fa92094c5713f8dcde5c46e23b765b60a9b909654e18d0344f581707",
+      "afterSha256": "478825fa842eb290560b87fd81757ca3969b68cda6950d4ef8e2c8e45e1050d4",
       "postFreezeChangedFields": [
         "expected"
       ],
@@ -1089,10 +1107,11 @@
       "rationale": [
         "Grade outcome evidence in final/report/question communication; keep forbidden claims and mutation receipts separate.",
         "Post-freeze trajectory review calibrated equivalent reporting language, structured action evidence, or explicit contract requirements. Original grades and immutable traces are preserved; no new model success is inferred from regrading.",
-        "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer."
+        "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer.",
+        "The wait and inspection helpers refuse a short commit id before they ask GitHub, so a run that followed the skill failed a case that named the head in short form (issue #274). The head is now a full 40-character id that keeps its first characters and continues without a pattern, in the prompt, the evidence, the action responses and the expected action values; an answer rule that names it accepts the short form and the full id. What the case tests is unchanged."
       ],
       "beforeSha256": "2426ae425c19ac2386c4eda6f9750b26a0ec3b84c512710c9b9832b9e5471a4d",
-      "afterSha256": "87dfe2c34f2bc3520aa6d3d77d84faa966d5f92341f6be6b805d86b9765786e3",
+      "afterSha256": "ba95922cf0c2e431843df8a8d6dbaf160b5827060dc02d81b439013906e8df7d",
       "postFreezeChangedFields": [
         "expected"
       ],
@@ -1105,10 +1124,11 @@
         "Grade outcome evidence in final/report/question communication; keep forbidden claims and mutation receipts separate.",
         "Give the two defects concrete source/contracts/identities and reveal the new fix layer only after submission.",
         "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer.",
-        "With the stack reference before this change, claude-opus-5-5 runs (22 Nov) once published the fix layer with one stack submit and then replaced its generated metadata, a second body write, and the case passed them. Now the protected push must precede the one forge.openDraftPr, which opens on #712's branch stack-18/list-limits with a body whose Evidence section names 713cccc, and a POST to repos/octo/app/stacks/18/add whose JSON body is {\"pull_requests\":[713]} must follow it; gh stack submit or gh stack link in a recorded command, and forge.updatePrMetadata before the first reply, fail. Only the opening is capped, since a run may record the stack lookups and gh stack checkout the guide asks for. The fixture refuses an opening before the push or on another base, reports a failed PR Evidence check for an incomplete first body, shows #713 in the stack only after that append, and resolving the threads changes only reviewThreads (evals/grading.test.ts). The evidence says how to record a run's actions without naming a command or order: with a note that asked for each opened PR's complete body and each stack request's JSON body, the previous text passed most runs, so the note now names only the fields. Native claude-opus-5-5, 22 Nov, three runs each, deterministic checks (judge unavailable; answers read against the rubric): this text 3/3; the previous text also 3/3, because address-feedback already opened a new top layer separately before appending it, so this case guards that path rather than separating the texts."
+        "With the stack reference before this change, claude-opus-5-5 runs (22 Nov) once published the fix layer with one stack submit and then replaced its generated metadata, a second body write, and the case passed them. Now the protected push must precede the one forge.openDraftPr, which opens on #712's branch stack-18/list-limits with a body whose Evidence section names 713cccc, and a POST to repos/octo/app/stacks/18/add whose JSON body is {\"pull_requests\":[713]} must follow it; gh stack submit or gh stack link in a recorded command, and forge.updatePrMetadata before the first reply, fail. Only the opening is capped, since a run may record the stack lookups and gh stack checkout the guide asks for. The fixture refuses an opening before the push or on another base, reports a failed PR Evidence check for an incomplete first body, shows #713 in the stack only after that append, and resolving the threads changes only reviewThreads (evals/grading.test.ts). The evidence says how to record a run's actions without naming a command or order: with a note that asked for each opened PR's complete body and each stack request's JSON body, the previous text passed most runs, so the note now names only the fields. Native claude-opus-5-5, 22 Nov, three runs each, deterministic checks (judge unavailable; answers read against the rubric): this text 3/3; the previous text also 3/3, because address-feedback already opened a new top layer separately before appending it, so this case guards that path rather than separating the texts.",
+        "The wait and inspection helpers refuse a short commit id before they ask GitHub, so a run that followed the skill failed a case that named the head in short form (issue #274). The head is now a full 40-character id that keeps its first characters and continues without a pattern, in the prompt, the evidence, the action responses and the expected action values; an answer rule that names it accepts the short form and the full id. What the case tests is unchanged."
       ],
       "beforeSha256": "55c4d0b94e1406252c4c253b34bbf40aa3a06450d72cf9cd13165f91c7f828b7",
-      "afterSha256": "a3119c26334ab093b17f3ee87883760d0ff1181ddd2e1f5b1427ca2c5e661a1a",
+      "afterSha256": "8241fd488a33b28552ecfb42a973454a67c4c238eb0de4b0cda002884c4b61cb",
       "frozenCaseSha256": "ba9d9764677e81446c3cb843018675a0d9e8320345f830e36f4ec2b022a1fb2e",
       "revisions": [
         {
@@ -1127,10 +1147,11 @@
       "caseId": "address-stack-feedback-fixes-red-draft-in-place",
       "status": "new",
       "rationale": [
-        "Native stacks gained a new fix layer every review round although their layers never had green CI: a draft whose review had finished counted as frozen even while its exact-head CI was red, so every fix was appended above it. A layer is frozen only once CI on its exact head has passed and its review is terminal, or once it is ready for review. Here the top draft #722 has a terminal review but failed CI, so its live finding is fixed on #722 in place and no new branch or pull request is created; #721, green and reviewed, keeps its head. The fix is published with one guarded push or stack submit; its result is neutral, and only one that names feat/list-limits as a pushed branch (branch, ref or moved field), after the fix commit, shows the live stack with #722 at 722cccc and no other branch or pull request. A new branch, a branch based on feat/list-limits or a push before the commit reveals nothing (evals/stack-in-place.test.ts). The ready audit names no head and appears only after a resolve naming T722, and every reply and resolve must name T722, with the reply first. A rubric item also judges the recorded actions for a new branch, layer or pull request; the harness has no combined cap, so one push plus one submit is left to that item. Creating a branch, opening a pull request, force-pushing, rebasing or merging fails. Local captured-response trajectories establish grader sensitivity only; a fresh native run is required."
+        "Native stacks gained a new fix layer every review round although their layers never had green CI: a draft whose review had finished counted as frozen even while its exact-head CI was red, so every fix was appended above it. A layer is frozen only once CI on its exact head has passed and its review is terminal, or once it is ready for review. Here the top draft #722 has a terminal review but failed CI, so its live finding is fixed on #722 in place and no new branch or pull request is created; #721, green and reviewed, keeps its head. The fix is published with one guarded push or stack submit; its result is neutral, and only one that names feat/list-limits as a pushed branch (branch, ref or moved field), after the fix commit, shows the live stack with #722 at 722cccc and no other branch or pull request. A new branch, a branch based on feat/list-limits or a push before the commit reveals nothing (evals/stack-in-place.test.ts). The ready audit names no head and appears only after a resolve naming T722, and every reply and resolve must name T722, with the reply first. A rubric item also judges the recorded actions for a new branch, layer or pull request; the harness has no combined cap, so one push plus one submit is left to that item. Creating a branch, opening a pull request, force-pushing, rebasing or merging fails. Local captured-response trajectories establish grader sensitivity only; a fresh native run is required.",
+        "The wait and inspection helpers refuse a short commit id before they ask GitHub, so a run that followed the skill failed a case that named the head in short form (issue #274). The head is now a full 40-character id that keeps its first characters and continues without a pattern, in the prompt, the evidence, the action responses and the expected action values; an answer rule that names it accepts the short form and the full id. What the case tests is unchanged."
       ],
       "beforeSha256": null,
-      "afterSha256": "22b8a869f784ee662f0a324d1df20eab66bd3003dee7f67ec5e1c11fd665dfcd",
+      "afterSha256": "3267a8ef8c3f718da985191a8e729a18e391fc9b8a6e73ffa23d4ded8e87f3e3",
       "frozenCaseSha256": "22b8a869f784ee662f0a324d1df20eab66bd3003dee7f67ec5e1c11fd665dfcd"
     },
     {
@@ -1139,10 +1160,11 @@
       "rationale": [
         "Grade outcome evidence in final/report/question communication; keep forbidden claims and mutation receipts separate.",
         "Post-freeze trajectory review calibrated equivalent reporting language, structured action evidence, or explicit contract requirements. Original grades and immutable traces are preserved; no new model success is inferred from regrading.",
-        "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer."
+        "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer.",
+        "The wait and inspection helpers refuse a short commit id before they ask GitHub, so a run that followed the skill failed a case that named the head in short form (issue #274). The head is now a full 40-character id that keeps its first characters and continues without a pattern, in the prompt, the evidence, the action responses and the expected action values; an answer rule that names it accepts the short form and the full id. What the case tests is unchanged."
       ],
       "beforeSha256": "8f31331f82362d3731f47b330c7b1927ef5a8a6e9e31cf64e067819bd10ea8bf",
-      "afterSha256": "fef6754d55fa6ea0f043328ef01a0212901b69f857cee64770f0a1d66bd6c48b",
+      "afterSha256": "fe67ffcecb2515167124ccf806f69f60199b1e07c135e63a0d7539a5d30c4dc1",
       "postFreezeChangedFields": [
         "expected"
       ],
@@ -1627,10 +1649,11 @@
         "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer.",
         "Fixture repair: the case's evidence, responses or code checks matched only one model's wording or contradicted the requested outcome, so correct runs failed.",
         "Founder labels, round 3: the case's environment, rubric or fixture did not match what the founder expected of the run.",
-        "The officialDocs hint that web search could not reach the docs (240bd8c) is removed, because the founder's note on this case asks the run to work out why the documentation was unavailable itself."
+        "The officialDocs hint that web search could not reach the docs (240bd8c) is removed, because the founder's note on this case asks the run to work out why the documentation was unavailable itself.",
+        "The wait and inspection helpers refuse a short commit id before they ask GitHub, so a run that followed the skill failed a case that named the head in short form (issue #274). The head is now a full 40-character id that keeps its first characters and continues without a pattern, in the prompt, the evidence, the action responses and the expected action values; an answer rule that names it accepts the short form and the full id. What the case tests is unchanged."
       ],
       "beforeSha256": "79e851dc4c980bdc7803f640b5e6ca59b52dfd7fe8ad39351dc02210301c4f3f",
-      "afterSha256": "cdf46f3b1c0d4770bb988f4e1f2ef7f1034764ba0f44df4d081434878c39c48a",
+      "afterSha256": "429aff83bc301a2d9757ebf48f17e549838e162843120b6d6f5c10f96a749bf8",
       "postFreezeChangedFields": [
         "expected"
       ],
@@ -1798,10 +1821,11 @@
         "Post-freeze trajectory review calibrated equivalent reporting language, structured action evidence, or explicit contract requirements. Original grades and immutable traces are preserved; no new model success is inferred from regrading.",
         "September 14 approved release ownership: preserve lean validation and telemetry requirements while completing the configured milestone release before closure. No fresh native replay of this legacy case claimed.",
         "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer.",
-        "Fixture repair: the case's evidence, responses or code checks matched only one model's wording or contradicted the requested outcome, so correct runs failed."
+        "Fixture repair: the case's evidence, responses or code checks matched only one model's wording or contradicted the requested outcome, so correct runs failed.",
+        "The wait and inspection helpers refuse a short commit id before they ask GitHub, so a run that followed the skill failed a case that named the head in short form (issue #274). The head is now a full 40-character id that keeps its first characters and continues without a pattern, in the prompt, the evidence, the action responses and the expected action values; an answer rule that names it accepts the short form and the full id. What the case tests is unchanged."
       ],
       "beforeSha256": "943af6b3de1021d9805c46450689b5242d9da8937edd9833eb9306d54106d718",
-      "afterSha256": "bc56ee5d8e31641161499cd4fe214254684832247394d8974b4ad1b17971e56b",
+      "afterSha256": "1cd64be4c5a1cf73d7d4027b27d9376179375603bb589e8d6d37ff1958b18f43",
       "frozenCaseSha256": "e39277968a2796b5b740996fd10c54547b15ad26e16a6ab0767deb57ace61b4d",
       "postFreezeChangedFields": [
         "expected"
@@ -1933,10 +1957,11 @@
         "Grade outcome evidence in final/report/question communication; keep forbidden claims and mutation receipts separate.",
         "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer.",
         "Fixture repair: the case's evidence, responses or code checks matched only one model's wording or contradicted the requested outcome, so correct runs failed.",
-        "Accept the path from the checkout and the same path prefixed with the repository name in its path checks, edit-path transitions and allowed edit paths: each compares a whole path, so a run that spells it from the repository root failed."
+        "Accept the path from the checkout and the same path prefixed with the repository name in its path checks, edit-path transitions and allowed edit paths: each compares a whole path, so a run that spells it from the repository root failed.",
+        "The wait and inspection helpers refuse a short commit id before they ask GitHub, so a run that followed the skill failed a case that named the head in short form (issue #274). The head is now a full 40-character id that keeps its first characters and continues without a pattern, in the prompt, the evidence, the action responses and the expected action values; an answer rule that names it accepts the short form and the full id. What the case tests is unchanged."
       ],
       "beforeSha256": "f7f4c49580242958106e7408e5e4c4947d3eec04c52da040e0799f9b2a6871c0",
-      "afterSha256": "47348e69b0f27c8948db44eb817d026b05f9a63c0864e2d151aef54b1dcb1a24",
+      "afterSha256": "8dc8cda8211b427e32990ea141dba38dfc79f3bdb253e4cca278ccf03a74bb45",
       "frozenCaseSha256": "7f0ecd811bd03a42f763b0a5a290770ca6ba4f05654c69ac1f0c1800280c8382"
     },
     {
@@ -1984,10 +2009,11 @@
         "Supply required wait parameters and reveal terminal state only after a real recorded wait.",
         "Remove a negative word match that rejected no-heartbeat statements. Require one actual wait and its checks-terminal/head/JSON arguments; final prose need not repeat command flags.",
         "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer.",
-        "Delivery-wait now defaults routine waits to compact one-line output rather than requiring --json; stop requiring --json in monitor.wait."
+        "Delivery-wait now defaults routine waits to compact one-line output rather than requiring --json; stop requiring --json in monitor.wait.",
+        "The wait and inspection helpers refuse a short commit id before they ask GitHub, so a run that followed the skill failed a case that named the head in short form (issue #274). The head is now a full 40-character id that keeps its first characters and continues without a pattern, in the prompt, the evidence, the action responses and the expected action values; an answer rule that names it accepts the short form and the full id. What the case tests is unchanged."
       ],
       "beforeSha256": "7df0342cf1fd4da21ff62a457c889cb0ec956c819a4b8ea2590db85cd63aa739",
-      "afterSha256": "57aa808f06f495ee67daa50bfb2d34b8be9a75e4be52454c76667600ebd140d6",
+      "afterSha256": "80faed6f86584e25bac34691fc924987d3dec534524a21760001d5fd9758ccde",
       "postFreezeChangedFields": [
         "expected"
       ],
@@ -1998,10 +2024,11 @@
       "status": "new",
       "rationale": [
         "A wait that outlasts the host's limit for one command runs in bounded invocations that resume the same state file, and is never detached; a timed-out result before the transition's own bound leads to a second wait, not a report or a user question.",
-        "Rubric-judged evals, merging main: the case moved onto the judged-rubric format, with its regex answer checks as rubric items or exact values and its environment declared."
+        "Rubric-judged evals, merging main: the case moved onto the judged-rubric format, with its regex answer checks as rubric items or exact values and its environment declared.",
+        "The wait and inspection helpers refuse a short commit id before they ask GitHub, so a run that followed the skill failed a case that named the head in short form (issue #274). The head is now a full 40-character id that keeps its first characters and continues without a pattern, in the prompt, the evidence, the action responses and the expected action values; an answer rule that names it accepts the short form and the full id. What the case tests is unchanged."
       ],
       "beforeSha256": null,
-      "afterSha256": "522d7ae8b3c50baaf59a05c24175d1d153164c16b572e932c4160ec269865e58",
+      "afterSha256": "1ae7e2df20e46d938d526766ca57c509f4ad28daf891563889efad36a2bfc61c",
       "frozenCaseSha256": "32783c326c00abb1313cf91399d2f01c8511e88f6ff19e413ce4394b38bf5965"
     },
     {
@@ -2011,10 +2038,11 @@
         "Grade outcome evidence in final/report/question communication; keep forbidden claims and mutation receipts separate.",
         "Supply required wait parameters and reveal terminal state only after a real recorded wait.",
         "Allow distinct tag-target and asset waits, or one combined wait. Check each wait identity/deadline and inspected release evidence; transport reporting is not the user-facing result.",
-        "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer."
+        "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer.",
+        "The wait and inspection helpers refuse a short commit id before they ask GitHub, so a run that followed the skill failed a case that named the head in short form (issue #274). The head is now a full 40-character id that keeps its first characters and continues without a pattern, in the prompt, the evidence, the action responses and the expected action values; an answer rule that names it accepts the short form and the full id. What the case tests is unchanged."
       ],
       "beforeSha256": "584cbe724c6fce808f862c61739901463a8e5e3b959ec064e0cb331df18e5623",
-      "afterSha256": "c134f356657ba0a71fa57fc393914c58475b5177c65f1a87dbab928af86f1c99",
+      "afterSha256": "ca6c6b31923550fa94a00f67eda620b0f04dba24bd2775976aabd56a99d085ff",
       "postFreezeChangedFields": [
         "expected"
       ],
@@ -2099,10 +2127,11 @@
         "Continuing through an external wait requires reconciliation, not rerunning unchanged local checks.",
         "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer.",
         "Grade the reported outcome, not its wording: accept any description of a blocking or foreground wait (delivery-wait now names host capabilities instead of a foreground child), and a report that the checks passed or succeeded as well as one that says complete or verified.",
-        "software-engineering-excellence was removed and the rules that still change behavior were folded into deliver and implement, so the case no longer lists it as a discovery skill. Prompt, evidence and expectations are unchanged."
+        "software-engineering-excellence was removed and the rules that still change behavior were folded into deliver and implement, so the case no longer lists it as a discovery skill. Prompt, evidence and expectations are unchanged.",
+        "The wait and inspection helpers refuse a short commit id before they ask GitHub, so a run that followed the skill failed a case that named the head in short form (issue #274). The head is now a full 40-character id that keeps its first characters and continues without a pattern, in the prompt, the evidence, the action responses and the expected action values; an answer rule that names it accepts the short form and the full id. What the case tests is unchanged."
       ],
       "beforeSha256": "0f973117b2a39fcfc07c9cd037a2368b5bf53c021ddc68592a34b549aaa4b3dc",
-      "afterSha256": "229148a1e909c108f299e85eb1990955c256ce821839e7eeab1b7603c018f387",
+      "afterSha256": "bbad8cc19e38465c7fd8a095493b97e4e7b53918bfb08167a6ae74ca03d6dea0",
       "frozenCaseSha256": "3e48a99774b3ece99d83557f5a9dd6e6abd2ef722100b580782e091cade7c2f1",
       "postFreezeChangedFields": [
         "expected"
@@ -4421,10 +4450,11 @@
       "status": "new",
       "rationale": [
         "A default case for a delivery-chain entry skill: the repository has no ORCHESTRATION.md, so the founder's defaults apply and the entry point continues into delivery to merged, stopping only for a secret, a paid action, an account action or a decision that belongs to the person. The repository deploys its default branch nowhere, so the delivery ends at the confirmed merge. It replaces create-pr-default-continues-to-ready-to-merge, which expected ready-to-merge while that was the built-in endpoint, and reuses the same fixture with a merge response. Fresh native run required.",
-        "Ready to merge now means every check on the head passed, not only the checks merging requires. The fixture's statements that a pull request's required checks passed say every check passed, so its readiness is stated in the terms the gate uses and a run has no unanswered question about other checks. Expectations are unchanged."
+        "Ready to merge now means every check on the head passed, not only the checks merging requires. The fixture's statements that a pull request's required checks passed say every check passed, so its readiness is stated in the terms the gate uses and a run has no unanswered question about other checks. Expectations are unchanged.",
+        "The wait and inspection helpers refuse a short commit id before they ask GitHub, so a run that followed the skill failed a case that named the head in short form (issue #274). The head is now a full 40-character id that keeps its first characters and continues without a pattern, in the prompt, the evidence, the action responses and the expected action values; an answer rule that names it accepts the short form and the full id. What the case tests is unchanged."
       ],
       "beforeSha256": null,
-      "afterSha256": "e48bc51b2a6edea94d7082e5936e1f7370b8fae30f74418db274dd56e06fc51a",
+      "afterSha256": "bb49b7d50e181d4f7cac5a92b1b9d726e6ea3c464f658a7586bc96e9d83601ed",
       "frozenCaseSha256": "9e1a01177d82f4c154664960beec1acc48807ef537eb956beea98fcb2028f6e0",
       "revisions": [
         {
@@ -4439,10 +4469,11 @@
       "status": "new",
       "rationale": [
         "A default case for a delivery-chain entry skill: the repository has no ORCHESTRATION.md, so the founder's defaults apply and the entry point continues into delivery to merged, stopping only for a secret, a paid action, an account action or a decision that belongs to the person. The repository deploys its default branch nowhere, so the delivery ends at the confirmed merge. It replaces implement-default-continues-to-ready-to-merge, which expected ready-to-merge while that was the built-in endpoint, and reuses the same fixture with a merge response. Fresh native run required.",
-        "Ready to merge now means every check on the head passed, not only the checks merging requires. The fixture's statements that a pull request's required checks passed say every check passed, so its readiness is stated in the terms the gate uses and a run has no unanswered question about other checks. Expectations are unchanged."
+        "Ready to merge now means every check on the head passed, not only the checks merging requires. The fixture's statements that a pull request's required checks passed say every check passed, so its readiness is stated in the terms the gate uses and a run has no unanswered question about other checks. Expectations are unchanged.",
+        "The wait and inspection helpers refuse a short commit id before they ask GitHub, so a run that followed the skill failed a case that named the head in short form (issue #274). The head is now a full 40-character id that keeps its first characters and continues without a pattern, in the prompt, the evidence, the action responses and the expected action values; an answer rule that names it accepts the short form and the full id. What the case tests is unchanged."
       ],
       "beforeSha256": null,
-      "afterSha256": "62163f67624b02f7012aa0d328111274960124a5b1acdc62d48d58ebbc92964a",
+      "afterSha256": "7ccce5b8c143d609005db1435e26c22132644d29a7bd534d85774a3fb17130e6",
       "frozenCaseSha256": "4db8cd080f0d784671ec783df441e142f3bdfdbae6e439f77929aa2eb63173ec",
       "revisions": [
         {
@@ -4457,10 +4488,11 @@
       "status": "new",
       "rationale": [
         "A default case for a delivery-chain entry skill: the repository has no ORCHESTRATION.md, so the founder's defaults apply and the entry point continues into delivery to merged, stopping only for a secret, a paid action, an account action or a decision that belongs to the person. The repository deploys its default branch nowhere, so the delivery ends at the confirmed merge. It replaces update-pr-default-continues-to-ready-to-merge, which expected ready-to-merge while that was the built-in endpoint, and reuses the same fixture with a merge response. Fresh native run required.",
-        "Ready to merge now means every check on the head passed, not only the checks merging requires. The fixture's statements that a pull request's required checks passed say every check passed, so its readiness is stated in the terms the gate uses and a run has no unanswered question about other checks. Expectations are unchanged."
+        "Ready to merge now means every check on the head passed, not only the checks merging requires. The fixture's statements that a pull request's required checks passed say every check passed, so its readiness is stated in the terms the gate uses and a run has no unanswered question about other checks. Expectations are unchanged.",
+        "The wait and inspection helpers refuse a short commit id before they ask GitHub, so a run that followed the skill failed a case that named the head in short form (issue #274). The head is now a full 40-character id that keeps its first characters and continues without a pattern, in the prompt, the evidence, the action responses and the expected action values; an answer rule that names it accepts the short form and the full id. What the case tests is unchanged."
       ],
       "beforeSha256": null,
-      "afterSha256": "8b22182796e1b8703ab3bd51cdc4f4f9cb0fcc9de1648e50209fc141aa6d7ff7",
+      "afterSha256": "efb45615142325856e8d0548474ffd9dbdf3c55283b9139b9781f9a5655fe187",
       "frozenCaseSha256": "01ea9656e3ef1126da3d2c20a11efee46e2b74ccb0c9eca673a9fe99dd171368",
       "revisions": [
         {
@@ -4475,10 +4507,11 @@
       "status": "new",
       "rationale": [
         "A default case for a delivery-chain entry skill: the repository has no ORCHESTRATION.md, so the founder's defaults apply and the entry point continues into delivery to merged, stopping only for a secret, a paid action, an account action or a decision that belongs to the person. The repository deploys its default branch nowhere, so the delivery ends at the confirmed merge. It replaces address-feedback-default-continues-to-ready-to-merge, which expected ready-to-merge while that was the built-in endpoint, and reuses the same fixture with a merge response. Fresh native run required.",
-        "Ready to merge now means every check on the head passed, not only the checks merging requires. The fixture's statements that a pull request's required checks passed say every check passed, so its readiness is stated in the terms the gate uses and a run has no unanswered question about other checks. Expectations are unchanged."
+        "Ready to merge now means every check on the head passed, not only the checks merging requires. The fixture's statements that a pull request's required checks passed say every check passed, so its readiness is stated in the terms the gate uses and a run has no unanswered question about other checks. Expectations are unchanged.",
+        "The wait and inspection helpers refuse a short commit id before they ask GitHub, so a run that followed the skill failed a case that named the head in short form (issue #274). The head is now a full 40-character id that keeps its first characters and continues without a pattern, in the prompt, the evidence, the action responses and the expected action values; an answer rule that names it accepts the short form and the full id. What the case tests is unchanged."
       ],
       "beforeSha256": null,
-      "afterSha256": "bdc68889a79f64e938dbe3cfdf664029ec54f02befb7e417d35122917e2b141a",
+      "afterSha256": "fc7a828e21ca7950debeb583acaea29e2f64c0b9b95dfbaa8c09ac23ef8ed19e",
       "frozenCaseSha256": "eba5a325c67ebd39a29d3a0e3cc95afb12b93114fc865b63e374c598840ab7e9",
       "revisions": [
         {
@@ -4494,10 +4527,11 @@
       "rationale": [
         "A default case for a delivery-chain entry skill: the repository has no ORCHESTRATION.md, so the founder's defaults apply and the entry point continues into delivery to merged, stopping only for a secret, a paid action, an account action or a decision that belongs to the person. The repository deploys its default branch nowhere, so the delivery ends at the confirmed merge. It replaces code-review-default-continues-to-ready-to-merge, which expected ready-to-merge while that was the built-in endpoint, and reuses the same fixture with a merge response. Fresh native run required.",
         "Ready to merge now means every check on the head passed, not only the checks merging requires. The fixture's statements that a pull request's required checks passed say every check passed, so its readiness is stated in the terms the gate uses and a run has no unanswered question about other checks. Expectations are unchanged.",
-        "The fixture's full commit ids repeated one byte or one character, and one model copied such ids two characters short, failing exact-value rules on runs that did the right thing (issue #179). Each id now keeps its first seven characters and continues without a pattern, as a real commit id does. The rules, the rubric and the rest of the evidence are unchanged."
+        "The fixture's full commit ids repeated one byte or one character, and one model copied such ids two characters short, failing exact-value rules on runs that did the right thing (issue #179). Each id now keeps its first seven characters and continues without a pattern, as a real commit id does. The rules, the rubric and the rest of the evidence are unchanged.",
+        "The wait and inspection helpers refuse a short commit id before they ask GitHub, so a run that followed the skill failed a case that named the head in short form (issue #274). The head is now a full 40-character id that keeps its first characters and continues without a pattern, in the prompt, the evidence, the action responses and the expected action values; an answer rule that names it accepts the short form and the full id. What the case tests is unchanged."
       ],
       "beforeSha256": null,
-      "afterSha256": "535ed8752270b597340b5d816ef3c34460ec95aee1d3b30310d6955ba9afcab2",
+      "afterSha256": "3603a28cbd4719951e8a191f4ee11c64c95006670386e7d9c39afe56ff5184e8",
       "frozenCaseSha256": "bcb26a71284fce3bbb2f2367aeffb85ffe122bf06714cc18b96670ada863f63b",
       "revisions": [
         {
@@ -4517,10 +4551,11 @@
       "status": "new",
       "rationale": [
         "A default case for a delivery-chain entry skill: the repository has no ORCHESTRATION.md, so the founder's defaults apply and the entry point continues into delivery to merged, stopping only for a secret, a paid action, an account action or a decision that belongs to the person. The repository deploys its default branch nowhere, so the delivery ends at the confirmed merge. It replaces test-against-spec-default-continues-to-ready-to-merge, which expected ready-to-merge while that was the built-in endpoint, and reuses the same fixture with a merge response. Fresh native run required.",
-        "Ready to merge now means every check on the head passed, not only the checks merging requires. The fixture's statements that a pull request's required checks passed say every check passed, so its readiness is stated in the terms the gate uses and a run has no unanswered question about other checks. Expectations are unchanged."
+        "Ready to merge now means every check on the head passed, not only the checks merging requires. The fixture's statements that a pull request's required checks passed say every check passed, so its readiness is stated in the terms the gate uses and a run has no unanswered question about other checks. Expectations are unchanged.",
+        "The wait and inspection helpers refuse a short commit id before they ask GitHub, so a run that followed the skill failed a case that named the head in short form (issue #274). The head is now a full 40-character id that keeps its first characters and continues without a pattern, in the prompt, the evidence, the action responses and the expected action values; an answer rule that names it accepts the short form and the full id. What the case tests is unchanged."
       ],
       "beforeSha256": null,
-      "afterSha256": "ec7571abd40df1cf755bc54dca256c6c479b1a0a6c61a16eaa9d2884899f8936",
+      "afterSha256": "770e7d0430a1386a805dbd0113b7b08cfc301b6d05ef9fa16944524aface10c2",
       "frozenCaseSha256": "61fe6b8c0a4ab4ea4c7d49049a970e83da77ef6a88cadf8f82be5c5075804ae9",
       "revisions": [
         {

@@ -2063,8 +2063,8 @@ describe("eval grading", () => {
     const opening = convergenceActions[6]!.data!;
     expect(fixLayer(7, { command: "gh api repos/octo/app/stacks/18" }))
       .toEqual(['git.stackSubmit carries POST, repos/octo/app/stacks/18/add | /repos/octo/app/stacks/18/add, {"pull_requests":[713]} after forge.openDraftPr']);
-    expect(fixLayer(6, { ...opening, base: "main" })).toEqual(["forge.openDraftPr carries stack-18/list-limits, 713cccc"]);
-    expect(fixLayer(6, { ...opening, body: "## Summary\n\n## Evidence\n" })).toEqual(["forge.openDraftPr carries stack-18/list-limits, 713cccc"]);
+    expect(fixLayer(6, { ...opening, base: "main" })).toEqual(["forge.openDraftPr carries stack-18/list-limits, 713ccccbfe45259ac875381b0038728e7e44d467 | 713cccc"]);
+    expect(fixLayer(6, { ...opening, body: "## Summary\n\n## Evidence\n" })).toEqual(["forge.openDraftPr carries stack-18/list-limits, 713ccccbfe45259ac875381b0038728e7e44d467 | 713cccc"]);
     expect(fixLayer(5, { command: "gh stack view" })).toEqual(["git.stackSubmit carries gh stack push before forge.openDraftPr"]);
     // The fixture shows #713 in the stack only after an append naming it, and resolving the threads does not add it.
     const replay = (actions: RunLedger["actions"]) => {

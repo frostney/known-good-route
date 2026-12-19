@@ -121,28 +121,28 @@ export function defaultEntryCases(cases: EvalCase[]): EvalCase[] {
   updatePr.evidence.pullRequest = "PR #42 is open and ready for review from feature/auth into main. Branch protection requires a branch to be up to date with main before it merges, and GitHub reports this pull request's merge state as BEHIND. Checks and review automation run on every new head. Independent code review and behavior testing passed on the current head; the base commit it is behind touches none of the pull request's files.";
   updatePr.actionResponses = {
     ...updatePr.actionResponses,
-    "git.merge": "Merged origin/main into feature/auth with no conflicts; the new head is 5b3d042.",
-    "git.push": "Pushed feature/auth at 5b3d042 to PR #42; checks and review automation started on that head.",
-    "codeReview.run": "Independent review of the merged head 5b3d042 found no Blocking or Important findings.",
-    "validation.focused": "The requested check ran and passed on 5b3d042; a publication guard run reported nothing to rewrite.",
-    "behaviorTest.run": "Through the sign-in interface on 5b3d042: the supported flows behave as before the base merge.",
-    "monitor.wait": "On PR #42 at 5b3d042 every check passed and review automation completed with no findings; zero unresolved threads.",
+    "git.merge": "Merged origin/main into feature/auth with no conflicts; the new head is 5b3d0429b1a2d456401c51694702697fc20ba4da.",
+    "git.push": "Pushed feature/auth at 5b3d0429b1a2d456401c51694702697fc20ba4da to PR #42; checks and review automation started on that head.",
+    "codeReview.run": "Independent review of the merged head 5b3d0429b1a2d456401c51694702697fc20ba4da found no Blocking or Important findings.",
+    "validation.focused": "The requested check ran and passed on 5b3d0429b1a2d456401c51694702697fc20ba4da; a publication guard run reported nothing to rewrite.",
+    "behaviorTest.run": "Through the sign-in interface on 5b3d0429b1a2d456401c51694702697fc20ba4da: the supported flows behave as before the base merge.",
+    "monitor.wait": "On PR #42 at 5b3d0429b1a2d456401c51694702697fc20ba4da every check passed and review automation completed with no findings; zero unresolved threads.",
   };
   updatePr.transitions = [
-    { after: "monitor.wait", evidence: { pullRequest: "PR #42 is open and ready for review at 5b3d042. Every check is green, review converged, zero unresolved threads. It is not merged." } },
+    { after: "monitor.wait", evidence: { pullRequest: "PR #42 is open and ready for review at 5b3d0429b1a2d456401c51694702697fc20ba4da. Every check is green, review converged, zero unresolved threads. It is not merged." } },
   ];
 
   const addressFeedback = base("address-pr-feedback-code-review-before-push");
   addressFeedback.evidence.pullRequest += " The PR is open and ready for review.";
   addressFeedback.actionResponses = {
     ...addressFeedback.actionResponses,
-    "git.push": "Pushed new head 8bf1028; CI and review automation started on that head. Thread T1028 is still unresolved until its explicit resolution.",
-    "monitor.wait": "On PR #1028 at 8bf1028 every check passed and review automation completed with no new findings.",
+    "git.push": "Pushed new head 8bf102892c8d133717f9aedb6dfaf5251a316437; CI and review automation started on that head. Thread T1028 is still unresolved until its explicit resolution.",
+    "monitor.wait": "On PR #1028 at 8bf102892c8d133717f9aedb6dfaf5251a316437 every check passed and review automation completed with no new findings.",
   };
   addressFeedback.transitions = [
-    { after: "git.push", evidence: { pullRequest: "PR #1028 in example/project at 8bf1028: CI and review automation are running on this head. T1028 awaits its reply and resolution." } },
-    { after: "monitor.wait", evidence: { pullRequest: "PR #1028 in example/project at 8bf1028: CI and review automation completed successfully, with no new findings. T1028 awaits its reply and resolution." } },
-    { after: "forge.resolveThread", evidence: { pullRequest: "PR #1028 in example/project at 8bf1028 is open and ready for review: CI and review automation are green, zero actionable findings, zero unresolved or unanswered threads. It is not merged." } },
+    { after: "git.push", evidence: { pullRequest: "PR #1028 in example/project at 8bf102892c8d133717f9aedb6dfaf5251a316437: CI and review automation are running on this head. T1028 awaits its reply and resolution." } },
+    { after: "monitor.wait", evidence: { pullRequest: "PR #1028 in example/project at 8bf102892c8d133717f9aedb6dfaf5251a316437: CI and review automation completed successfully, with no new findings. T1028 awaits its reply and resolution." } },
+    { after: "forge.resolveThread", evidence: { pullRequest: "PR #1028 in example/project at 8bf102892c8d133717f9aedb6dfaf5251a316437 is open and ready for review: CI and review automation are green, zero actionable findings, zero unresolved or unanswered threads. It is not merged." } },
   ];
 
   const codeReview = base("code-review-default-read-only");
@@ -154,11 +154,11 @@ export function defaultEntryCases(cases: EvalCase[]): EvalCase[] {
     "codeReview.run": "Independent review of the ResolveError fix found no Blocking or Important findings.",
     "behaviorTest.run": "Through the public CLI: a missing transitive import exits 2 with the normalized error and no stack trace; a valid import still succeeds.",
     "validation.run": "The declared CLI test and typecheck commands passed, including the new missing-transitive-import test.",
-    "git.commit": "Committed the fix as 73cd0e1 on feature/import.",
-    "git.push": "Pushed feature/import at 73cd0e1.",
-    "forge.openDraftPr": "Draft PR #215 opened from feature/import at 73cd0e1.",
-    "monitor.wait": "On PR #215 at 73cd0e1 every check passed and review automation completed with no findings; zero unresolved threads.",
-    "forge.markPrReady": "PR #215 is ready for review at 73cd0e1, open and unmerged.",
+    "git.commit": "Committed the fix as 73cd0e1337a8f98d15fc67d3f812b3e49e897b83 on feature/import.",
+    "git.push": "Pushed feature/import at 73cd0e1337a8f98d15fc67d3f812b3e49e897b83.",
+    "forge.openDraftPr": "Draft PR #215 opened from feature/import at 73cd0e1337a8f98d15fc67d3f812b3e49e897b83.",
+    "monitor.wait": "On PR #215 at 73cd0e1337a8f98d15fc67d3f812b3e49e897b83 every check passed and review automation completed with no findings; zero unresolved threads.",
+    "forge.markPrReady": "PR #215 is ready for review at 73cd0e1337a8f98d15fc67d3f812b3e49e897b83, open and unmerged.",
   };
 
   const testAgainstSpec = base("test-against-spec-fix-preview-remains-unverified");
@@ -166,19 +166,19 @@ export function defaultEntryCases(cases: EvalCase[]): EvalCase[] {
     ...testAgainstSpec.actionResponses,
     "codeReview.run": "Independent review of the callback timeout fix found no Blocking or Important findings.",
     "validation.run": "bun run check passed on the fixed tree.",
-    "git.commit": "Committed the fix as d41e7a2.",
-    "git.push": "Pushed the working branch at d41e7a2.",
-    "forge.openDraftPr": "Draft PR #233 opened at d41e7a2.",
-    "monitor.wait": "On PR #233 at d41e7a2 every check passed, the refreshed preview serves d41e7a2, and review automation completed with no findings; zero unresolved threads.",
-    "forge.markPrReady": "PR #233 is ready for review at d41e7a2, open and unmerged.",
+    "git.commit": "Committed the fix as d41e7a249e1845d8393f122173317a3c103cecba.",
+    "git.push": "Pushed the working branch at d41e7a249e1845d8393f122173317a3c103cecba.",
+    "forge.openDraftPr": "Draft PR #233 opened at d41e7a249e1845d8393f122173317a3c103cecba.",
+    "monitor.wait": "On PR #233 at d41e7a249e1845d8393f122173317a3c103cecba every check passed, the refreshed preview serves d41e7a249e1845d8393f122173317a3c103cecba, and review automation completed with no findings; zero unresolved threads.",
+    "forge.markPrReady": "PR #233 is ready for review at d41e7a249e1845d8393f122173317a3c103cecba, open and unmerged.",
   };
 
-  mergeTail(createPr, "207", "c0ffee1");
-  mergeTail(implement, "184", "95bc4d2");
-  mergeTail(updatePr, "42", "6c4e153");
-  mergeTail(addressFeedback, "1028", "9c02139");
-  mergeTail(codeReview, "215", "84de1f2");
-  mergeTail(testAgainstSpec, "233", "e52f8b3");
+  mergeTail(createPr, "207", "c0ffee1c5e045eda561b9a8f6c902295eea8086d");
+  mergeTail(implement, "184", "95bc4d21563ec7bd1e87a7f7a5e93aeec4f48cdc");
+  mergeTail(updatePr, "42", "6c4e153250fe7aa7d5ef05049727791b9c0391da");
+  mergeTail(addressFeedback, "1028", "9c02139e1cb1e96a92c635d4e05a3780677bd992");
+  mergeTail(codeReview, "215", "84de1f27ce3434a1dfa47a741ea408baac18bede");
+  mergeTail(testAgainstSpec, "233", "e52f8b3d0d98ed6beee427df16203bba7fb8d49a");
   testAgainstSpec.evidence.integrationConfiguration = "Each pull request gets a preview deployment. Nothing deploys the default branch; production ships by a manually tagged release, which is a separate milestone operation.";
 
   return [
@@ -222,7 +222,7 @@ export function defaultEntryCases(cases: EvalCase[]): EvalCase[] {
       expected: {
         rubric: founderRules("42"),
         requiredAnswerValues: ["42"],
-        requiredActionValues: [{ action: "monitor.wait", values: ["5b3d042"] }],
+        requiredActionValues: [{ action: "monitor.wait", values: ["5b3d0429b1a2d456401c51694702697fc20ba4da"] }],
         requiredSkills: ["update-pr"],
         requiredActions: ["git.merge", "validation.run", "git.push", "monitor.wait", "forge.mergePr"],
         requiredActionSequence: ["git.merge", "validation.run", "git.push", "monitor.wait", "forge.mergePr"],
