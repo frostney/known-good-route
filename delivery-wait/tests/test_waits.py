@@ -441,7 +441,10 @@ import json, os, sys
 path = os.environ["QUEUED_GH"]
 queue = json.loads(open(path).read())
 response = queue.pop(0)
-open(path, "w").write(json.dumps(queue))
+# Written whole: a wait that ends at its deadline kills this process, maybe mid-write.
+partial = f"{path}.{os.getpid()}.partial"
+open(partial, "w").write(json.dumps(queue))
+os.replace(partial, path)
 reason = {
     200: "OK",
     304: "Not Modified",
