@@ -38,11 +38,18 @@ class WaitError(RuntimeError):
 
 
 def not_found(error: WaitError) -> bool:
-    """Whether GitHub answered ERROR's request that what it names does not exist."""
+    """Whether GitHub answered ERROR's request that what it names does not exist.
+
+    A rate limit, a REST hold or a transient failure is never that answer,
+    whatever its message says: a hold names the time it ends, which can
+    contain the digits 404.
+    """
+    if isinstance(error, (RateLimited, TransientError)):
+        return False
     if getattr(error, "status", None) is not None:
         return error.status == 404
     detail = str(getattr(error, "detail", error)).lower()
-    return "404" in detail or "not found" in detail
+    return re.search(r"\bhttp 404\b", detail) is not None or "not found" in detail
 
 
 class RateLimited(WaitError):
