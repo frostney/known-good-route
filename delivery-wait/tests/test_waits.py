@@ -4831,6 +4831,11 @@ class WaitCommandsTest(unittest.TestCase):
             # A token that may not read contents cannot tell what runs.
             ("a workflows directory the token may not list", {"forbiddenFiles": [".github/workflows"]},
              {"workflows": [], "unread": [".github/workflows"], "idle": [], "base": "main"}),
+            # A key with no value in a flow mapping is an event like any other, wherever it stands.
+            *((f"an on: mapping {mapping}",
+               {"workflowDirs": {self.HEAD: {".github/workflows/ci.yml": f"on: {mapping}\n"}, "main": None}},
+               {"workflows": ["ci.yml"], "unread": [], "idle": [], "base": "main"})
+              for mapping in ("{push, workflow_dispatch: {}}", "{pull_request, workflow_dispatch:}", "{workflow_dispatch, push}")),
             ("an on: mapping with a quoted bracket",
              {"workflowDirs": {self.HEAD: {".github/workflows/ci.yml":
                                            'on: {workflow_dispatch: {inputs: {x: {default: "}"}}}, pull_request: {}}\n'}}},

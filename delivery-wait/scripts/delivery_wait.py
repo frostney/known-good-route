@@ -849,20 +849,26 @@ def workflow_events(text: str) -> set[str] | None:
             if "'" in value or '"' in value:
                 # A bracket inside a quoted string would end it early.
                 return None
-            # The keys at depth one of a flow mapping.
-            events, depth, token = set(), 0, ""
+            # The keys at depth one of a flow mapping; a key with no value,
+            # as in `{push, pull_request}`, ends at a comma or the closing brace.
+            events, depth, token, in_value = set(), 0, "", False
             for character in value[1:]:
-                if character in "{[":
+                if depth == 0 and character in ",}":
+                    if not in_value and unquote(token):
+                        events.add(unquote(token))
+                    token, in_value = "", False
+                    if character == "}":
+                        depth = -1
+                        break
+                elif character in "{[":
                     depth += 1
                 elif character in "}]":
                     depth -= 1
-                elif character == ":" and depth == 0 and token.strip():
-                    events.add(unquote(token.split(",")[-1]))
-                    token = ""
-                    continue
-                if depth == 0 and character == ",":
-                    token = ""
-                elif depth == 0:
+                elif character == ":" and depth == 0 and not in_value:
+                    if unquote(token):
+                        events.add(unquote(token))
+                    token, in_value = "", True
+                elif depth == 0 and not in_value:
                     token += character
             return events if depth < 0 else None
         if value:
