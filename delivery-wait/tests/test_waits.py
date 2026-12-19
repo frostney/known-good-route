@@ -38,7 +38,6 @@ REVIEW = ROOT / "address-feedback" / "scripts" / "review_wait.py"
 sys.path.insert(0, str(DELIVERY.parent))
 import kgr_github  # noqa: E402
 from kgr_github import FOLLOW_UP_RETRY, HEAD_GRACE  # noqa: E402
-from delivery_wait import NO_CHECKS_GRACE  # noqa: E402
 
 
 FAKE_GH = r'''#!/usr/bin/env python3
@@ -3742,7 +3741,7 @@ class WaitCommandsTest(unittest.TestCase):
 
     def test_the_grace_periods_are_the_ten_and_two_minutes_the_docs_name(self) -> None:
         sys.path.insert(0, str(DELIVERY.parent))
-        from delivery_wait import NO_RUNS_GRACE, RESUMED_GRACE
+        from delivery_wait import NO_CHECKS_GRACE, NO_RUNS_GRACE, RESUMED_GRACE
         self.assertEqual((NO_RUNS_GRACE, RESUMED_GRACE, NO_CHECKS_GRACE), (600, 120, 120))
 
     def test_a_resumed_stall_needs_two_minutes_of_silence_from_the_resume(self) -> None:
@@ -4676,6 +4675,7 @@ class WaitCommandsTest(unittest.TestCase):
         checkpoint's start of the quiet back lets the second run end. The
         request log then holds only the second run's reads.
         """
+        from delivery_wait import NO_CHECKS_GRACE
         state = self.directory / "quiet.json"
         state.unlink(missing_ok=True)
         _, first = wait("--state", str(state), deadline=self.short_deadline())
