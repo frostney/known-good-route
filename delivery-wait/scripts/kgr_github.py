@@ -53,7 +53,7 @@ def not_found(error: WaitError) -> bool:
 
 
 class RateLimited(WaitError):
-    """The primary GraphQL read is explicitly rate-limited."""
+    """GitHub rate-limited the request, or a REST hold kept it from being sent."""
 
 
 class LockHeld(WaitError):
