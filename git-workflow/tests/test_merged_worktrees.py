@@ -334,6 +334,24 @@ class RemovalTests(Fixture):
         self.assertEqual(report["by"]["from-bare"]["outcome"], "removed", report)
         self.assertFalse(path.exists())
 
+    def test_an_upstream_with_an_open_pull_request_does_not_keep_a_merged_branch(self):
+        path, sha, _ = self.merged("flow", "feat/flow")
+        self.git(self.main, "update-ref", "refs/remotes/origin/develop", "main")
+        self.git(path, "branch", "--set-upstream-to", "origin/develop")
+        self.pull("develop", sha, state="open")
+        self.age_all()
+        self.assertEqual(self.helper("--remove", str(self.main))["by"]["flow"]["outcome"], "removed")
+
+    def test_an_error_after_removal_still_reports_the_removal(self):
+        path, _, _ = self.merged("half")
+        self.age_all()
+        with mock.patch.object(helper, "delete_branch_if_unmoved", side_effect=RuntimeError("boom")):
+            report = self.in_process("--remove", str(self.main))
+        self.assertEqual(report["exit"], 2)
+        self.assertEqual(report["by"]["half"]["outcome"], "removed")
+        self.assertIn("then failed: RuntimeError: boom", report["by"]["half"]["branchOutcome"])
+        self.assertFalse(path.exists())
+
     def test_a_branch_is_deleted_only_while_it_points_at_the_proven_head(self):
         _, first, _ = self.merged("moved")
         self.git(self.main, "worktree", "remove", str(self.temp / "moved"))
@@ -410,7 +428,8 @@ class KeptTests(Fixture):
 
     def test_secret_names_inside_build_output_keep_it(self):
         for number, name in enumerate(("dist/.envrc", "build/server.crt", "build/secrets/api.txt",
-                                       "dist/clientsecret.json", "out/.npmrc")):
+                                       "dist/clientsecret.json", "out/.npmrc", "build/prod.tfstate",
+                                       "dist/AuthKey_X.p8", "build/app.db-wal")):
             with self.subTest(name=name):
                 path, _, _ = self.merged(f"named{number}")
                 (path / name).parent.mkdir(parents=True, exist_ok=True)
@@ -424,6 +443,45 @@ class KeptTests(Fixture):
         (path / ".agent/out").mkdir(parents=True)
         (path / ".agent/out/HANDOFF.md").write_text("next\n")
         self.assert_kept("agentout", r"^ignored \.agent/out/HANDOFF\.md is an agent's note$")
+
+    def test_an_agent_directory_anywhere_keeps_it(self):
+        for number, name in enumerate(("build/.agent/NOTES.md", ".agent/tools/node_modules/x/index.js")):
+            with self.subTest(name=name):
+                path, _, _ = self.merged(f"agentdeep{number}")
+                (path / name).parent.mkdir(parents=True)
+                (path / name).write_text("x")
+                self.assert_kept(f"agentdeep{number}", rf"^ignored {name.replace('.', '[.]')} is an agent's note$")
+
+    def test_an_editable_clone_in_a_virtualenv_keeps_it(self):
+        path, _, _ = self.merged("venv")
+        self.git(self.main, "config", "core.excludesFile", str(self.home / "ignore"))
+        (self.home / "ignore").write_text(".venv/\n")
+        package = path / ".venv/src/mypkg"
+        package.mkdir(parents=True)
+        self.git(self.temp, "init", "-q", str(package))
+        (package / "m.py").write_text("x")
+        self.git(package, "add", ".")
+        self.git(package, "commit", "-q", "-m", "unpushed")
+        self.assert_kept("venv", r"^ignored \.venv/src/mypkg/ hides its contents")
+
+    def test_an_unfinished_git_operation_keeps_it(self):
+        path, _, _ = self.merged("applying")
+        patch = self.temp / "bad.patch"
+        patch.write_text("From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001\n"
+                         "From: Test <test@example.com>\nSubject: [PATCH] bad\n\n---\n"
+                         "diff --git a/missing.txt b/missing.txt\n--- a/missing.txt\n+++ b/missing.txt\n"
+                         "@@ -1 +1 @@\n-nothing\n+something\n")
+        subprocess.run(["git", "am", str(patch)], cwd=path, env=self.env, capture_output=True)
+        self.assert_kept("applying", r"^an unfinished Git operation: rebase-apply$")
+
+    def test_assume_unchanged_files_and_worktree_refs_keep_it(self):
+        path, sha, _ = self.merged("assumed")
+        self.git(path, "update-index", "--assume-unchanged", "a.txt")
+        (path / "a.txt").write_text("local edit\n")
+        self.assert_kept("assumed", r"^tracked files hidden from status .*: a\.txt$")
+        path, sha, _ = self.merged("worktreeref")
+        self.git(path, "update-ref", "refs/worktree/saved", sha)
+        self.assert_kept("worktreeref", r"^refs of its own: refs/worktree/saved$")
 
     def test_a_nested_repository_in_build_output_keeps_it(self):
         path, _, _ = self.merged("nested")
@@ -494,6 +552,23 @@ class KeptTests(Fixture):
         report = self.in_process("--remove", str(self.main), after_judge=commit)
         self.assertEqual(report["by"]["moving"]["reasons"], ["changed after its check: its HEAD or branch moved"])
         self.assertTrue(self.branch_exists("lane/moving"))
+
+    def test_a_deleted_checkout_that_comes_back_before_removal_is_kept(self):
+        path, _, _ = self.merged("returning")
+        saved = self.temp / "saved"
+        shutil.copytree(path, saved, symlinks=True)
+        shutil.rmtree(path)
+        find = helper.admin_dir_of_missing
+
+        def comes_back(*args):
+            found = find(*args)
+            shutil.copytree(saved, path, symlinks=True)
+            return found
+        with mock.patch.object(helper, "admin_dir_of_missing", side_effect=comes_back):
+            report = self.in_process("--remove", "--checkout-deleted", str(path), str(self.main))
+        self.assertEqual(report["by"]["returning"]["reasons"],
+                         ["it changed after its check: its checkout is back, or its entry moved"])
+        self.assertIn("returning", self.registered())
 
     def test_a_missing_checkout_is_locked_never_pruned_and_unlocked_once_back(self):
         path, _, _ = self.merged("gone")
@@ -600,6 +675,52 @@ class CloneTests(Fixture):
         report = self.helper("--remove", "--include-clone", str(self.main))
         self.assertIn("it has submodule repositories, whose commits this check does not see",
                       report["by"]["app"]["reasons"])
+        self.assertTrue(self.main.exists())
+
+    def test_a_commit_only_a_remote_tag_holds_keeps_the_clone(self):
+        self.git(self.main, "switch", "-q", "--detach")
+        (self.main / "t.txt").write_text("t\n")
+        self.git(self.main, "add", ".")
+        self.git(self.main, "commit", "-q", "-m", "tagged only")
+        self.git(self.main, "tag", "v-local")
+        self.git(self.main, "push", "-q", "origin", "v-local")
+        self.git(self.main, "switch", "-q", "lane/clone")
+        self.age_all()
+        report = self.helper("--remove", "--include-clone", str(self.main))
+        self.assertIn("refs/tags/v-local has commits that no remote branch or merged pull request has",
+                      report["by"]["app"]["reasons"])
+
+    def test_a_remote_that_is_the_clone_itself_vouches_for_nothing(self):
+        self.git(self.main, "remote", "add", "self", ".")
+        self.git(self.main, "branch", "wip")
+        self.git(self.main, "switch", "-q", "wip")
+        (self.main / "w.txt").write_text("w\n")
+        self.git(self.main, "add", ".")
+        self.git(self.main, "commit", "-q", "-m", "unpushed")
+        self.git(self.main, "switch", "-q", "lane/clone")
+        self.age_all()
+        report = self.helper("--remove", "--include-clone", str(self.main))
+        self.assertIn("refs/heads/wip has commits that no remote branch or merged pull request has",
+                      report["by"]["app"]["reasons"])
+
+    def test_a_push_url_or_a_shared_bare_clone_beside_it_keeps_it(self):
+        self.git(self.temp, "init", "-q", str(self.temp / "pusher"))
+        self.git(self.temp / "pusher", "remote", "add", "up", "https://example.com/x.git")
+        self.git(self.temp / "pusher", "remote", "set-url", "--push", "up", "../app")
+        self.age_all()
+        report = self.helper("--include-clone", str(self.main))
+        self.assertEqual(report["by"]["app"]["reasons"], [f"{self.temp / 'pusher'} uses it as a remote"])
+        shutil.rmtree(self.temp / "pusher")
+        self.git(self.temp, "clone", "-q", "--bare", "--shared", str(self.main), str(self.temp / "borrower.git"))
+        self.age_all()
+        report = self.helper("--include-clone", str(self.main))
+        self.assertEqual(report["by"]["app"]["reasons"], [f"{self.temp / 'borrower.git'} uses it as a remote"])
+
+    def test_a_worktree_added_after_the_check_keeps_the_clone(self):
+        self.age_all()
+        report = self.in_process("--remove", "--include-clone", str(self.main), after_judge=lambda top: self.git(
+            top, "worktree", "add", "-q", "--detach", str(self.temp / "late")))
+        self.assertRegex(report["by"]["app"]["reasons"][0], r"^changed after its check: other worktrees hang off it")
         self.assertTrue(self.main.exists())
 
     def test_a_clone_with_a_worktree_hanging_off_it_is_kept(self):

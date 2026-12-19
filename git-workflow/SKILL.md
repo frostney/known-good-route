@@ -332,7 +332,7 @@ result decides, and everything that became ready meanwhile merges.
   most frequent commit under it. Where a project generates its changelog or
   version bump from commit history, a non-conforming title merges cleanly and is
   then silently absent from it.
-- In the same turn as the confirmed merge,
+- In the same turn as the confirmed merge, before any wait or later step,
   [remove merged worktrees](#remove-merged-worktrees), passing the merged
   worktree, if there is one, as `--just-merged`, then sync the local base. A
   host can close the session soon after its last linked pull request merges,

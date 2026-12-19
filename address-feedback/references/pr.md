@@ -181,7 +181,7 @@ it is no gate and its adapter posts no trigger.
     gate still holds or the host cannot wait, return `ready` and unmerged
     with the default branch's state as the blocker. After the merge, remove
     merged worktrees and sync the local default branch as `git-workflow`'s
-    [Merge](../../git-workflow/SKILL.md#merge) says, in the same turn,
+    [Merge](../../git-workflow/SKILL.md#merge) says,
     and report the merged PR, final head, validation, reviews, and cleanup. For a native
     stack member, return `ready` without merging so the stack owner can recheck
     it.
