@@ -18,6 +18,11 @@ python3 /path/to/git-workflow/scripts/merged_worktrees.py --remove [--just-merge
   linked worktree judges that worktree alone; a main worktree or a bare
   repository judges every linked worktree of the repository. Pass the
   repository's main worktree to cover them all.
+- It acts only on the PATH it was given. A PATH whose `.git` is a symlink or
+  gitfile to another clone's Git directory, which makes git list that clone
+  as its main worktree, is kept with the reason that its repository's main
+  checkout is elsewhere, and nothing else is judged. So is a PATH whose
+  `.git` names a worktree entry that git lists for another checkout.
 - Without `--remove` it is a dry run that changes nothing.
 - `--just-merged WORKTREE` names a worktree this run merged, which is exempt
   from the no-change-in-a-day rule below.
@@ -117,6 +122,15 @@ A merged worktree is safe to remove only when all of these hold:
   commits.
 - It is not locked, and it is neither the main worktree nor the one the
   helper runs in.
+- Its `.git` file names a worktree entry of the repository whose `gitdir`
+  file names this worktree back. Git lists a linked worktree by that `gitdir`
+  file, so a checkout copied, or moved with its drive, can name an entry git
+  lists for another checkout, and removing it would take that entry.
+  Git keeps one `gitdir` file per entry, so a second checkout whose `.git`
+  names the same entry is invisible to git and to the helper: removing the
+  checkout git lists takes the entry the other one needs. A caller that finds
+  checkouts by scanning folders keeps every checkout whose `.git` names the
+  same Git directory or worktree entry as another one it found.
 - No running process uses it as its working directory, runs an executable from
   it, maps a file from it, or holds a file in it open. The helper sees only the
   processes it may inspect, normally the user's own.

@@ -8,7 +8,9 @@ or kept with its reasons. Without --remove it changes nothing.
 Each PATH is the top of a checkout or a bare repository's directory: a linked
 worktree judges that worktree alone; a main worktree or a bare repository
 judges every linked worktree of the repository, and with --include-clone the
-main worktree itself as a standalone clone.
+main worktree itself as a standalone clone. It acts only on the PATH given: one whose
+.git links to another checkout's Git directory or worktree entry is kept, and nothing
+else is judged.
 
 Standard library only; needs git and an authenticated gh. Exits 0 after it ran,
 whatever it kept, and 2 on an error; it still reports every worktree, keeping
@@ -243,17 +245,40 @@ def admin_dir(worktree: str) -> str | None:
     return str(found if found.is_absolute() else Path(worktree, found))
 
 
+def backlink(admin: str | Path) -> str | None:
+    """The real path of the checkout a worktree entry's gitdir file names, or None when it names none.
+
+    Git writes that file absolute, or relative to the entry with worktree.useRelativePaths."""
+    try:
+        gitdir = Path(admin, "gitdir").read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    return real(os.path.dirname(os.path.join(real(admin), gitdir))) if gitdir else None
+
+
+def foreign_entry(common: str, top: str) -> str | None:
+    """Why TOP's .git does not name a worktree entry of this repository that names TOP back, or None.
+
+    Git lists a linked worktree by its entry's gitdir file, so a copy of a checkout, or one moved with its
+    drive, can name an entry that git lists for another checkout; removing it would take that entry."""
+    admin = admin_dir(top)
+    if admin is None:
+        return "its .git is not a file that names a worktree entry"
+    if os.path.dirname(real(admin)) != real(os.path.join(common, "worktrees")):
+        return f"its .git names {admin}, which is not a worktree entry of {common}"
+    named = backlink(admin)
+    if named != real(top):
+        return f"its .git names the worktree entry of {named or 'no checkout'}, not this checkout"
+    return None
+
+
 def admin_dir_of_missing(common: str, entry: Entry) -> str | None:
     """The admin directory whose gitdir file names this entry's checkout."""
     base = Path(common, "worktrees")
     if not base.is_dir():
         return None
     for candidate in sorted(base.iterdir()):
-        try:
-            gitdir = Path(candidate, "gitdir").read_text(encoding="utf-8").strip()
-        except OSError:
-            continue
-        if os.path.normpath(os.path.dirname(gitdir)) == os.path.normpath(entry.path):
+        if backlink(candidate) == real(entry.path):
             return str(candidate)
     return None
 
@@ -625,9 +650,8 @@ class Run:
         gitdir = admin_dir(path)
         if os.path.isfile(os.path.join(path, ".git")) and (gitdir is None or not os.path.isdir(gitdir)):
             # A linked worktree whose repository is gone: nothing can show it merged.
-            outcome = Outcome(path, gitdir or "", "linked", None, None)
-            outcome.reasons.append(f"its .git file points to {gitdir or 'nothing'}, which is not a directory")
-            self.outcomes.append(outcome)
+            self.keep(path, gitdir or "", "linked",
+                      f"its .git file points to {gitdir or 'nothing'}, which is not a directory")
             return
         bare = git_text(path, "rev-parse", "--is-bare-repository") == "true"
         common = git_text(path, "rev-parse", "--path-format=absolute", "--git-common-dir")
@@ -642,13 +666,28 @@ class Run:
             raise HelperError(f"{given} is not the top of a checkout or a bare repository")
         entries = list_worktrees(path)
         main = entries[0] if entries and not entries[0].bare else None
+        # Only PATH is judged: a .git that links to another checkout's makes git list that checkout instead.
         if real(git_dir) != real(common):
             mine = [e for e in entries if real(e.path) == real(path)]
             if not mine:
-                raise HelperError(f"{given} is not listed by git worktree list")
+                self.keep(path, common, "linked", foreign_entry(common, path) or "git worktree list does not list it")
+                return
             self.repository(common, main, mine, clone=False)
-        else:
-            self.repository(common, main, entries[1:], clone=self.include_clone)
+            return
+        listed = entries[0].path if entries else None
+        # Git lists the common directory itself as the main worktree when its name does not end in /.git,
+        # as for git clone --separate-git-dir: PATH is then that repository's checkout, not a link to another.
+        if listed is None or real(listed) not in (real(path), real(common)):
+            self.keep(path, common, "main", f"its repository's main checkout is elsewhere: {listed or 'none listed'}")
+            return
+        self.repository(common, main, entries[1:], clone=self.include_clone)
+
+    def keep(self, path: str, repository: str, kind: str, reason: str) -> None:
+        """Report PATH kept for REASON, judging nothing else."""
+        self.seen.add(os.path.normpath(path))
+        outcome = Outcome(path, repository, kind, None, None)
+        outcome.reasons.append(reason)
+        self.outcomes.append(outcome)
 
     def repository(self, common: str, main: Entry | None, entries: list[Entry], clone: bool) -> None:
         main_path = main.path if main else None
@@ -737,6 +776,9 @@ class Run:
             return "it is no longer a registered, present worktree"
         if entry.locked is not None and entry.locked != LOCK_REASON:
             return "it was locked"
+        foreign = foreign_entry(common, top) if kind == "linked" else None
+        if foreign:
+            return foreign
         if entry.head != before.head or entry.branch != branch:
             return "its HEAD or branch moved"
         if self.branch_sha(common, branch) != before.branch_sha:
@@ -771,6 +813,10 @@ class Run:
             outcome.lock = "would unlock: its checkout is back"
 
     def linked(self, common: str, entry: Entry, main: str | None, outcome: Outcome) -> None:
+        foreign = foreign_entry(common, entry.path)
+        if foreign:
+            outcome.reasons.append(foreign)
+            return
         self.lift_own_lock(common, entry, outcome)
         admin = admin_dir(entry.path)
         reasons, snapshot = self.judge(entry.path, entry, common, main, admin, "linked", outcome)
