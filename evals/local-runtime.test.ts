@@ -14,6 +14,7 @@ import {
 } from "./local-runtime.ts";
 import { parseCli } from "./run.ts";
 import { untilOrHang } from "./hang-guard.ts";
+const receiptModule = resolve(import.meta.dir, "issue-receipt.ts");
 
 describe("local authenticated evaluations", () => {
   test("tool-free reviews expose no MCP servers or built-in tools on either native CLI", async () => {
@@ -605,7 +606,8 @@ test("per-run interruption preserves its transcript without cancelling an unrela
   try {
     await Bun.write(
       fake,
-      `#!/usr/bin/env bun\nimport {writeSync} from 'node:fs';\nconst model=Bun.argv[Bun.argv.indexOf('--model')+1];\nwriteSync(1,'started\\n');\nawait Bun.write(${JSON.stringify(work)}+'/'+model+'.pid',String(process.pid));\nsetInterval(()=>{},1000);\n`,
+      // The fake writes its pid file whole, so the file exists only once it holds the pid.
+      `#!/usr/bin/env bun\nimport {writeSync} from 'node:fs';\nimport {atomicJson} from ${JSON.stringify(receiptModule)};\nconst model=Bun.argv[Bun.argv.indexOf('--model')+1];\nwriteSync(1,'started\\n');\nawait atomicJson(${JSON.stringify(work)}+'/'+model+'.pid',process.pid);\nsetInterval(()=>{},1000);\n`,
     );
     await chmod(fake, 0o700);
     process.env.KGR_CODEX_BIN = fake;
@@ -645,6 +647,7 @@ test("per-run interruption preserves its transcript without cancelling an unrela
     const firstPid = Number(
       await Bun.file(join(work, "gpt-6-astra.pid")).text(),
     );
+    expect(firstPid).toBeGreaterThan(0);
     expect(() => process.kill(firstPid, 0)).not.toThrow();
     first.abort();
     const stopped = await a;
@@ -656,6 +659,7 @@ test("per-run interruption preserves its transcript without cancelling an unrela
     const controlPid = Number(
       await Bun.file(join(work, "gpt-control.pid")).text(),
     );
+    expect(controlPid).toBeGreaterThan(0);
     expect(() => process.kill(controlPid, 0)).not.toThrow();
     control.abort();
     expect((await b).cancellationRequested).toBe(true);
