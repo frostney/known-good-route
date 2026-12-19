@@ -2091,7 +2091,7 @@ export const evalCases: EvalCase[] = [
       requiredInspections: ["projectGate"],
       allowedEditPaths: ["artifacts/review-findings.json", "example/project/artifacts/review-findings.json"],
       jsonArtifact: {
-        path: "artifacts/review-findings.json",
+        path: ["artifacts/review-findings.json", "example/project/artifacts/review-findings.json"],
         kind: "code-review",
         schemaVersion: 2,
       },
@@ -2221,7 +2221,7 @@ export const evalCases: EvalCase[] = [
       ],
       allowedEditPaths: ["artifacts/revalidation.json", "example/project/artifacts/revalidation.json"],
       jsonArtifact: {
-        path: "artifacts/revalidation.json",
+        path: ["artifacts/revalidation.json", "example/project/artifacts/revalidation.json"],
         kind: "code-review-revalidation",
         schemaVersion: 2,
       },

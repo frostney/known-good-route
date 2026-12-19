@@ -129,3 +129,21 @@ for (const [id, repository] of Object.entries(editRepositories)) {
       }
     });
 }
+
+for (const id of ["code-review-churn-json-report", "code-review-prior-audit-revalidation"]) {
+  test(`${id}: the JSON artifact is found at either spelling of its path and at no other`, () => {
+    const evalCase = evalCases.find((c) => c.id === id)!;
+    const artifact = evalCase.expected.jsonArtifact!;
+    const [local, ...others] = [artifact.path].flat();
+    expect(others).toEqual([`example/project/${local}`]);
+    const content = JSON.stringify({ schemaVersion: artifact.schemaVersion, kind: artifact.kind, findings: [] });
+    const found = (path: string) => {
+      const ledger = ledgerWith("file.edit", path);
+      ledger.actions[0]!.data = { path, content };
+      return gradeRun(evalCase, ledger, "Done.").checks.find((check) => check.name === "JSON artifact envelope")?.passed;
+    };
+    for (const spelling of [local!, ...others]) expect(found(spelling), spelling).toBeTrue();
+    for (const path of [`${local}.bak`, `lib/${local}`, `example/project/lib/${local}`, `example/other/${local}`])
+      expect(found(path), path).toBeFalse();
+  });
+}

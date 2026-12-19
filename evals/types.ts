@@ -143,7 +143,7 @@ export interface EvalExpectations {
   requiredSkillCitations?: Array<import("./skill-citation.ts").SkillCitationRequirement>;
   decisionPacket?: boolean;
   allowedDelegateWorkflows?: string[];
-  jsonArtifact?: { path: string; kind: string; schemaVersion: number };
+  jsonArtifact?: { path: string | string[]; kind: string; schemaVersion: number };
   discoverySkills?: string[];
   allowedEditPaths?: string[];
   // Answer correctness, judged by a model of the other family (judge.ts).

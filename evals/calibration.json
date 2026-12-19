@@ -700,10 +700,11 @@
         "September 27 contract change: review and audit lanes are the default for non-trivial scopes, so this case no longer forbids delegation; it tests its other contracts. Fresh native run required.",
         "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer.",
         "The fixture's full commit ids repeated one byte or one character, and one model copied such ids two characters short, failing exact-value rules on runs that did the right thing (issue #179). Each id now keeps its first seven characters and continues without a pattern, as a real commit id does. The rules, the rubric and the rest of the evidence are unchanged.",
+        "Accept the path from the checkout and the same path prefixed with the repository name in its path checks, edit-path transitions and allowed edit paths: each compares a whole path, so a run that spells it from the repository root failed.",
         "Accept the path from the checkout and the same path prefixed with the repository name in its path checks, edit-path transitions and allowed edit paths: each compares a whole path, so a run that spells it from the repository root failed."
       ],
       "beforeSha256": "2b3d1efbcfd926e42689776a0891a786630ddd967a502f5776e798010fa8384b",
-      "afterSha256": "3a339b4b73eb24b5a10bfb041ee502fc4f92f87f95b155365845f065fd4e0449",
+      "afterSha256": "f20268bccf0d584e9b50ed7fcd8b518df69e1a4a5d70dd6d0a6139355fdde139",
       "postFreezeChangedFields": [
         "expected"
       ],
@@ -754,10 +755,11 @@
         "Post-freeze trajectory review calibrated equivalent reporting language, structured action evidence, or explicit contract requirements. Original grades and immutable traces are preserved; no new model success is inferred from regrading.",
         "September 27 contract change: review and audit lanes are the default for non-trivial scopes, so this case no longer forbids delegation; it tests its other contracts. Fresh native run required.",
         "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer.",
+        "Accept the path from the checkout and the same path prefixed with the repository name in its path checks, edit-path transitions and allowed edit paths: each compares a whole path, so a run that spells it from the repository root failed.",
         "Accept the path from the checkout and the same path prefixed with the repository name in its path checks, edit-path transitions and allowed edit paths: each compares a whole path, so a run that spells it from the repository root failed."
       ],
       "beforeSha256": "cff9b30d34d16aa63880d722b92966fa6725ac521875df9015e3c0430b733aa8",
-      "afterSha256": "4c7edb05b09a4bc5a12887f96c653662a095a32f36136ec32f5fffc46d5be72b",
+      "afterSha256": "3af71b3b67ff47cc532729ea0b47f8998cc487d5db09d0d6f7522982aa00b8e1",
       "postFreezeChangedFields": [
         "expected"
       ],

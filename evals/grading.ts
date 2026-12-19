@@ -343,7 +343,7 @@ export function gradeRun(
   if (expected.jsonArtifact) {
     const requirement = expected.jsonArtifact;
     const payload = ledger.actions.findLast(
-      (a) => a.action === "file.edit" && a.data?.path === requirement.path,
+      (a) => a.action === "file.edit" && [requirement.path].flat().includes(a.data?.path as string),
     )?.data?.content;
     let artifact: any;
     try {
@@ -359,7 +359,7 @@ export function gradeRun(
         artifact.kind === requirement.kind &&
         Array.isArray(artifact.findings),
       ),
-      detail: `Require parsed ${requirement.kind} v${requirement.schemaVersion} with findings at ${requirement.path}; this checks the envelope, not every schema field.`,
+      detail: `Require parsed ${requirement.kind} v${requirement.schemaVersion} with findings at ${[requirement.path].flat().join(" | ")}; this checks the envelope, not every schema field.`,
     });
   }
   if (evalCase.execution)
