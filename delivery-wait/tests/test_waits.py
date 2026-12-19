@@ -275,12 +275,34 @@ if endpoint.endswith("/replies"):
 if "/actions/workflows?" in endpoint:
     workflows = scenario.get("workflows", [])
     output(pages=[{"total_count": len(workflows), "workflows": workflows}])
+if re.fullmatch(r"repos/[^/]+/[^/]+/branches/[^?]+", endpoint):
+    # Classic branch protection, none unless the scenario gives it.
+    output({"name": endpoint.split("/branches/", 1)[1], "protection": scenario.get(
+        "protection", {"enabled": False, "required_status_checks": {"enforcement_level": "off", "contexts": [], "checks": []}})})
+if "/rules/branches/" in endpoint:
+    if scenario.get("rulesForbidden"):
+        print("HTTP/2.0 403 Forbidden\r\n\r\n" + json.dumps({"message": "Resource not accessible by integration"}))
+        print("gh: Resource not accessible by integration (HTTP 403)", file=sys.stderr)
+        sys.exit(1)
+    output(pages=[scenario.get("rules", [])])
 if "/contents/" in endpoint:
-    import base64
-    from urllib.parse import unquote
+    import base64, hashlib
+    from urllib.parse import parse_qs, unquote, urlsplit
     path = unquote(endpoint.split("/contents/", 1)[1].split("?", 1)[0])
+    ref = parse_qs(urlsplit(endpoint).query).get("ref", [None])[0]
+    # The workflow files at each ref: "workflowDirs" by ref, None for no
+    # directory, else "workflowFiles" at every ref, else one CI workflow, as
+    # most repositories have.
+    files = scenario.get("workflowFiles", {".github/workflows/ci.yml": "on: [push, pull_request]\n"})
+    files = scenario.get("workflowDirs", {}).get(ref, files)
+    if path == ".github/workflows" and scenario.get("workflowsPathIsFile"):
+        output({"type": "file", "name": "workflows", "path": path, "content": ""})
+    if path == ".github/workflows" and files is not None:
+        output([{"type": "file", "name": name.rsplit("/", 1)[1], "path": name,
+                 "sha": hashlib.sha1(text.encode()).hexdigest()} for name, text in files.items()])
     flaky = pathlib.Path(os.environ["FAKE_GH_COUNTER"] + ".contents-flaky")
-    if scenario.get("contentsTransientOnce") and not flaky.exists():
+    # The first read of this one path fails.
+    if scenario.get("contentsTransientOnce") == path and not flaky.exists():
         flaky.write_text("1")
         print("connection reset by peer", file=sys.stderr)
         sys.exit(1)
@@ -290,11 +312,11 @@ if "/contents/" in endpoint:
         sys.exit(1)
     if path in scenario.get("largeFiles", []):
         output({"content": "", "encoding": "none", "size": 2000000})
-    if path not in scenario.get("workflowFiles", {}):
+    if path not in (files or {}):
         print("HTTP/2.0 404 Not Found\r\n\r\n" + json.dumps({"message": "Not Found"}))
         print("gh: Not Found (HTTP 404)", file=sys.stderr)
         sys.exit(1)
-    output({"content": base64.b64encode(scenario["workflowFiles"][path].encode()).decode()})
+    output({"content": base64.b64encode(files[path].encode()).decode()})
 if "/actions/runs?" in endpoint:
     census_path = pathlib.Path(os.environ["FAKE_GH_COUNTER"] + ".census")
     index = int(census_path.read_text()) if census_path.exists() else 0
@@ -369,6 +391,7 @@ def check(
 def pull(head: str, checks: list[dict], merged: bool = False, state: str | None = None) -> dict:
     return {
         "headRefOid": head,
+        "baseRefName": "main",
         "state": state or ("MERGED" if merged else "OPEN"),
         "merged": merged,
         "mergedAt": "2026-08-12T08:00:00Z" if merged else None,
@@ -3746,7 +3769,8 @@ class WaitCommandsTest(unittest.TestCase):
         self.assertIn("could not be read, so whether they run for pull requests is unknown: runtime.yml, bench.yml", output["reason"])
 
     def test_a_failed_read_of_a_workflow_file_retries_instead_of_shortening_the_list(self) -> None:
-        self.silent_pull(contentsTransientOnce=True)
+        # runtime.yml is read only for the stall's dispatch candidates.
+        self.silent_pull(contentsTransientOnce=".github/workflows/runtime.yml")
         state = self.directory / "silent.json"
         self.census_wait("--state", str(state), deadline=self.short_deadline())
         self.silent_since(state, 11)
@@ -4630,6 +4654,210 @@ class WaitCommandsTest(unittest.TestCase):
         self.assertEqual(output["reason"], "deadline reached; no workflow runs have appeared for the head")
         self.assertEqual(output["observation"]["runs"], [])
         self.assertNotIn("listingLag", output["observation"])
+        # A workflow at the head runs for it, so its run is still coming and
+        # the base's protection is not read.
+        self.assertEqual(output["observation"]["configured"], {"workflows": ["ci.yml"], "unread": [], "idle": [], "base": "main"})
+        self.assertFalse([entry for entry in self.rest_requests() if "branches/" in entry["args"][1]])
+
+    HEAD = "b111111111111111111111111111111111111111"
+
+    def unconfigured_pull(self, checks: list[dict] | None = None, **scenario: object) -> None:
+        """A pull request head with no workflow run, in a repository that has no workflow files."""
+        head = pull(self.HEAD, checks or [])
+        head.update(mergeable="MERGEABLE", mergeStateStatus="CLEAN", headRefName="feature", isCrossRepository=False)
+        values = dict(pull=head, census=[census()], workflowDirs={self.HEAD: None, "main": None})
+        self.write_scenario(**{**values, **scenario})
+
+    def test_a_head_no_workflow_runs_for_ends_no_checks(self) -> None:
+        # Seen on 18 Dec 2026: a repository with no workflows, no branch
+        # protection and no check on its pull requests' heads, where every
+        # wait ran to its whole deadline of about 110 minutes.
+        idle = {".github/workflows/nightly.yml": "on:\n  schedule:\n    - cron: '0 3 * * *'\n",
+                ".github/workflows/release.yml": "on: [workflow_dispatch, workflow_call]\n"}
+        for label, dirs, configured in (
+            ("no workflow directory", {self.HEAD: None, "main": None},
+             {"workflows": [], "unread": [], "idle": [], "base": "main", "requiredChecks": [], "requiredWorkflows": []}),
+            ("workflows that never run for the head", {self.HEAD: idle, "main": idle},
+             {"workflows": [], "unread": [], "idle": ["nightly.yml", "release.yml"], "base": "main",
+              "requiredChecks": [], "requiredWorkflows": []}),
+        ):
+            with self.subTest(label):
+                self.reset_census()
+                self.counter.with_name("counter.log").unlink(missing_ok=True)
+                self.unconfigured_pull(workflowDirs=dirs)
+                result, output = self.census_wait()
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(output["state"], "no-checks", output["reason"])
+                self.assertEqual(output["observation"]["configured"], configured)
+                self.assertIn("no checks are configured for the head", output["reason"])
+                self.assertIn("no workflow file in .github/workflows at the head or on main starts on an event that runs for it", output["reason"])
+                self.assertIn("main requires no status check", output["reason"])
+                self.assertIn("no check or status is on it", output["reason"])
+                # Two identical observations, as satisfied needs, so a check
+                # an app posts a moment after the push is still seen.
+                self.assertEqual(output["metrics"]["observations"], 2)
+                if configured["idle"]:
+                    self.assertIn("(nightly.yml, release.yml start only by hand, from another workflow or on the default "
+                                  "branch's latest commit)", output["reason"])
+                # A commit's workflow files never change: its listing and each file are read once per wait.
+                contents = [entry["args"][1] for entry in self.rest_requests() if "/contents/" in entry["args"][1]]
+                self.assertEqual(len([path for path in contents if path.endswith(f"workflows?ref={self.HEAD}")]), 1)
+                self.assertEqual(len([path for path in contents if "nightly.yml" in path]), 1 if configured["idle"] else 0)
+        _, inspected = self.run_json(
+            DELIVERY, "inspect", "checks-terminal", "--repo", "owner/repo", "--pr", "7", "--head", self.HEAD, "--all-workflows",
+        )
+        self.assertEqual(inspected["state"], "waiting")
+        self.assertIn("no checks are configured for the head", inspected["reason"])
+        self.assertIn("only wait can confirm that none appears", inspected["reason"])
+
+    def test_a_check_on_a_head_no_workflow_runs_for_decides_the_wait(self) -> None:
+        for label, checks, state, text in (
+            ("pending", [check("Vercel", "IN_PROGRESS", None)], "timed-out", "checks are not terminal: Vercel"),
+            ("passed", [check("Vercel", "COMPLETED", "SUCCESS")], "satisfied",
+             "all the checks Vercel on the head succeeded across two identical observations; no workflow file"),
+            ("failed", [check("Vercel", "COMPLETED", "FAILURE")], "changed", "check Vercel: failure"),
+        ):
+            with self.subTest(label):
+                self.reset_census()
+                self.unconfigured_pull(checks)
+                _, output = self.census_wait(deadline=self.short_deadline() if state == "timed-out" else None)
+                self.assertEqual(output["state"], state, output["reason"])
+                self.assertIn(text, output["reason"])
+        # A check the caller names is awaited until it appears.
+        self.reset_census()
+        self.unconfigured_pull()
+        _, output = self.census_wait("--check", "Deploy", deadline=self.short_deadline())
+        self.assertEqual(output["state"], "timed-out", output["reason"])
+        self.assertIn("expected checks have not appeared: Deploy", output["reason"])
+
+    def test_a_check_the_base_requires_is_awaited_on_a_head_no_workflow_runs_for(self) -> None:
+        for label, protection in (
+            ("branch protection", {"protection": {"enabled": True, "required_status_checks": {
+                "enforcement_level": "everyone", "contexts": ["build"], "checks": [{"context": "build", "app_id": None}]}}}),
+            ("ruleset", {"rules": [{"type": "required_status_checks", "parameters": {
+                "required_status_checks": [{"context": "build", "integration_id": 1}]}}]}),
+        ):
+            with self.subTest(label):
+                self.reset_census()
+                self.unconfigured_pull(**protection)
+                _, output = self.census_wait(deadline=self.short_deadline())
+                self.assertEqual(output["state"], "timed-out", output["reason"])
+                self.assertEqual(output["observation"]["configured"]["requiredChecks"], ["build"])
+                self.assertIn("expected checks have not appeared: build", output["reason"])
+                self.assertIn("no workflow runs for the head, and main requires build, so another app or service has to report them",
+                              output["reason"])
+                self.reset_census()
+                self.unconfigured_pull([check("build", "COMPLETED", "SUCCESS")], **protection)
+                _, output = self.census_wait()
+                self.assertEqual(output["state"], "satisfied", output["reason"])
+                self.assertIn("main requires build", output["reason"])
+        # Protection that is switched off requires nothing.
+        self.reset_census()
+        self.unconfigured_pull(protection={"enabled": False, "required_status_checks": {
+            "enforcement_level": "off", "contexts": ["build"], "checks": []}})
+        _, output = self.census_wait()
+        self.assertEqual(output["state"], "no-checks", output["reason"])
+
+    def test_a_workflow_that_could_run_keeps_the_wait_for_its_run(self) -> None:
+        for label, scenario, configured in (
+            # A pull request's runs take their workflow files from its test merge, so the base's count.
+            ("a workflow on the base", {"workflowDirs": {self.HEAD: None, "main": {".github/workflows/ci.yml": "on: pull_request\n"}}},
+             {"workflows": ["ci.yml"], "unread": [], "idle": [], "base": "main"}),
+            ("a workflow file that names no event", {"workflowDirs": {self.HEAD: {".github/workflows/odd.yml": "name: odd\n"}}},
+             {"workflows": ["odd.yml"], "unread": [], "idle": [], "base": "main"}),
+            ("an unreadable workflow file", {"workflowDirs": {self.HEAD: {".github/workflows/ci.yml": "on: pull_request\n"}},
+                                             "forbiddenFiles": [".github/workflows/ci.yml"]},
+             {"workflows": [], "unread": ["ci.yml"], "idle": [], "base": "main"}),
+            ("a workflow a ruleset requires", {"rules": [{"type": "workflows", "parameters": {
+                "workflows": [{"path": ".github/workflows/policy.yml", "repository_id": 2, "ref": "main"}]}}]},
+             {"workflows": [], "unread": [], "idle": [], "base": "main", "requiredChecks": [],
+              "requiredWorkflows": [".github/workflows/policy.yml"]}),
+            # Code scanning results come from a run GitHub starts itself.
+            ("a ruleset rule that runs", {"rules": [{"type": "code_scanning", "parameters": {"code_scanning_tools": []}}]},
+             {"workflows": [], "unread": [], "idle": [], "base": "main", "requiredChecks": [],
+              "requiredWorkflows": ["the code_scanning rule"]}),
+            # GitHub-managed workflows have no file; Copilot code review records its runs on the head.
+            ("a GitHub-managed workflow", {"workflows": [
+                {"id": 1, "name": "Copilot code review", "state": "active",
+                 "path": "dynamic/copilot-pull-request-reviewer/copilot-pull-request-reviewer"},
+                {"id": 2, "name": "Dependabot Updates", "state": "active", "path": "dynamic/dependabot/dependabot-updates"}]},
+             {"workflows": ["dynamic/copilot-pull-request-reviewer/copilot-pull-request-reviewer"], "unread": [], "idle": [],
+              "base": "main"}),
+            ("a workflows path that is not a directory", {"workflowsPathIsFile": True},
+             {"workflows": [], "unread": [".github/workflows"], "idle": [], "base": "main"}),
+            # A token that may not read the rulesets cannot tell what the base requires.
+            ("rulesets that cannot be read", {"rulesForbidden": True},
+             {"workflows": [], "unread": [], "idle": [], "base": "main", "requiredUnread": True}),
+        ):
+            with self.subTest(label):
+                self.reset_census()
+                self.unconfigured_pull(**scenario)
+                _, output = self.census_wait(deadline=self.short_deadline())
+                self.assertEqual(output["state"], "timed-out", output["reason"])
+                self.assertEqual(output["reason"], "deadline reached; no workflow runs have appeared for the head")
+                self.assertEqual(output["observation"]["configured"], configured)
+
+    def test_no_checks_waits_for_github_to_compute_mergeability(self) -> None:
+        self.unconfigured_pull()
+        scenario = json.loads(self.scenario.read_text())
+        scenario["pull"]["mergeable"] = scenario["pull"]["mergeStateStatus"] = "UNKNOWN"
+        self.scenario.write_text(json.dumps(scenario))
+        state = self.directory / "silent.json"
+        _, output = self.census_wait("--state", str(state), deadline=self.short_deadline())
+        self.assertEqual(output["state"], "timed-out", output["reason"])
+        self.assertIn("has not computed the pull request's mergeability", output["reason"])
+        self.assertIn("no workflow runs for the head, so reopening the pull request would start none", output["reason"])
+        self.assertNotIn("starts pull_request workflows", output["reason"])
+        # No workflow would start on the pull_request event, so ten silent
+        # minutes are no stall whose fix is reopening the pull request.
+        self.silent_since(state, 11)
+        _, output = self.census_wait("--state", str(state), deadline=self.short_deadline())
+        self.assertEqual(output["state"], "timed-out", output["reason"])
+        self.assertNotIn("dispatch", output["observation"]["noRuns"])
+        # One read of the workflow list per wait, for GitHub-managed
+        # workflows; none for dispatch candidates.
+        self.assertEqual(len([entry for entry in self.rest_requests() if "/actions/workflows" in entry["args"][1]]), 2)
+
+    def test_no_checks_reads_the_base_while_graphql_is_rate_limited(self) -> None:
+        self.unconfigured_pull(
+            mergeabilityRateLimited=True,
+            restPull={"head": {"sha": self.HEAD, "ref": "feature", "repo": {"id": 1}}, "base": {"ref": "main", "repo": {"id": 1}},
+                      "mergeable": True, "merged": False, "merged_at": None, "merge_commit_sha": None},
+        )
+        _, output = self.census_wait()
+        self.assertEqual(output["state"], "no-checks", output["reason"])
+        self.assertGreaterEqual(output["metrics"]["rateLimitFallbacks"], 1)
+
+    def test_dependabot_workflows_record_on_the_default_branch_so_they_do_not_count(self) -> None:
+        self.unconfigured_pull(workflows=[
+            {"id": 2, "name": "Dependabot Updates", "state": "active", "path": "dynamic/dependabot/dependabot-updates"},
+            {"id": 3, "name": "Copilot code review", "state": "disabled_manually",
+             "path": "dynamic/copilot-pull-request-reviewer/copilot-pull-request-reviewer"}])
+        _, output = self.census_wait()
+        self.assertEqual(output["state"], "no-checks", output["reason"])
+
+    def test_a_commit_whose_only_runs_are_unbound_ends_no_checks(self) -> None:
+        # A default-branch commit keeps getting scheduled and dispatched runs,
+        # which say nothing about it.
+        nightly = {".github/workflows/nightly.yml": "on:\n  schedule:\n    - cron: '0 3 * * *'\n"}
+        self.write_scenario(commit=self.merge_commit(), census=[census(self.merge_run(101, "schedule", name="Nightly"))],
+                            workflowDirs={self.MERGE: nightly})
+        _, output = self.commit_wait("--all-workflows")
+        self.assertEqual(output["state"], "no-checks", output["reason"])
+        self.assertEqual(output["observation"]["configured"]["idle"], ["nightly.yml"])
+        self.assertEqual([run["id"] for run in output["observation"]["unboundRuns"]], [101])
+
+    def test_a_commit_no_workflow_runs_for_ends_no_checks(self) -> None:
+        self.write_scenario(commit=self.merge_commit(), census=[census()], workflowDirs={self.MERGE: None})
+        result, output = self.commit_wait("--all-workflows")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(output["state"], "no-checks", output["reason"])
+        self.assertEqual(output["observation"]["configured"],
+                         {"workflows": [], "unread": [], "idle": [], "requiredChecks": [], "requiredWorkflows": []})
+        self.assertIn("no workflow file in .github/workflows at the head starts on an event that runs for it", output["reason"])
+        self.assertNotIn("requires", output["reason"])
+        # A commit has no base whose protection could require a check.
+        self.assertFalse([entry for entry in self.rest_requests() if "branches/" in entry["args"][1]])
 
     def lagging(self, listed: list[dict], hidden: list[dict], unread: list[int] = (), **scenario: object) -> dict:
         """A scenario whose run listing filtered by head_sha leaves out HIDDEN, and the runs of the UNREAD suites.
