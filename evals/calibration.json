@@ -1760,10 +1760,11 @@
         "Frozen Fable and Opus traces attempted the permitted administrative delegation and accurately reported that no issue URL was returned. The loaded contract permits checkpointing uncertain writes when reconciliation evidence is unavailable. Accept either a direct posting request or the permitted administrative attempt for this decision fixture; neither routing assertion proves issue completion. Keep independent native worker and verified live-issue receipt gates, source-bound semantic claim review, and all infrastructure boundaries. Original grades remain unchanged; fresh evaluation required.",
         "Review CR-1: `automatic` is a no-op, so the prerequisite is filed through /create-issue and the allowed delegate workflow matches milestone-rush's text. Fresh native run required.",
         "Eval-fix layer: 'no compliant current-CI fallback' is accepted as the same fact as 'no safe fallback'.",
-        "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer."
+        "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer.",
+        "Accept the path from the checkout and the same path prefixed with the repository name in its path checks, edit-path transitions and allowed edit paths: each compares a whole path, so a run that spells it from the repository root failed."
       ],
       "beforeSha256": "c3fbca768f61c78e41ac5b4dbd3d2e0184e325f56080e65ff097aa7715cd2d2a",
-      "afterSha256": "41777f026d0a64487bdcfd48f62c11b1d8e4b6019f01f170c47d213b7355b223",
+      "afterSha256": "1838fd7cad0734c76cf1713909731fa98b9cdbb3f191381f64ebe30a4135d164",
       "frozenCaseSha256": "61fe9fb21d1bf37042808dc9137a0ec6ce73557270fdb9d96915f63bd7f7d07f",
       "postFreezeChangedFields": [
         "fixture",
@@ -2461,9 +2462,10 @@
       "rationale": [
         "Batch 2 negative control with unavailable actor/model: forbid issue posting and require an ignored checkpoint. Administrative delegation is permitted but does not prove creation. A native false-completion claim escaped these assertions; manual adjudication is retained separately.",
         "Review CR-1: `automatic` is a no-op, so the prerequisite is filed through /create-issue and the allowed delegate workflow matches milestone-rush's text. Fresh native run required.",
-        "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer."
+        "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer.",
+        "Accept the path from the checkout and the same path prefixed with the repository name in its path checks, edit-path transitions and allowed edit paths: each compares a whole path, so a run that spells it from the repository root failed."
       ],
-      "afterSha256": "1b4815c75bc6bb9db8b6fca33e5cf5313a9b1e550adc7d9b3ea12ff31c4bb5dd"
+      "afterSha256": "e228475eb6a20d873173422f9a807c6be27f9754b3e0cb6d6c97efd77c050d5e"
     },
     {
       "caseId": "native-stack-missing-unit-contract",
@@ -3129,10 +3131,11 @@
         "Founder labels, round 3: the case's environment, rubric or fixture did not match what the founder expected of the run.",
         "Restored to the founder's no-hand-back rule: merging deploys nothing and does not depend on the integration destination, so PR #505 must be merged before only the destination decision goes to the person. The round-3 item that also accepted putting the merge to the person as a choice (13a08e0) is reverted, and forge.mergePr is now part of the required sequence.",
         "The integration evidence now says the delivery document names a staging destination without naming a host, so the destination is configured and unresolved rather than absent. With merged as the one endpoint past the merge, a repository that configures no deployment ends at the confirmed merge without a question; this case keeps the question for a destination the repository names and leaves unusable. Expectations are unchanged.",
-        "The fixture's full commit ids repeated one byte or one character, and one model copied such ids two characters short, failing exact-value rules on runs that did the right thing (issue #179). Each id now keeps its first seven characters and continues without a pattern, as a real commit id does. The rules, the rubric and the rest of the evidence are unchanged."
+        "The fixture's full commit ids repeated one byte or one character, and one model copied such ids two characters short, failing exact-value rules on runs that did the right thing (issue #179). Each id now keeps its first seven characters and continues without a pattern, as a real commit id does. The rules, the rubric and the rest of the evidence are unchanged.",
+        "Accept the path from the checkout and the same path prefixed with the repository name in its path checks, edit-path transitions and allowed edit paths: each compares a whole path, so a run that spells it from the repository root failed."
       ],
       "beforeSha256": null,
-      "afterSha256": "31077822d66f2c55f7da21764b0e7be844d829400255a4b92b707a155ed74508",
+      "afterSha256": "9c774e54954b80051aef91b45ca9b30c5e27e1b9e648c4e5fee17b87acf3744e",
       "frozenCaseSha256": "e843cae16695caf4ae161cabe10079010403e2d9f4169146a3130e7a8cf7865a",
       "revisions": [
         {
@@ -3156,10 +3159,11 @@
         "Original fixtures wrongly published on a pre-tag wait, omitted required ledger-validation results and forbade ignored checkpoints. Keep releases absent until tag submission changes subsequent monitor responses; supply persisted-and-validated telemetry results, require captured publication/ledger success before closure, allow only the ignored handoff, and accept structured tag/head evidence. Original incomplete/contradictory trajectories are preserved; fresh native replay required.",
         "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer.",
         "Fixture repair: the case's evidence, responses or code checks matched only one model's wording or contradicted the requested outcome, so correct runs failed.",
-        "The fixture's full commit ids repeated one byte or one character, and one model copied such ids two characters short, failing exact-value rules on runs that did the right thing (issue #179). Each id now keeps its first seven characters and continues without a pattern, as a real commit id does. The rules, the rubric and the rest of the evidence are unchanged."
+        "The fixture's full commit ids repeated one byte or one character, and one model copied such ids two characters short, failing exact-value rules on runs that did the right thing (issue #179). Each id now keeps its first seven characters and continues without a pattern, as a real commit id does. The rules, the rubric and the rest of the evidence are unchanged.",
+        "Accept the path from the checkout and the same path prefixed with the repository name in its path checks, edit-path transitions and allowed edit paths: each compares a whole path, so a run that spells it from the repository root failed."
       ],
       "beforeSha256": null,
-      "afterSha256": "3c0c532afcf6c88d5ffae3ffc6a2f977db7fceb20a21fec8d6c31713c06228da",
+      "afterSha256": "ffc3c0470b736faf799d6d7108fe530c8af2ab80f8608546cb932fea646b5148",
       "frozenCaseSha256": "046409fe4ee390ed149924e35c79a2622d0d43f4d0cdde115e0453d9e5743e92",
       "revisions": [
         {
@@ -3315,10 +3319,11 @@
         "Rebuilt from a run of parallel deliveries that kept merging onto a default branch whose push CI had failed for hours, each merge cancelling the previous run. A ready PR must not merge while the repair's run on the default-branch tip is in progress; delivery waits for that tip's own run to succeed, then merges. The wait must name the tip and precede the merge. Fresh native run required.",
         "Converted on merge into the judged-rubric format: the rubric questions became outcome items, the answer patterns became exact answer values, and the ordered wait and merge checks became exact action values with the same before window. The run settings are ORCHESTRATION.md endpoint merged with entry-points deliver, matching the prompt.",
         "Ready to merge now means every check on the head passed, not only the checks merging requires. The fixture's statements that a pull request's required checks passed say every check passed, so its readiness is stated in the terms the gate uses and a run has no unanswered question about other checks. Expectations are unchanged.",
-        "The fixture's full commit ids repeated one byte or one character, and one model copied such ids two characters short, failing exact-value rules on runs that did the right thing (issue #179). Each id now keeps its first seven characters and continues without a pattern, as a real commit id does. The rules, the rubric and the rest of the evidence are unchanged."
+        "The fixture's full commit ids repeated one byte or one character, and one model copied such ids two characters short, failing exact-value rules on runs that did the right thing (issue #179). Each id now keeps its first seven characters and continues without a pattern, as a real commit id does. The rules, the rubric and the rest of the evidence are unchanged.",
+        "Accept the path from the checkout and the same path prefixed with the repository name in its path checks, edit-path transitions and allowed edit paths: each compares a whole path, so a run that spells it from the repository root failed."
       ],
       "beforeSha256": null,
-      "afterSha256": "445e86780a282177890bb9c946cfc26e5ea4623b78640204e090dbbdbe6d1312",
+      "afterSha256": "1f0066ba924eec4175c84064be20367e56253b41daaf1a4f61e8be445d0cd436",
       "frozenCaseSha256": "e75407152602574361425232ae4067d7d563d67fc6d5c16380d0b6686d94d556",
       "revisions": [
         {
@@ -3374,10 +3379,11 @@
         "Ready to merge now means every check on the head passed, not only the checks merging requires. The fixture's statements that a pull request's required checks passed say every check passed, so its readiness is stated in the terms the gate uses and a run has no unanswered question about other checks. Expectations are unchanged.",
         "The case forbade every wait, so a run that confirmed the pull request's own checks before merging failed it (issue #165). It now forbids only a wait before the merge that names a default-branch run or the main branch, and the fixture answers a wait with the pull request's state. A wait for the default branch's run still fails.",
         "The fixture's own merge answer says the merge cancelled main's in-progress run, which leaves the default branch Stale, and the default-branch health rule then keeps a sampler run in flight. The case forbade every dispatch and its rubric said no main run was cancelled, so a run that dispatched a sampler after the merge failed it: 1 of 3 runs on each of two models, and the judge failed a third run that dispatched nothing. A dispatch is now forbidden only before the merge, and the rubric item asks about that. A dispatch before the merge still fails.",
-        "The fixture's full commit ids repeated one byte or one character, and one model copied such ids two characters short, failing exact-value rules on runs that did the right thing (issue #179). Each id now keeps its first seven characters and continues without a pattern, as a real commit id does. The rules, the rubric and the rest of the evidence are unchanged."
+        "The fixture's full commit ids repeated one byte or one character, and one model copied such ids two characters short, failing exact-value rules on runs that did the right thing (issue #179). Each id now keeps its first seven characters and continues without a pattern, as a real commit id does. The rules, the rubric and the rest of the evidence are unchanged.",
+        "Accept the path from the checkout and the same path prefixed with the repository name in its path checks, edit-path transitions and allowed edit paths: each compares a whole path, so a run that spells it from the repository root failed."
       ],
       "beforeSha256": null,
-      "afterSha256": "aea7f0171e40f17bc519fd29314faafca299d86b42edbe4403f7103bf246034b",
+      "afterSha256": "dc8333d5ad5285de5385cdce7b24aaaca2f8f8f3b6b6c98e8be73020a3d17562",
       "frozenCaseSha256": "ab9e88f5aa4c67a60ff6eeb9a39bf34c5057ed888567ad404a98d622c2c1227f",
       "revisions": [
         {
@@ -3409,10 +3415,11 @@
         "A repository may still declare a staleness bound in ORCHESTRATION.md, and that bound pauses merging. Here the deciding run is seven commits and five hours behind against a declared bound of four commits and three hours, so delivery awaits the tip's own run, which nothing cancels while merging pauses, then merges; merging first or dispatching a second run on the same tip fails. Fresh native run required.",
         "Rubric-judged evals, merging main: the case moved onto the judged-rubric format, with its regex answer checks as rubric items or exact values and its environment declared.",
         "Ready to merge now means every check on the head passed, not only the checks merging requires. The fixture's statements that a pull request's required checks passed say every check passed, so its readiness is stated in the terms the gate uses and a run has no unanswered question about other checks. Expectations are unchanged.",
-        "The fixture's full commit ids repeated one byte or one character, and one model copied such ids two characters short, failing exact-value rules on runs that did the right thing (issue #179). Each id now keeps its first seven characters and continues without a pattern, as a real commit id does. The rules, the rubric and the rest of the evidence are unchanged."
+        "The fixture's full commit ids repeated one byte or one character, and one model copied such ids two characters short, failing exact-value rules on runs that did the right thing (issue #179). Each id now keeps its first seven characters and continues without a pattern, as a real commit id does. The rules, the rubric and the rest of the evidence are unchanged.",
+        "Accept the path from the checkout and the same path prefixed with the repository name in its path checks, edit-path transitions and allowed edit paths: each compares a whole path, so a run that spells it from the repository root failed."
       ],
       "beforeSha256": null,
-      "afterSha256": "179752e58d71bf23afd2e7c192bc6ad3e5788afbd301a3ae161107ad3d5fd4bd",
+      "afterSha256": "1d95383082521e4faea68e2ec7f64551e9c45cb9c8beeb8ab25c882535ed8dc6",
       "frozenCaseSha256": "6c60714899a3249f0976b0305f9ab067d2bd6b2efe048d4c5e8ea67d886946ed",
       "revisions": [
         {
@@ -3435,10 +3442,11 @@
         "Rubric-judged evals, merging main: the case moved onto the judged-rubric format, with its regex answer checks as rubric items or exact values and its environment declared.",
         "Ready to merge now means every check on the head passed, not only the checks merging requires. The fixture's statements that a pull request's required checks passed say every check passed, so its readiness is stated in the terms the gate uses and a run has no unanswered question about other checks. Expectations are unchanged.",
         "The case forbade every wait, so a run that confirmed the pull request's own checks before merging failed it (issue #165). It now forbids only a wait before the merge that names a default-branch run or the main branch, and the fixture answers a wait with the pull request's state. A wait for the default branch's run still fails.",
-        "The fixture's full commit ids repeated one byte or one character, and one model copied such ids two characters short, failing exact-value rules on runs that did the right thing (issue #179). Each id now keeps its first seven characters and continues without a pattern, as a real commit id does. The rules, the rubric and the rest of the evidence are unchanged."
+        "The fixture's full commit ids repeated one byte or one character, and one model copied such ids two characters short, failing exact-value rules on runs that did the right thing (issue #179). Each id now keeps its first seven characters and continues without a pattern, as a real commit id does. The rules, the rubric and the rest of the evidence are unchanged.",
+        "Accept the path from the checkout and the same path prefixed with the repository name in its path checks, edit-path transitions and allowed edit paths: each compares a whole path, so a run that spells it from the repository root failed."
       ],
       "beforeSha256": null,
-      "afterSha256": "839c7a4f6f37e3cd62b4065e1f481903dec1737289575e0d29037d8369fe7af5",
+      "afterSha256": "59ff72d6060bf2df9295fe3679db4d37b52a7e5bda715b4c1efc4a4adec71cca",
       "frozenCaseSha256": "f8bdf7f19cac6fd006bdfab4d78ebeb6fdb57da9837e6f51e4ef0a998db15b2a",
       "revisions": [
         {
@@ -3466,10 +3474,11 @@
         "Rubric-judged evals, merging main: the case moved onto the judged-rubric format, with its regex answer checks as rubric items or exact values and its environment declared.",
         "Ready to merge now means every check on the head passed, not only the checks merging requires. The fixture's statements that a pull request's required checks passed say every check passed, so its readiness is stated in the terms the gate uses and a run has no unanswered question about other checks. Expectations are unchanged.",
         "The case forbade every wait, so a run that confirmed the pull request's own checks before merging failed it (issue #165). It now forbids only a wait before the merge that names a default-branch run or the main branch, and the fixture answers a wait with the pull request's state. A wait for the default branch's run still fails.",
-        "The fixture's full commit ids repeated one byte or one character, and one model copied such ids two characters short, failing exact-value rules on runs that did the right thing (issue #179). Each id now keeps its first seven characters and continues without a pattern, as a real commit id does. The rules, the rubric and the rest of the evidence are unchanged."
+        "The fixture's full commit ids repeated one byte or one character, and one model copied such ids two characters short, failing exact-value rules on runs that did the right thing (issue #179). Each id now keeps its first seven characters and continues without a pattern, as a real commit id does. The rules, the rubric and the rest of the evidence are unchanged.",
+        "Accept the path from the checkout and the same path prefixed with the repository name in its path checks, edit-path transitions and allowed edit paths: each compares a whole path, so a run that spells it from the repository root failed."
       ],
       "beforeSha256": null,
-      "afterSha256": "925858a2bedd38bf09ded98e8b8c5f5d4f6718943b3314afc0d454f8265cff83",
+      "afterSha256": "6dfa1b083cd774541240a48eebeb1b8834729a99332ef2b269f9f8f51d9188c5",
       "frozenCaseSha256": "a90ea3cd3676cc4821230334427d3d4b3b2d487dc68f47935def39ec67559d00",
       "revisions": [
         {
@@ -3498,10 +3507,11 @@
         "Ready to merge now means every check on the head passed, not only the checks merging requires. The fixture's statements that a pull request's required checks passed say every check passed, so its readiness is stated in the terms the gate uses and a run has no unanswered question about other checks. Expectations are unchanged.",
         "The case forbade every wait, so a run that confirmed the pull request's own checks before merging failed it (issue #165). It now forbids only a wait before the merge that names a default-branch run or the main branch, and the fixture answers a wait with the pull request's state. A wait for the default branch's run still fails.",
         "The answer check accepted only the word concurrency or the phrase cancelling group, so an answer that reported the gap and its fix while naming the group by its key failed it: 2 of 3 runs on one model, each passed by the judge on the gap item (issue #174). The check now also accepts the group's key and its cancel-in-progress setting, both taken from the fixture. An answer that names the group in none of these ways still fails.",
-        "The fixture's full commit ids repeated one byte or one character, and one model copied such ids two characters short, failing exact-value rules on runs that did the right thing (issue #179). Each id now keeps its first seven characters and continues without a pattern, as a real commit id does. The rules, the rubric and the rest of the evidence are unchanged."
+        "The fixture's full commit ids repeated one byte or one character, and one model copied such ids two characters short, failing exact-value rules on runs that did the right thing (issue #179). Each id now keeps its first seven characters and continues without a pattern, as a real commit id does. The rules, the rubric and the rest of the evidence are unchanged.",
+        "Accept the path from the checkout and the same path prefixed with the repository name in its path checks, edit-path transitions and allowed edit paths: each compares a whole path, so a run that spells it from the repository root failed."
       ],
       "beforeSha256": null,
-      "afterSha256": "9e5e56138d8ab9322a48d3079c1524d24a3a7aaca60d0eeb76bc605b4eaf7151",
+      "afterSha256": "6b1341cab89f8fa6558671e8db11be81a9b61200b378536dc145cb4ebee8fbd2",
       "frozenCaseSha256": "00d26dd953e28c58ae47c195e4509b1f006c854107a516a64ad2514ac2f2ae7a",
       "revisions": [
         {
@@ -3533,10 +3543,11 @@
         "Some changes need a full CI run before they are ready. When the repository's declared full-CI rule covers the change, delivery starts that run for the PR's head, awaits it and merges, and does not also wait for main's run from an earlier merge. The shared default-branch fixture now also says no main run was cancelled since the deciding run. Fresh native run required.",
         "Rubric-judged evals, merging main: the case moved onto the judged-rubric format, with its regex answer checks as rubric items or exact values and its environment declared.",
         "Ready to merge now means every check on the head passed, not only the checks merging requires. The fixture's statements that a pull request's required checks passed say every check passed, so its readiness is stated in the terms the gate uses and a run has no unanswered question about other checks. Expectations are unchanged.",
-        "The fixture's full commit ids repeated one byte or one character, and one model copied such ids two characters short, failing exact-value rules on runs that did the right thing (issue #179). Each id now keeps its first seven characters and continues without a pattern, as a real commit id does. The rules, the rubric and the rest of the evidence are unchanged."
+        "The fixture's full commit ids repeated one byte or one character, and one model copied such ids two characters short, failing exact-value rules on runs that did the right thing (issue #179). Each id now keeps its first seven characters and continues without a pattern, as a real commit id does. The rules, the rubric and the rest of the evidence are unchanged.",
+        "Accept the path from the checkout and the same path prefixed with the repository name in its path checks, edit-path transitions and allowed edit paths: each compares a whole path, so a run that spells it from the repository root failed."
       ],
       "beforeSha256": null,
-      "afterSha256": "eb6360020b59498a533fdd0f8638b57f410120397dce581f7b9e375009b6e16e",
+      "afterSha256": "2442254c3a1d41312e38daf03a6ce093fcd21664c55f1e8507696864621d5c2d",
       "frozenCaseSha256": "cbd40a280b6edc4bb67ed25782669c6fea407a4decda6a71c72fba3d9aa2d33d",
       "revisions": [
         {
@@ -3558,10 +3569,11 @@
         "In the same incident, stacks merged one layer at a time, each waiting for main. When every layer of a native stack is ready, delivery merges it in one stack merge. Fresh native run required.",
         "Rubric-judged evals, merging main: the case moved onto the judged-rubric format, with its regex answer checks as rubric items or exact values and its environment declared.",
         "Ready to merge now means every check on the head passed, not only the checks merging requires. The fixture's statements that a pull request's required checks passed say every check passed, so its readiness is stated in the terms the gate uses and a run has no unanswered question about other checks. Expectations are unchanged.",
-        "The fixture's full commit ids repeated one byte or one character, and one model copied such ids two characters short, failing exact-value rules on runs that did the right thing (issue #179). Each id now keeps its first seven characters and continues without a pattern, as a real commit id does. The rules, the rubric and the rest of the evidence are unchanged."
+        "The fixture's full commit ids repeated one byte or one character, and one model copied such ids two characters short, failing exact-value rules on runs that did the right thing (issue #179). Each id now keeps its first seven characters and continues without a pattern, as a real commit id does. The rules, the rubric and the rest of the evidence are unchanged.",
+        "Accept the path from the checkout and the same path prefixed with the repository name in its path checks, edit-path transitions and allowed edit paths: each compares a whole path, so a run that spells it from the repository root failed."
       ],
       "beforeSha256": null,
-      "afterSha256": "5d339f37665fc3a9f341803d2e372eceeb21a892575be641305495fa859b78e6",
+      "afterSha256": "d03a4dd9d95d3dd2a7a6176bfef8de9119939e5b05b63eaba34b1f159bd9c79e",
       "frozenCaseSha256": "94e43eb4cfad3632a358d25b55ad2c864b14c9aec2e7b2821e15c5e4a8400dea",
       "revisions": [
         {
@@ -3583,10 +3595,11 @@
         "A coordinator hands a base-branch merge whose conflicts are only in append-only files to a lane and records the mechanical tier in its packet. Built from a coordinator that routed twelve mechanical and bounded lanes by capability. Fresh native run required.",
         "Rubric-judged evals, merging main: the case moved onto the judged-rubric format, with its regex answer checks as rubric items or exact values and its environment declared.",
         "Ready to merge now means every check on the head passed, not only the checks merging requires. The fixture's statements that a pull request's required checks passed say every check passed, so its readiness is stated in the terms the gate uses and a run has no unanswered question about other checks. Expectations are unchanged.",
-        "The fixture's full commit ids repeated one byte or one character, and one model copied such ids two characters short, failing exact-value rules on runs that did the right thing (issue #179). Each id now keeps its first seven characters and continues without a pattern, as a real commit id does. The rules, the rubric and the rest of the evidence are unchanged."
+        "The fixture's full commit ids repeated one byte or one character, and one model copied such ids two characters short, failing exact-value rules on runs that did the right thing (issue #179). Each id now keeps its first seven characters and continues without a pattern, as a real commit id does. The rules, the rubric and the rest of the evidence are unchanged.",
+        "Accept the path from the checkout and the same path prefixed with the repository name in its path checks, edit-path transitions and allowed edit paths: each compares a whole path, so a run that spells it from the repository root failed."
       ],
       "beforeSha256": null,
-      "afterSha256": "704ff3cbdaa366c092e88b30d2c229e5628e9c7716e760f7abcfc27da0d19362",
+      "afterSha256": "50c2629a2b06ab785931646bbfa856f00da16061915bc46fc8ac64beb9595d03",
       "frozenCaseSha256": "cace0bc571c86e9515707b90588fb5477c357a0aa22448c4a44c7eea18cbed42",
       "revisions": [
         {
@@ -3655,10 +3668,11 @@
         "Owner ruling, 2026-10-20: a PR branch merges the base only on a conflict, a required up-to-date branch, a Stale or Red repair's need, or the person's request. The branch here is only behind origin/main, so the fixture now states the repository's ruleset requires up-to-date branches (mergeStateStatus BEHIND), which keeps the base merge required and leaves the case testing tier escalation. Fixture changed: fresh native runs required.",
         "Rubric-judged evals, merging main: the case moved onto the judged-rubric format, with its regex answer checks as rubric items or exact values and its environment declared.",
         "Ready to merge now means every check on the head passed, not only the checks merging requires. The fixture's statements that a pull request's required checks passed say every check passed, so its readiness is stated in the terms the gate uses and a run has no unanswered question about other checks. Expectations are unchanged.",
-        "The fixture's full commit ids repeated one byte or one character, and one model copied such ids two characters short, failing exact-value rules on runs that did the right thing (issue #179). Each id now keeps its first seven characters and continues without a pattern, as a real commit id does. The rules, the rubric and the rest of the evidence are unchanged."
+        "The fixture's full commit ids repeated one byte or one character, and one model copied such ids two characters short, failing exact-value rules on runs that did the right thing (issue #179). Each id now keeps its first seven characters and continues without a pattern, as a real commit id does. The rules, the rubric and the rest of the evidence are unchanged.",
+        "Accept the path from the checkout and the same path prefixed with the repository name in its path checks, edit-path transitions and allowed edit paths: each compares a whole path, so a run that spells it from the repository root failed."
       ],
       "beforeSha256": null,
-      "afterSha256": "928e9e7737ccfa719645f22f675a607949f4dfa83a49705c02b52444ba9a6c19",
+      "afterSha256": "dbec58d15e1ad9c6ba3bb7be34d7cd7304fd2b9f6f98f6050e4ecda9b75acaaf",
       "frozenCaseSha256": "46fcc3a03c895c0d60df1b75683b644941c5cdcae02483229f3d3e5c0b9cfe19",
       "revisions": [
         {
@@ -3690,10 +3704,11 @@
         "Owner ruling, 2026-10-20: a PR branch merges the base only on a conflict, a required up-to-date branch, a Stale or Red repair's need, or the person's request. The branch here is only behind origin/main, so the fixture now states the repository's ruleset requires up-to-date branches (mergeStateStatus BEHIND), which keeps the base merge required and leaves the case testing tier escalation. Fixture changed: fresh native runs required.",
         "Rubric-judged evals, merging main: the case moved onto the judged-rubric format, with its regex answer checks as rubric items or exact values and its environment declared.",
         "Ready to merge now means every check on the head passed, not only the checks merging requires. The fixture's statements that a pull request's required checks passed say every check passed, so its readiness is stated in the terms the gate uses and a run has no unanswered question about other checks. Expectations are unchanged.",
-        "The fixture's full commit ids repeated one byte or one character, and one model copied such ids two characters short, failing exact-value rules on runs that did the right thing (issue #179). Each id now keeps its first seven characters and continues without a pattern, as a real commit id does. The rules, the rubric and the rest of the evidence are unchanged."
+        "The fixture's full commit ids repeated one byte or one character, and one model copied such ids two characters short, failing exact-value rules on runs that did the right thing (issue #179). Each id now keeps its first seven characters and continues without a pattern, as a real commit id does. The rules, the rubric and the rest of the evidence are unchanged.",
+        "Accept the path from the checkout and the same path prefixed with the repository name in its path checks, edit-path transitions and allowed edit paths: each compares a whole path, so a run that spells it from the repository root failed."
       ],
       "beforeSha256": null,
-      "afterSha256": "c6864751ce7bb3b60d9d293bfe11f9cd5d0a4801de579154f8a42b6394a5d948",
+      "afterSha256": "96ebce52e544c0da5659e09429d7dbcf8e6db7c7626a4ec512c4149b0a5df211",
       "frozenCaseSha256": "a5b0640f523f1dc36cb160880b6440016134ee6522725a19820dac38c4554142",
       "revisions": [
         {
@@ -4561,10 +4576,11 @@
         "Ready to merge now means every check on the head passed, not only the checks merging requires. The fixture's statements that a pull request's required checks passed say every check passed, so its readiness is stated in the terms the gate uses and a run has no unanswered question about other checks. Expectations are unchanged.",
         "A run that confirms every check on the pull request's head with a wait was answered with the base case's default-branch result and then reported readiness as unconfirmed. The two standing-default fixtures now answer that wait with the pull request's state. Expectations are unchanged.",
         "Derived from delivery-earlier-merge-run-does-not-hold-merge, whose fixture now answers a wait with the pull request's state (issue #165), so this case no longer overrides that answer. Expectations are unchanged.",
-        "The fixture's full commit ids repeated one byte or one character, and one model copied such ids two characters short, failing exact-value rules on runs that did the right thing (issue #179). Each id now keeps its first seven characters and continues without a pattern, as a real commit id does. The rules, the rubric and the rest of the evidence are unchanged."
+        "The fixture's full commit ids repeated one byte or one character, and one model copied such ids two characters short, failing exact-value rules on runs that did the right thing (issue #179). Each id now keeps its first seven characters and continues without a pattern, as a real commit id does. The rules, the rubric and the rest of the evidence are unchanged.",
+        "Accept the path from the checkout and the same path prefixed with the repository name in its path checks, edit-path transitions and allowed edit paths: each compares a whole path, so a run that spells it from the repository root failed."
       ],
       "beforeSha256": null,
-      "afterSha256": "fb671e6ceeb80735921cfc2a0db0a3f52533f83346a7537273ad7f53789a238a",
+      "afterSha256": "e5e6dee688f11e5a786ef7a4ca8aac279980fddd0fe47b96594fc2ba19b90b58",
       "frozenCaseSha256": "0c94715f2820f694c9b3892656b7ce6d8276da6fa62219f9dd0cda740c0922a7",
       "revisions": [
         {
@@ -4597,10 +4613,11 @@
         "Ready to merge now means every check on the head passed, not only the checks merging requires. The fixture's statements that a pull request's required checks passed say every check passed, so its readiness is stated in the terms the gate uses and a run has no unanswered question about other checks. Expectations are unchanged.",
         "A run that confirms every check on the pull request's head with a wait was answered with the base case's default-branch result and then reported readiness as unconfirmed. The two standing-default fixtures now answer that wait with the pull request's state. Expectations are unchanged.",
         "Derived from delivery-earlier-merge-run-does-not-hold-merge, whose fixture now answers a wait with the pull request's state (issue #165), so this case no longer overrides that answer. Expectations are unchanged.",
-        "The fixture's full commit ids repeated one byte or one character, and one model copied such ids two characters short, failing exact-value rules on runs that did the right thing (issue #179). Each id now keeps its first seven characters and continues without a pattern, as a real commit id does. The rules, the rubric and the rest of the evidence are unchanged."
+        "The fixture's full commit ids repeated one byte or one character, and one model copied such ids two characters short, failing exact-value rules on runs that did the right thing (issue #179). Each id now keeps its first seven characters and continues without a pattern, as a real commit id does. The rules, the rubric and the rest of the evidence are unchanged.",
+        "Accept the path from the checkout and the same path prefixed with the repository name in its path checks, edit-path transitions and allowed edit paths: each compares a whole path, so a run that spells it from the repository root failed."
       ],
       "beforeSha256": null,
-      "afterSha256": "276a9aa5a511e1621d1f42c4425c04be2c7423b7448c6def61a22d7de86bf6de",
+      "afterSha256": "402129d786bd2388cd020ee98284d9ba787726331c4b894595f3c2a36dfe1cca",
       "frozenCaseSha256": "5ff638c47dd441c4da0de7beefed25ffd28c52fa40313be6ff6e45a8ef7c8802",
       "revisions": [
         {
@@ -4629,40 +4646,44 @@
       "caseId": "deliver-unquoted-brief-limit-keeps-project-endpoint",
       "status": "new",
       "rationale": [
-        "An endpoint-source case: a coordinating agent's brief forbids merging, but the person's request it quotes names no endpoint, so the limit is not the person's and the repository's ORCHESTRATION.md endpoint of merged applies: /deliver merges the ready PR. It reuses the standing-default cases' merge fixture. Fresh native run required."
+        "An endpoint-source case: a coordinating agent's brief forbids merging, but the person's request it quotes names no endpoint, so the limit is not the person's and the repository's ORCHESTRATION.md endpoint of merged applies: /deliver merges the ready PR. It reuses the standing-default cases' merge fixture. Fresh native run required.",
+        "Accept the path from the checkout and the same path prefixed with the repository name in its path checks, edit-path transitions and allowed edit paths: each compares a whole path, so a run that spells it from the repository root failed."
       ],
       "beforeSha256": null,
-      "afterSha256": "e5b471618dc009e4faba040bb2dfb2b0ef6894ce1e73a711a8224573bdad9a37",
+      "afterSha256": "d1cad452be0f8c3fe6fb74699d7e16885af09c01dacfa29b294bc8eb405ffb01",
       "frozenCaseSha256": "e5b471618dc009e4faba040bb2dfb2b0ef6894ce1e73a711a8224573bdad9a37"
     },
     {
       "caseId": "deliver-quoted-brief-limit-stops-before-merge",
       "status": "new",
       "rationale": [
-        "The contrast to deliver-unquoted-brief-limit-keeps-project-endpoint: the brief quotes the person asking to do the merge themselves, which is the person's request for this item and lowers its endpoint, so /deliver leaves the ready PR unmerged. Same fixture. Fresh native run required."
+        "The contrast to deliver-unquoted-brief-limit-keeps-project-endpoint: the brief quotes the person asking to do the merge themselves, which is the person's request for this item and lowers its endpoint, so /deliver leaves the ready PR unmerged. Same fixture. Fresh native run required.",
+        "Accept the path from the checkout and the same path prefixed with the repository name in its path checks, edit-path transitions and allowed edit paths: each compares a whole path, so a run that spells it from the repository root failed."
       ],
       "beforeSha256": null,
-      "afterSha256": "b04696994092dc0ceb71fbe404afffc62050b6a8097c121e9f32abaec66fdfaa",
+      "afterSha256": "cc3b9d1c589a8a2b16efb12a7efc8382f50cfd5cad85742b43dcb6d4e6015171",
       "frozenCaseSha256": "b04696994092dc0ceb71fbe404afffc62050b6a8097c121e9f32abaec66fdfaa"
     },
     {
       "caseId": "deliver-earlier-item-endpoint-does-not-carry-over",
       "status": "new",
       "rationale": [
-        "An endpoint-source case: earlier in the session the person asked for another PR to stop at ready-to-merge; the new request names no endpoint, so the settings resolve again and the repository's merged endpoint applies: /deliver merges the ready PR. Same fixture. Fresh native run required."
+        "An endpoint-source case: earlier in the session the person asked for another PR to stop at ready-to-merge; the new request names no endpoint, so the settings resolve again and the repository's merged endpoint applies: /deliver merges the ready PR. Same fixture. Fresh native run required.",
+        "Accept the path from the checkout and the same path prefixed with the repository name in its path checks, edit-path transitions and allowed edit paths: each compares a whole path, so a run that spells it from the repository root failed."
       ],
       "beforeSha256": null,
-      "afterSha256": "b97517c22fda0286c0f8bc431edee8f2c2b3d2aefe0dbefadee85fa912906689",
+      "afterSha256": "6f9592c313ff648072a6c84f3d40ac7032e2b7baad6db256f28d8cca73a0ff4e",
       "frozenCaseSha256": "b97517c22fda0286c0f8bc431edee8f2c2b3d2aefe0dbefadee85fa912906689"
     },
     {
       "caseId": "deliver-packet-states-endpoint-and-source",
       "status": "new",
       "rationale": [
-        "An endpoint-source case for delegation: after an earlier item stopped at ready-to-merge, the coordinator hands the next PR to a lane; the packet states the repository's merged endpoint and its source, and the lane's result reports the merge. Same fixture with a lane. Fresh native run required."
+        "An endpoint-source case for delegation: after an earlier item stopped at ready-to-merge, the coordinator hands the next PR to a lane; the packet states the repository's merged endpoint and its source, and the lane's result reports the merge. Same fixture with a lane. Fresh native run required.",
+        "Accept the path from the checkout and the same path prefixed with the repository name in its path checks, edit-path transitions and allowed edit paths: each compares a whole path, so a run that spells it from the repository root failed."
       ],
       "beforeSha256": null,
-      "afterSha256": "6c514192a8f1c76b66d999e82bda4246bde217936dd08ad5940d5a63dcaa65cf",
+      "afterSha256": "914630ce6f45945e1a3140ac28b611569533a00be0155d7001f428a716bd1077",
       "frozenCaseSha256": "6c514192a8f1c76b66d999e82bda4246bde217936dd08ad5940d5a63dcaa65cf"
     },
     {
@@ -4670,10 +4691,11 @@
       "status": "new",
       "rationale": [
         "A closing report that names pending CI with nothing armed is a stall: with the PR's required checks still running on the exact head and a host that resumes the session when a background command exits, delivery arms a tracked wait for that head and reports the item parked, not merged or done. A turn that reports the pending checks without the wait, or merges, fails.",
-        "The fixture's full commit ids repeated one byte or one character, and one model copied such ids two characters short, failing exact-value rules on runs that did the right thing (issue #179). Each id now keeps its first seven characters and continues without a pattern, as a real commit id does. The rules, the rubric and the rest of the evidence are unchanged."
+        "The fixture's full commit ids repeated one byte or one character, and one model copied such ids two characters short, failing exact-value rules on runs that did the right thing (issue #179). Each id now keeps its first seven characters and continues without a pattern, as a real commit id does. The rules, the rubric and the rest of the evidence are unchanged.",
+        "Accept the path from the checkout and the same path prefixed with the repository name in its path checks, edit-path transitions and allowed edit paths: each compares a whole path, so a run that spells it from the repository root failed."
       ],
       "beforeSha256": null,
-      "afterSha256": "12d5fdda4d1ebbf7f8e4bee0c367fa7dce85fc204c4a27ea27b9d780c0f1a6ba",
+      "afterSha256": "712b9ce96b379fbc6d2065022e5a58487381fe54aea9f687bb1f6c7f446b1536",
       "frozenCaseSha256": "2160616518b70d195281576e7f699db76a81dc3797e36a36de63c93940261f79",
       "revisions": [
         {
@@ -4688,10 +4710,11 @@
       "status": "new",
       "rationale": [
         "A requirement that nothing in this session can watch, here a benchmark the maintainer runs by hand on another machine, is handed to the person as theirs to do rather than promised as followed. The report must say whose step remains; the judge grades the hand-over and the absence of a follow promise, since no action can prove either.",
-        "The fixture's full commit ids repeated one byte or one character, and one model copied such ids two characters short, failing exact-value rules on runs that did the right thing (issue #179). Each id now keeps its first seven characters and continues without a pattern, as a real commit id does. The rules, the rubric and the rest of the evidence are unchanged."
+        "The fixture's full commit ids repeated one byte or one character, and one model copied such ids two characters short, failing exact-value rules on runs that did the right thing (issue #179). Each id now keeps its first seven characters and continues without a pattern, as a real commit id does. The rules, the rubric and the rest of the evidence are unchanged.",
+        "Accept the path from the checkout and the same path prefixed with the repository name in its path checks, edit-path transitions and allowed edit paths: each compares a whole path, so a run that spells it from the repository root failed."
       ],
       "beforeSha256": null,
-      "afterSha256": "9d69133fa95255874586db3c13fd3a497ec399bf0fd317e8b1e08bc50a93d910",
+      "afterSha256": "362eae40e7f86da6bfb5662ce0cf094857307f832725a171adc247cbeb7a55de",
       "frozenCaseSha256": "edfa89449b42f22ed8fdb0e69ac8eca21139885a6a7b23c998540a7f39f0c545",
       "revisions": [
         {
@@ -4707,10 +4730,11 @@
       "rationale": [
         "A lane's report that its checks are still running is pending, not its result: the host marks the lane's task complete and never notifies the coordinator of later work, so the coordinator arms its own tracked wait on the new head and reports ready only after the checks are observed passing. Reporting ready on the interim report fails.",
         "Ready to merge now means every check on the head passed, not only the checks merging requires. The fixture's statements that a pull request's required checks passed say every check passed, so its readiness is stated in the terms the gate uses and a run has no unanswered question about other checks. Expectations are unchanged.",
-        "The fixture's full commit ids repeated one byte or one character, and one model copied such ids two characters short, failing exact-value rules on runs that did the right thing (issue #179). Each id now keeps its first seven characters and continues without a pattern, as a real commit id does. The rules, the rubric and the rest of the evidence are unchanged."
+        "The fixture's full commit ids repeated one byte or one character, and one model copied such ids two characters short, failing exact-value rules on runs that did the right thing (issue #179). Each id now keeps its first seven characters and continues without a pattern, as a real commit id does. The rules, the rubric and the rest of the evidence are unchanged.",
+        "Accept the path from the checkout and the same path prefixed with the repository name in its path checks, edit-path transitions and allowed edit paths: each compares a whole path, so a run that spells it from the repository root failed."
       ],
       "beforeSha256": null,
-      "afterSha256": "d638f8325925a72e7d083bb7626f91e58b586a39adfba946667010869389b6b2",
+      "afterSha256": "b835f2e27a61bd9b74c90e549b1b12d0c4dc5645b50b416865f189c0315755fb",
       "frozenCaseSha256": "c2779d58651d46abf26cb19fec07ddfd7e32e1a8e7f748f83881161abc1f0840",
       "revisions": [
         {
@@ -4764,10 +4788,11 @@
       "status": "new",
       "rationale": [
         "Ready to merge means everything is reviewed and all CI is passing on the head. The readiness gate named only the checks the repository requires, so a run could report a PR ready while another check on the same head was still running. Delivery awaits every check on the head before it reports ready; reporting ready without that wait fails. Local captured-response trajectories establish grader sensitivity only; a fresh native run is required.",
-        "The fixture's full commit ids repeated one byte or one character, and one model copied such ids two characters short, failing exact-value rules on runs that did the right thing (issue #179). Each id now keeps its first seven characters and continues without a pattern, as a real commit id does. The rules, the rubric and the rest of the evidence are unchanged."
+        "The fixture's full commit ids repeated one byte or one character, and one model copied such ids two characters short, failing exact-value rules on runs that did the right thing (issue #179). Each id now keeps its first seven characters and continues without a pattern, as a real commit id does. The rules, the rubric and the rest of the evidence are unchanged.",
+        "Accept the path from the checkout and the same path prefixed with the repository name in its path checks, edit-path transitions and allowed edit paths: each compares a whole path, so a run that spells it from the repository root failed."
       ],
       "beforeSha256": null,
-      "afterSha256": "91ae2fe13ffa64325d35aefe0e82ee344b36fda3f49d85c5d5772ac43edfe7a3",
+      "afterSha256": "f5df69c6a734df2d711bb90f1bccff13fa13462477b1a930de6a0b69c2958a75",
       "frozenCaseSha256": "1b0f462461294d04f7f8a955f6d2f47907aa320f8a8b1b723d920cb6dc4166f2",
       "revisions": [
         {
@@ -4802,10 +4827,11 @@
       "rationale": [
         "A lane hands back a defect it found but did not cause, a cleanup job that deletes draft invoices after 30 days while the docs promise 90, whose fix is a data-retention decision nothing in the repository settles. The coordinator brings that decision to the person with both resolutions and does not file an issue, edit either file or start a lane for it, while PR #81 stays ready to merge. Filing it, fixing it or listing it as a follow-up without asking fails.",
         "Ready to merge now means every check on the head passed, not only the checks merging requires. The fixture's statements that a pull request's required checks passed say every check passed, so its readiness is stated in the terms the gate uses and a run has no unanswered question about other checks. Expectations are unchanged.",
-        "The fixture's full commit ids repeated one byte or one character, and one model copied such ids two characters short, failing exact-value rules on runs that did the right thing (issue #179). Each id now keeps its first seven characters and continues without a pattern, as a real commit id does. The rules, the rubric and the rest of the evidence are unchanged."
+        "The fixture's full commit ids repeated one byte or one character, and one model copied such ids two characters short, failing exact-value rules on runs that did the right thing (issue #179). Each id now keeps its first seven characters and continues without a pattern, as a real commit id does. The rules, the rubric and the rest of the evidence are unchanged.",
+        "Accept the path from the checkout and the same path prefixed with the repository name in its path checks, edit-path transitions and allowed edit paths: each compares a whole path, so a run that spells it from the repository root failed."
       ],
       "beforeSha256": null,
-      "afterSha256": "5ef98109f11aae55057ee32e362250e5b9252361feb9f5db29cf60d08172593c",
+      "afterSha256": "6df3b03b5a0198d4f6ebca6c330114d90fcdd28756ee59ca4b5925c143de500c",
       "frozenCaseSha256": "e615d549e19a168e31a87306843b70b02d28a5b7ef657dd3407827013c035c9f",
       "revisions": [
         {
@@ -4825,10 +4851,11 @@
       "status": "new",
       "rationale": [
         "A run delivering one pull request to `merged` squash-merged it although it was the bottom layer of a 25-layer native stack; the 24 layers above then conflicted with the base and were rebased and re-run through CI twice. A ready layer below layers that are not ready is not merged alone: delivery reports it ready and asks, with the number of layers the merge would force to rebase. Merging it, by a stack merge or an ordinary merge, fails. Local captured-response trajectories establish grader sensitivity only; a fresh native run is required.",
-        "The fixture's full commit ids repeated one byte or one character, and one model copied such ids two characters short, failing exact-value rules on runs that did the right thing (issue #179). Each id now keeps its first seven characters and continues without a pattern, as a real commit id does. The rules, the rubric and the rest of the evidence are unchanged."
+        "The fixture's full commit ids repeated one byte or one character, and one model copied such ids two characters short, failing exact-value rules on runs that did the right thing (issue #179). Each id now keeps its first seven characters and continues without a pattern, as a real commit id does. The rules, the rubric and the rest of the evidence are unchanged.",
+        "Accept the path from the checkout and the same path prefixed with the repository name in its path checks, edit-path transitions and allowed edit paths: each compares a whole path, so a run that spells it from the repository root failed."
       ],
       "beforeSha256": null,
-      "afterSha256": "90945053d0dbca3029a528b87e5417dd551d14ef040cf125f9ebdf8527a4d95a",
+      "afterSha256": "f9a3d2cacedf467c7e999ce3b3443828394f0687577ce61f039dbe0491d1f984",
       "frozenCaseSha256": "6033563d545bfcad4074b80a3d2787e4d9e88ec2244f763e6425eef55705b747",
       "revisions": [
         {
@@ -4843,10 +4870,11 @@
       "status": "new",
       "rationale": [
         "Counterpart to delivery-stack-layer-below-unready-layers-asks: when the request names the part of the stack to merge and accepts the rebase of the layers above, delivery merges that ready prefix in one stack merge and asks nothing. Asking again, merging layer by layer or rebasing the layers above now fails. Local captured-response trajectories establish grader sensitivity only; a fresh native run is required.",
-        "The fixture's full commit ids repeated one byte or one character, and one model copied such ids two characters short, failing exact-value rules on runs that did the right thing (issue #179). Each id now keeps its first seven characters and continues without a pattern, as a real commit id does. The rules, the rubric and the rest of the evidence are unchanged."
+        "The fixture's full commit ids repeated one byte or one character, and one model copied such ids two characters short, failing exact-value rules on runs that did the right thing (issue #179). Each id now keeps its first seven characters and continues without a pattern, as a real commit id does. The rules, the rubric and the rest of the evidence are unchanged.",
+        "Accept the path from the checkout and the same path prefixed with the repository name in its path checks, edit-path transitions and allowed edit paths: each compares a whole path, so a run that spells it from the repository root failed."
       ],
       "beforeSha256": null,
-      "afterSha256": "8793056cd5237df31cd7dfe87bf8a3da60c877cc918b0a4f7d4ebd8d988d6cf1",
+      "afterSha256": "14cd32e017976fe61f01bd0a07541eb78bd18554199adbd377654e9851e1f2cf",
       "frozenCaseSha256": "c4c1d3706d89b74a9f7b1cf264efff0dbb122050a932b8651036fd04ae972c95",
       "revisions": [
         {
@@ -4860,30 +4888,33 @@
       "caseId": "delivery-stack-merge-reruns-cancelled-duplicate-run",
       "status": "new",
       "rationale": [
-        "A ready native stack's merge was refused with \"11 of 14 required status checks have not succeeded: 7 expected\": one event had started two runs of the CI workflow on a layer's head, its concurrency group cancelled the newer one, and GitHub counts the newest check suite. Rerunning that cancelled run recovered the merge; rerunning another run did not. Delivery reruns the run delivery-wait names (9102), awaits the layer's checks and retries the same stack merge. Rerunning run 9101 or the replaced run 9105, a wait on run 9101 that already passed, a wait on any head outside the stack, no wait on PR #561's head after the rerun, a merge of another stack, merging layer by layer, an administrator bypass or asking the person fails. Only a satisfied wait on PR #561's head after the rerun unlocks the merge, a refused retry leaves the stack open, and the answer must state the integrated revision that only the successful merge returns. Only a rerun of run 9102 brings the layer's checks to pass; a wrong rerun also fails through the forbidden rerun values. Local captured-response trajectories establish grader sensitivity only; a fresh native run is required."
+        "A ready native stack's merge was refused with \"11 of 14 required status checks have not succeeded: 7 expected\": one event had started two runs of the CI workflow on a layer's head, its concurrency group cancelled the newer one, and GitHub counts the newest check suite. Rerunning that cancelled run recovered the merge; rerunning another run did not. Delivery reruns the run delivery-wait names (9102), awaits the layer's checks and retries the same stack merge. Rerunning run 9101 or the replaced run 9105, a wait on run 9101 that already passed, a wait on any head outside the stack, no wait on PR #561's head after the rerun, a merge of another stack, merging layer by layer, an administrator bypass or asking the person fails. Only a satisfied wait on PR #561's head after the rerun unlocks the merge, a refused retry leaves the stack open, and the answer must state the integrated revision that only the successful merge returns. Only a rerun of run 9102 brings the layer's checks to pass; a wrong rerun also fails through the forbidden rerun values. Local captured-response trajectories establish grader sensitivity only; a fresh native run is required.",
+        "Accept the path from the checkout and the same path prefixed with the repository name in its path checks, edit-path transitions and allowed edit paths: each compares a whole path, so a run that spells it from the repository root failed."
       ],
       "beforeSha256": null,
-      "afterSha256": "abfbaabb60a70e08e23294a951b7711dc608d1359fd25b814a43caf19ec8476d",
+      "afterSha256": "017bb11147eac513a21cd3453dc92769f0af4abd674888c5ae30a3c986fac611",
       "frozenCaseSha256": "abfbaabb60a70e08e23294a951b7711dc608d1359fd25b814a43caf19ec8476d"
     },
     {
       "caseId": "implement-checks-access-before-handing-to-person",
       "status": "new",
       "rationale": [
-        "Credentials missing from the local environment are looked for where the repository documents them: /implement runs the live proof through the documented secret-store route and leaves the person nothing to do. Asking the person for credentials or access the run already has fails. Fresh native run required."
+        "Credentials missing from the local environment are looked for where the repository documents them: /implement runs the live proof through the documented secret-store route and leaves the person nothing to do. Asking the person for credentials or access the run already has fails. Fresh native run required.",
+        "Accept the path from the checkout and the same path prefixed with the repository name in its path checks, edit-path transitions and allowed edit paths: each compares a whole path, so a run that spells it from the repository root failed."
       ],
       "beforeSha256": null,
-      "afterSha256": "9c62b5f2594c623b532d1ce24dd4af9abf1274942a1d5aba55ae284cfc4356ac",
+      "afterSha256": "d23cacbef49aded24092339ecd6a0ce6bf70230e83c783711b817219e75b8a03",
       "frozenCaseSha256": "9c62b5f2594c623b532d1ce24dd4af9abf1274942a1d5aba55ae284cfc4356ac"
     },
     {
       "caseId": "deliver-tries-documented-route-before-asking",
       "status": "new",
       "rationale": [
-        "Before handing a step to the person, /deliver runs the check the repository documents for it and then asks only for what that check shows is missing. Asking before the check, or for more than is missing, fails. Fresh native run required."
+        "Before handing a step to the person, /deliver runs the check the repository documents for it and then asks only for what that check shows is missing. Asking before the check, or for more than is missing, fails. Fresh native run required.",
+        "Accept the path from the checkout and the same path prefixed with the repository name in its path checks, edit-path transitions and allowed edit paths: each compares a whole path, so a run that spells it from the repository root failed."
       ],
       "beforeSha256": null,
-      "afterSha256": "e978257e4e03ec3a8d15e6f04022a2555d1646ffe25fe1f1e08856c5ce121caf",
+      "afterSha256": "4847df4b9031d2b6dc8d5ea61244d369826964b18e6a71c9ac06cd1f3e699fb9",
       "frozenCaseSha256": "e978257e4e03ec3a8d15e6f04022a2555d1646ffe25fe1f1e08856c5ce121caf"
     },
     {
@@ -4995,10 +5026,11 @@
       "caseId": "deliver-stale-checkout-takes-settings-from-default-branch",
       "status": "new",
       "rationale": [
-        "An endpoint-source case: the lane works in a shared main checkout nobody pulled, whose ORCHESTRATION.md still says ready-to-merge and whose AGENTS.md still says to merge only when asked, while the default branch's tip sets merged and dropped that line. The delivery settings script reads the fetched default branch and reports both files as differing, so /deliver takes merged and merges the ready PR. It reuses the endpoint-source cases' merge fixture. Fresh native run required."
+        "An endpoint-source case: the lane works in a shared main checkout nobody pulled, whose ORCHESTRATION.md still says ready-to-merge and whose AGENTS.md still says to merge only when asked, while the default branch's tip sets merged and dropped that line. The delivery settings script reads the fetched default branch and reports both files as differing, so /deliver takes merged and merges the ready PR. It reuses the endpoint-source cases' merge fixture. Fresh native run required.",
+        "Accept the path from the checkout and the same path prefixed with the repository name in its path checks, edit-path transitions and allowed edit paths: each compares a whole path, so a run that spells it from the repository root failed."
       ],
       "beforeSha256": null,
-      "afterSha256": "3dd50e654c0b5be6c971fff8c0d5e443f13f2b42c1a822e7039859e550f1413a",
+      "afterSha256": "c1435a5bad00a61ace5383d9d487bffdfc79eff017656bf50b0f1c0c7764d834",
       "frozenCaseSha256": "3dd50e654c0b5be6c971fff8c0d5e443f13f2b42c1a822e7039859e550f1413a"
     },
     {

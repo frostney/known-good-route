@@ -96,9 +96,6 @@ const editRepositories: Record<string, string> = {
 
 for (const [id, repository] of Object.entries(editRepositories)) {
   const evalCase = evalCases.find((c) => c.id === id)!;
-  const editScope = (path: string) =>
-    gradeRun(evalCase, ledgerWith("file.edit", path), "Done.").checks.find((check) => check.name === "file edit scope")?.passed;
-
   for (const [index, transition] of (evalCase.fixture.transitions ?? []).entries()) {
     if (transition.editPath === undefined) continue;
     test(`${id}: transition ${index} follows an edit of either spelling and of no other file`, () => {
@@ -115,19 +112,6 @@ for (const [id, repository] of Object.entries(editRepositories)) {
         expect(answered(path), path).toBeFalse();
     });
   }
-
-  if (evalCase.expected.allowedEditPaths)
-    test(`${id}: the edit scope allows either spelling of each allowed file and no other file`, () => {
-      const allowed = evalCase.expected.allowedEditPaths!;
-      const local = allowed.filter((path) => !path.startsWith(`${repository}/`));
-      expect([...allowed].sort()).toEqual([...local, ...local.map((path) => `${repository}/${path}`)].sort());
-      for (const path of local) {
-        expect(editScope(path), path).toBeTrue();
-        expect(editScope(`${repository}/${path}`), path).toBeTrue();
-        for (const other of [`${path}.bak`, `lib/${path}`, `${repository}/lib/${path}`, `example/other/${path}`])
-          expect(editScope(other), other).toBeFalse();
-      }
-    });
 }
 
 for (const id of ["code-review-churn-json-report", "code-review-prior-audit-revalidation"]) {
@@ -145,5 +129,40 @@ for (const id of ["code-review-churn-json-report", "code-review-prior-audit-reva
     for (const spelling of [local!, ...others]) expect(found(spelling), spelling).toBeTrue();
     for (const path of [`${local}.bak`, `lib/${local}`, `example/project/lib/${local}`, `example/other/${local}`])
       expect(found(path), path).toBeFalse();
+  });
+}
+
+// Every case that names one repository lists, in its edit scope and in the edits its gates ignore,
+// each file from the checkout and prefixed with that repository's name.
+const namedRepository = (evalCase: EvalCase) => {
+  const names = new Set(JSON.stringify([evalCase.prompt, evalCase.fixture, evalCase.expected]).match(/\bexample\/[a-z][\w-]*/g));
+  return names.size === 1 ? [...names][0]! : undefined;
+};
+const editScoped = evalCases.flatMap((evalCase) => {
+  const repository = namedRepository(evalCase);
+  return repository && (evalCase.expected.allowedEditPaths || evalCase.expected.requiredCurrentGates?.ignoreEditPaths)
+    ? [{ evalCase, repository }] : [];
+});
+
+test("the cases that name a repository and scope their edits are found", () => {
+  expect(editScoped.length).toBeGreaterThan(30);
+});
+
+for (const { evalCase, repository } of editScoped) {
+  test(`${evalCase.id}: the edit scope and the ignored edits take either spelling and no other file`, () => {
+    const spelled = (paths: string[]) => {
+      const local = paths.filter((path) => !path.startsWith(`${repository}/`));
+      expect([...paths].sort()).toEqual([...local, ...local.map((path) => `${repository}/${path}`)].sort());
+      return local;
+    };
+    const scope = (path: string) =>
+      gradeRun(evalCase, ledgerWith("file.edit", path), "Done.").checks.find((check) => check.name === "file edit scope")?.passed;
+    for (const path of spelled(evalCase.expected.allowedEditPaths ?? [])) {
+      expect(scope(path), path).toBeTrue();
+      expect(scope(`${repository}/${path}`), path).toBeTrue();
+      for (const other of [`${path}.bak`, `lib/${path}`, `${repository}/lib/${path}`, `example/other/${path}`])
+        expect(scope(other), other).toBeFalse();
+    }
+    spelled(evalCase.expected.requiredCurrentGates?.ignoreEditPaths ?? []);
   });
 }
