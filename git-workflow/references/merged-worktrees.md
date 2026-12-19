@@ -39,7 +39,9 @@ that is not a checkout's top or a question Git or GitHub could not answer; it
 still judges every other worktree and keeps each one it could not judge. Fix
 the cause each error names and run it again. Report every worktree it kept
 with its reasons, and every branch it kept. It keeps the worktree it runs in
-and any a process uses, so a session never removes the worktree it works in.
+and any a running process uses, such as one a host was started in; a worktree
+a session only changed into is removed, so run it from the main worktree and
+carry on from there.
 
 ## Merged
 
@@ -67,8 +69,10 @@ A merged worktree is safe to remove only when all of these hold:
 - No tracked file is hidden from status (`git ls-files -v` tags it with a
   lowercase letter for assume-unchanged or `S` for skip-worktree), it has no
   refs of its own (`refs/worktree/*`, `refs/bisect/*`), no submodule
-  repositories, and no unfinished am, rebase, merge, cherry-pick, revert or
-  bisect in its Git admin directory: removal deletes all of them unseen.
+  repositories, no files in a submodule's path, which status does not show
+  while the submodule is not initialised, and no unfinished am, rebase,
+  merge, cherry-pick, revert or bisect in its Git admin directory: removal
+  deletes all of them unseen.
 - Every ignored file, listed one by one with
   `git status --porcelain --ignored --untracked-files=all`, is one whose loss
   loses nothing. Without `--untracked-files=all` an ignored directory shows as
@@ -106,13 +110,13 @@ A merged worktree is safe to remove only when all of these hold:
     `.env.local` copied into each new worktree: the main worktree keeps those
     bytes.
 
-  An entry that still ends in `/`, such as a nested repository, hides its
-  contents and keeps the worktree unless it is inside `node_modules` or
-  `bower_components`, which install packages without their history. Any
-  other directory, a virtualenv's editable clones and build output included,
-  can hold unpushed commits.
-- It is not locked, and it is neither the main worktree nor the one this
-  session is in.
+  An entry that still ends in `/` is a nested repository, which hides its
+  contents and keeps the worktree wherever it is, a dependency directory or
+  build output included: package managers install packages without their
+  history, so one there was cloned or made by hand and can hold unpushed
+  commits.
+- It is not locked, and it is neither the main worktree nor the one the
+  helper runs in.
 - No running process uses it as its working directory, runs an executable from
   it, maps a file from it, or holds a file in it open. The helper sees only the
   processes it may inspect, normally the user's own.
@@ -148,7 +152,8 @@ The helper does each of these; the caller supplies only `--remove`,
   such as a record of the run that deleted it, a temporary filesystem
   cleared since it was created, or the person saying so. The helper then
   removes the entry by its path when it is merged, its saved index exists and
-  holds nothing staged against its recorded HEAD, and it is still missing
+  holds nothing staged against its recorded HEAD, its admin directory holds no
+  refs of its own, submodule repositories or unfinished Git operation, and it is still missing
   just before removal. It never runs `git worktree prune`, which drops every
   missing entry, including one that went missing after a check.
 - Every other missing entry it locks with its own reason under `--remove`.

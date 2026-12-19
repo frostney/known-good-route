@@ -215,6 +215,24 @@ class RemovalTests(Fixture):
         self.assertRegex(lines[0], r"^kept: .*/open \(open pull request #2 from lane/open\)$")
         self.assertRegex(lines[1], r"^would remove: .*/done \(merged in #1; would delete branch lane/done")
 
+    def test_text_output_survives_a_name_that_is_not_utf8(self):
+        self.merged("done")
+        path, _, _ = self.merged("odd")
+        (path / ".agent").mkdir()
+        try:
+            (path / ".agent" / os.fsdecode(b"n\xe9.md")).write_text("note\n")
+        except (OSError, UnicodeError):
+            self.skipTest("this filesystem takes only UTF-8 names")
+        self.age_all()
+        self.state_file.write_text(json.dumps(self.state), encoding="utf-8")
+        result = subprocess.run([sys.executable, "-X", "utf8=0", str(SCRIPT), "--remove", str(self.main)],
+                                cwd=self.home, env={**self.env, "LC_ALL": "C.UTF-8", "PYTHONIOENCODING": "utf-8"},
+                                capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        lines = sorted(result.stdout.decode().splitlines())
+        self.assertRegex(lines[0], r"^kept: .*/odd \(ignored \.agent/n\\udce9\.md is an agent's note\)$")
+        self.assertRegex(lines[1], r"^removed: .*/done ")
+
     def test_a_detached_worktree_the_default_branch_contains_is_removed(self):
         path, _ = self.worktree("detached", commit=False)
         self.age_all()
@@ -490,6 +508,25 @@ class KeptTests(Fixture):
         self.git(path / "build", "add", ".")
         self.git(path / "build", "commit", "-q", "-m", "unpushed")
         self.assert_kept("nested", r"^ignored build/ hides its contents")
+        path, _, _ = self.merged("patched")
+        package = path / "node_modules/foo"
+        package.mkdir(parents=True)
+        self.git(self.temp, "init", "-q", str(package))
+        (package / "index.js").write_text("patched")
+        self.git(package, "add", ".")
+        self.git(package, "commit", "-q", "-m", "local patch")
+        self.assert_kept("patched", r"^ignored node_modules/foo/ hides its contents")
+
+    def test_files_in_an_uninitialised_submodule_path_keep_it(self):
+        sha = self.git(self.main, "rev-parse", "HEAD")
+        self.git(self.main, "update-index", "--add", "--cacheinfo", f"160000,{sha},vendor/lib")
+        self.git(self.main, "commit", "-q", "-m", "submodule")
+        self.git(self.main, "update-ref", "refs/remotes/origin/main", "HEAD")
+        path, _, _ = self.merged("submodule")
+        self.assertEqual(list((path / "vendor/lib").iterdir()), [])
+        (path / "vendor/lib/notes.md").write_text("only here\n")
+        self.assertEqual(self.git(path, "status", "--porcelain", "--ignored", "-uall"), "")
+        self.assert_kept("submodule", r"^submodule paths hold files that status does not show: vendor/lib$")
 
     def test_a_file_hidden_from_status_keeps_it(self):
         path, _, _ = self.merged("hidden")
@@ -602,6 +639,19 @@ class KeptTests(Fixture):
         self.assertEqual(report["by"]["deleted"]["outcome"], "removed", report)
         self.assertEqual(report["by"]["staged"]["reasons"], ["its saved index holds staged changes"])
         self.assertEqual(self.registered(), ["app", "staged"])
+
+    def test_a_deleted_checkout_with_refs_of_its_own_is_kept(self):
+        path, sha, _ = self.merged("saved")
+        (path / "w.txt").write_text("unmerged\n")
+        self.git(path, "add", ".")
+        self.git(path, "commit", "-q", "-m", "unmerged")
+        self.git(path, "update-ref", "refs/worktree/saved", "HEAD")
+        self.git(path, "reset", "-q", "--hard", sha)
+        shutil.rmtree(path)
+        report = self.helper("--remove", "--checkout-deleted", str(path), str(self.main))
+        self.assertEqual(report["by"]["saved"]["outcome"], "kept", report)
+        self.assertEqual(report["by"]["saved"]["reasons"], ["refs of its own: refs/worktree/saved"])
+        self.assertIn("saved", self.registered())
 
 
 class CloneTests(Fixture):

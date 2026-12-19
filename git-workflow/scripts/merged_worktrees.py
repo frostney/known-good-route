@@ -39,7 +39,6 @@ RECENT_SECONDS = 24 * 60 * 60
 DEPENDENCY_DIRS = frozenset({"node_modules", "bower_components", ".venv", "venv", ".tox"})
 # Only these are installed without their own Git history, so only in them a
 # nested directory entry is regenerable; a virtualenv's src/ holds editable clones.
-PACKAGE_DIRS = frozenset({"node_modules", "bower_components"})
 # Build output and tool caches: every file in them counts unless its name is
 # one that SENSITIVE matches, such as a .env file someone put in build/.
 OUTPUT_DIRS = frozenset({
@@ -297,7 +296,19 @@ def hidden_work(top: str, admin: str) -> list[str]:
     hidden = [t[2:] for t in tags if len(t) > 2 and (t[0].islower() or t[0] == "S")]
     if hidden:
         reasons.append(f"tracked files hidden from status (skip-worktree or assume-unchanged): {', '.join(hidden[:3])}")
-    refs = git(top, "for-each-ref", "--format=%(refname)", "refs/worktree", "refs/bisect").stdout.decode().split()
+    stages = git(top, "ls-files", "-s", "-z").stdout.decode(errors="surrogateescape").split("\0")
+    gitlinks = [e.split("\t", 1)[1] for e in stages if e.startswith("160000 ") and "\t" in e]
+    filled = [g for g in gitlinks if os.path.isdir(os.path.join(top, g)) and os.listdir(os.path.join(top, g))]
+    if filled:
+        reasons.append(f"submodule paths hold files that status does not show: {', '.join(filled[:3])}")
+    return reasons + admin_work(top, admin)
+
+
+def admin_work(cwd: str, admin: str) -> list[str]:
+    """Work kept in a worktree's Git admin directory, which removal deletes with it."""
+    reasons = []
+    refs = git(cwd, "--git-dir", admin, "for-each-ref", "--format=%(refname)",
+               "refs/worktree", "refs/bisect").stdout.decode().split()
     if refs:
         reasons.append(f"refs of its own: {', '.join(refs[:3])}")
     modules = os.path.join(admin, "modules")
@@ -355,8 +366,6 @@ def ignored_reason(relative: str, worktree: str, main: str | None, declared: lis
             return None
         return f"ignored {relative} is an agent's note"
     if directory:
-        if any(part in PACKAGE_DIRS for part in parts[:-1]):
-            return None
         return f"ignored {relative} hides its contents, such as a nested repository"
     if any(part in DEPENDENCY_DIRS for part in parts[:-1]):
         return None
@@ -816,6 +825,10 @@ class Run:
         if staged != 0:
             outcome.reasons.append("its saved index holds staged changes")
             return
+        kept = admin_work(common, admin)
+        if kept:
+            outcome.reasons += kept
+            return
         if not self.remove:
             outcome.outcome = "would-remove"
             if entry.locked == LOCK_REASON:
@@ -983,6 +996,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--checkout-deleted", action="append", default=[], metavar="WORKTREE",
                         help="a registered worktree whose checkout the caller knows was deleted")
     args = parser.parse_args(argv)
+    for stream in (sys.stdout, sys.stderr):
+        # A path that is not valid UTF-8 must not stop the report of what was already removed.
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="backslashreplace")
     job = Run(args.remove, args.include_clone, args.just_merged, args.checkout_deleted)
     for given in args.paths:
         try:
