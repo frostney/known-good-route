@@ -646,7 +646,9 @@ def pr_merge_block(observation: dict[str, Any]) -> tuple[str, str] | None:
             "a workflow_dispatch run does not clear it — if it stays unknown, "
             "retrigger it as delivery-wait's Results say: close and reopen the pull request so GitHub recomputes "
             "mergeability and starts pull_request workflows, unless a workflow that runs when it closes would undo "
-            "work it still needs; then push a new commit through the publication path",
+            "work it still needs, or the repository's instructions name another remedy; then push a new commit "
+            "through the publication path. This result names no such workflow: read which of the repository's "
+            "workflows run on pull_request or pull_request_target closed first",
         )
     return None
 
@@ -899,13 +901,28 @@ PULL_REQUEST_EVENTS = ("pull_request", "pull_request_target")
 
 
 def closed_flow(value: str) -> bool:
-    """Whether VALUE closes every flow collection it opens, so it does not go on to the next line."""
+    """Whether VALUE closes every flow collection it opens, so it does not go on to the next line, and holds no
+    anchor, alias, tag or block scalar, which could stand for any value."""
     depth = 0
     for char in value:
+        if char in "&*!|>":
+            return False
         depth += {"[": 1, "{": 1, "]": -1, "}": -1}.get(char, 0)
         if depth < 0:
             return False
     return depth == 0
+
+
+ACTIVITY_TYPE = re.compile(r"""^(['"]?)([a-z_]+)\1$""")
+SIMPLE_KEY = re.compile(r"""^\s*(['"]?)[A-Za-z_][\w-]*\1\s*:(.*)$""")
+
+
+def activity_types(value: str) -> set[str] | None:
+    """The types a flow list (`[opened, closed]`) or a single type names; None for anything else."""
+    value = value.strip()
+    parts = value[1:-1].split(",") if value.startswith("[") and value.endswith("]") else [value]
+    found = [ACTIVITY_TYPE.match(part.strip()) for part in parts]
+    return {match.group(2) for match in found if match} if found and all(found) else None
 
 
 def event_types(text: str, event: str) -> set[str] | None:
@@ -913,72 +930,84 @@ def event_types(text: str, event: str) -> set[str] | None:
 
     Read from the `types:` under EVENT in the top-level `on:`; the default
     types when EVENT names none, and an empty set when the workflow does not
-    run on EVENT. None when the file is in a form read no further, as for
-    workflow_events, or EVENT's value is in one, such as a flow collection
-    continued on the next line: only a None-free answer may decide anything.
+    run on EVENT. It reads only plain forms: a flow list or a single type on
+    the `types:` line, or a block list of plain types under it. Anything else
+    near EVENT's types, such as a flow collection continued on the next line,
+    an anchor, an alias, a merge key or a quoted value with more than a type
+    in it, gives None, as does a file workflow_events reads no further: only
+    a None-free answer may decide anything.
     """
     events = workflow_events(text)
     if events is None:
         return None
     if event not in events:
         return set()
-    unquote = lambda value: value.strip().strip("'\"").strip()
-    items = lambda value: {unquote(item) for item in value.strip("[]").split(",") if unquote(item)}
     lines = [re.sub(r"(^|\s)#.*$", "", line).rstrip() for line in text.lstrip("\ufeff").splitlines()]
     start = next((i for i, line in enumerate(lines) if re.match(r"""^(?:on|"on"|'on'|true)\s*:""", line)), None)
     if start is None:
         return None
     value = lines[start].split(":", 1)[1].strip()
-    if value.startswith("{"):
-        return None if "types" in value or not closed_flow(value) else set(DEFAULT_PULL_REQUEST_TYPES)
     if value:
-        # a scalar or flow list names events only
-        return set(DEFAULT_PULL_REQUEST_TYPES) if closed_flow(value) else None
+        # A scalar or flow list names events only; a flow map is read only when it names no types.
+        if not closed_flow(value) or (value.startswith("{") and "types" in value):
+            return None
+        return set(DEFAULT_PULL_REQUEST_TYPES)
+    indent = lambda line: len(line) - len(line.lstrip())
     body = []
     for line in lines[start + 1:]:
         if line.strip() and not line[0].isspace():
             break
         body.append(line)
-    if all(re.match(r"^\s*-\s", line) for line in body if line.strip()):
-        return set(DEFAULT_PULL_REQUEST_TYPES)  # a block list names events only
-    indent = min((len(line) - len(line.lstrip()) for line in body if line.strip()), default=0)
-    found = next((i for i, line in enumerate(body) if len(line) - len(line.lstrip()) == indent
-                  and re.match(rf"""^\s*['"]?{re.escape(event)}['"]?\s*:(.*)$""", line)), None)
+    content = [line for line in body if line.strip()]
+    if content and all(re.match(r"^\s*-\s", line) for line in content):
+        return set(DEFAULT_PULL_REQUEST_TYPES) if all(closed_flow(line) for line in content) else None
+    top = min((indent(line) for line in content), default=0)
+    if any(indent(line) == top and not SIMPLE_KEY.match(line) for line in content):
+        return None
+    found = next((i for i, line in enumerate(body) if line.strip() and indent(line) == top
+                  and re.match(rf"""^\s*(['"]?){re.escape(event)}\1\s*:""", line)), None)
     if found is None:
         return None
     rest = body[found].split(":", 1)[1].strip()
-    if rest and not closed_flow(rest):
-        return None
     if rest:
-        match = re.search(r"\btypes\s*:\s*(\[[^\]]*\]|[^,}]+)", rest) if rest.startswith("{") else None
-        if rest.startswith("{") and "types" in rest and not match:
-            return None
-        return items(match.group(1)) if match else set(DEFAULT_PULL_REQUEST_TYPES)
+        if rest in ("~", "null", "{}"):
+            return set(DEFAULT_PULL_REQUEST_TYPES)
+        flow = re.match(r"^\{\s*types\s*:\s*(\[[^\[\]{}]*\]|[^,{}\[\]]+?)\s*\}$", rest)
+        if flow:
+            return activity_types(flow.group(1))
+        if rest.startswith("{") and "types" not in rest and closed_flow(rest):
+            return set(DEFAULT_PULL_REQUEST_TYPES)
+        return None
     children = []
     for line in body[found + 1:]:
-        if line.strip() and len(line) - len(line.lstrip()) <= indent:
+        if line.strip() and indent(line) <= top:
             break
         children.append(line)
-    depth = min((len(line) - len(line.lstrip()) for line in children if line.strip()), default=0)
+    content = [line for line in children if line.strip()]
+    depth = min((indent(line) for line in content), default=0)
+    # A list may sit at its key's own indent, as `types:` followed by `- closed`.
+    if any(indent(line) == depth and not SIMPLE_KEY.match(line) and not line.lstrip().startswith("- ")
+           for line in content):
+        return None
     for index, line in enumerate(children):
-        match = re.match(r"""^\s*['"]?types['"]?\s*:(.*)$""", line)
-        if not match or len(line) - len(line.lstrip()) != depth:
+        key = re.match(r"""^\s*(['"]?)types\1\s*:(.*)$""", line)
+        if not key or indent(line) != depth:
             continue
-        inline = match.group(1).strip()
-        if not closed_flow(inline) or (inline.startswith("[") and not inline.endswith("]")):
-            return None
+        inline = key.group(2).strip()
         if inline:
-            return items(inline)
-        listed = set()
+            return activity_types(inline)
+        listed: set[str] = set()
         for item in children[index + 1:]:
-            if item.strip() and len(item) - len(item.lstrip()) < depth:
+            if not item.strip():
+                continue
+            if indent(item) < depth or (indent(item) == depth and not item.lstrip().startswith("-")):
                 break
             entry = re.match(r"^\s*-\s+(.+)$", item)
-            if entry:
-                listed.add(unquote(entry.group(1)))
-            elif item.strip() and len(item) - len(item.lstrip()) <= depth:
-                break
-        return listed
+            types = activity_types(entry.group(1)) if entry else None
+            if types is None or len(types) != 1 or "[" in entry.group(1):
+                return None
+            listed |= types
+        return listed or None
     return set(DEFAULT_PULL_REQUEST_TYPES)
 
 
@@ -1047,7 +1076,8 @@ def dispatchable_workflows(gh: Gh, repo: str, head: str, branch: str | None) -> 
             close_unknown.append(file)
         elif any("closed" in found for found in types if found):
             on_close.append(file)
-        if "pull_request" not in events:
+        # A workflow that runs on pull_request only when one closes tests nothing for the head.
+        if "pull_request" not in events or types[0] == {"closed"}:
             continue
         (candidates if "workflow_dispatch" in events else others).append(file)
     return {"branch": branch, "candidates": candidates, "notDispatchable": others, "unread": unread, "fork": False,

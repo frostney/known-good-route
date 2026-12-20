@@ -170,8 +170,8 @@ requires its own identity flags, which `--help` also lists:
   blocked by mergeability. Without `--pr` it waits on the commit itself, such
   as a merge commit on the default branch after a merge: `--head` is then the
   commit SHA, which `pr-merged` reports as `mergeCommit`, and `--check` reads
-  that commit's own checks and statuses. A commit has no head to move, so the head-lag rules
-  below do not apply.
+  that commit's own checks and statuses. A commit has no head to move, so the
+  head-lag rules below do not apply.
   - `--all-workflows` needs no check names. It finds every GitHub Actions
     workflow run for the exact head and every job in each run's latest attempt.
     Of several runs of one workflow for the same event, only the newest
@@ -411,8 +411,8 @@ run for the head in ten minutes and has not computed the pull request's
 mergeability, so it has not sent the event the workflows start from. Closing
 and reopening the pull request (`gh pr close N --repo REPO`, then
 `gh pr reopen N --repo REPO`) sends that event, but closing also starts every
-workflow that runs when a pull request closes. The result names them in
-`noRuns.dispatch.onClose`, names in `onCloseUnknown` those whose types their
+workflow that runs when a pull request closes. A `stalled` result names them
+in `noRuns.dispatch.onClose`, names in `onCloseUnknown` those whose types their
 files give in a form it does not read, and says when it read none, as for a
 fork. Read what each does first. When one undoes work the pull request still
 needs, such as deleting its previews, or the repository's instructions name
