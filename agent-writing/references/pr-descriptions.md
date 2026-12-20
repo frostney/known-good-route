@@ -39,8 +39,9 @@ each section's content. They exclude the heading, the `<details>` and
 with `python3 "$SKILL_DIR/scripts/check_pr_body.py" --body FILE`, where
 `SKILL_DIR` is the `agent-writing` skill directory, and count the posted body
 with `--pr N`. It exits 1 and names each section over its limit and each
-missing part of this structure. Pass `--limits-only` where a repository
-template requires other headings in place of the last two sections.
+missing part of this structure. Pass `--other-sections` where a repository
+template requires other headings in place of the last two sections; the two
+limits and the Details block are still checked.
 When content does not fit, keep what a reviewer needs to judge the change and
 leave longer rationale to commit messages, code comments or the linked issue.
 Do not move overflow into another section.
