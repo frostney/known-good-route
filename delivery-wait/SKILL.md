@@ -133,9 +133,13 @@ previous run's `terminalResult`.
 Without `--state`, the state file goes in `.agent/waits/` at the top of the
 working tree that holds the current directory, so a wait run from any of its
 directories finds the same file; outside a working tree it goes in
-`.agent/waits/` below the current directory. The consuming repository must
-gitignore `.agent/waits/`; another harness may supply any private state path
-through `--state`.
+`.agent/waits/` below the current directory. When Git cannot tell which, the
+command stops with `operational-error` rather than pick another file. Earlier
+versions wrote the file below the current directory: while none exists at the
+top, a run from that directory still uses the one left there, and a run from
+elsewhere names it with `--state`. The consuming repository must gitignore
+`.agent/waits/`; another harness may supply any private state path through
+`--state`.
 
 ## Invocation
 

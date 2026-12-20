@@ -1494,7 +1494,7 @@ class WaitCommandsTest(unittest.TestCase):
                 self.assertFalse((other / ".agent").exists())
 
     def test_a_state_file_an_earlier_version_left_below_the_directory_is_still_used(self) -> None:
-        checkout = self.directory / "checkout"
+        checkout = self.directory.resolve() / "checkout"
         subprocess.run(["git", "init", "-q", str(checkout)], check=True, capture_output=True,
                        env={k: v for k, v in self.environment.items() if k not in ("GIT_DIR", "GIT_WORK_TREE")})
         nested = checkout / ".agents" / "skills" / "delivery-wait"
@@ -1516,6 +1516,26 @@ class WaitCommandsTest(unittest.TestCase):
         self.assertEqual(current.parent, checkout / ".agent" / "waits")
         self.assertEqual(with_earlier, earlier)
         self.assertEqual(with_both, current)
+
+    def test_a_wait_stops_when_git_cannot_find_the_checkout(self) -> None:
+        self.write_scenario()
+        checkout = self.directory / "checkout"
+        nested = checkout / "scripts"
+        nested.mkdir(parents=True)
+        clean = {k: v for k, v in self.environment.items() if k not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")}
+        subprocess.run(["git", "init", "-q", str(checkout)], check=True, capture_output=True, env=clean)
+        broken = {**clean, "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.bare",
+                  "GIT_CONFIG_VALUE_0": "not-a-boolean"}
+        result = subprocess.run(
+            [sys.executable, str(DELIVERY), "wait", "checks-terminal", "--repo", "owner/repo", "--pr", "7",
+             "--head", "b111111111111111111111111111111111111111", "--check", "CI",
+             "--deadline", self.deadline(), "--interval", "0.01", "--json"],
+            text=True, capture_output=True, cwd=nested, env=broken, timeout=PROCESS_GUARD,
+        )
+        output = json.loads(result.stdout)
+        self.assertEqual(output["state"], "operational-error", output)
+        self.assertIn("checkout's top", output["reason"])
+        self.assertEqual(list(checkout.rglob(".agent")), [])
 
     def test_wake_at_waits_for_each_deadline_despite_an_earlier_wake(self) -> None:
         state = self.directory / "wake.json"
