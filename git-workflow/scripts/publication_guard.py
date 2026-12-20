@@ -68,9 +68,20 @@ REPO = r"[A-Za-z0-9._-]*[A-Za-z0-9_-]"
 AFTER_ESCAPE = r"(?<=\\[ntr])"
 URL_START = rf"(?:(?<![\w.@\\-])|{AFTER_ESCAPE})"
 WORD_START = rf"(?:(?<![\w./@:#\\-])|{AFTER_ESCAPE})"
-# A tail ends before a string escape of a line end, a tab or a quote, so the
-# rewrite leaves the escape in place; an escaped backslash stays in the tail.
-URL_TAIL = r"/(?:[^\s)\]>\"'`\\]|\\\\|\\(?![ntr\"'`\\]))*"
+# In source text a string escape can follow a URL, and a rewrite leaves it in
+# place where it cannot be part of a private name: the escapes that end a tail
+# (line ends and tabs up to where the tail stops, and the backslash of an
+# escaped quote), and a line end or tab right after an issue, a pull request
+# or a commit, whose pages have no file paths under them. Every other
+# backslash, an escaped one included, belongs to the path, so a path written
+# with backslashes is still replaced whole.
+TAIL_STOP = r"(?=[\s)\]>\"'`]|\Z)"
+ESCAPE = r"\\[ntr]"
+ENDING_ESCAPES = rf"(?:{ESCAPE})+{TAIL_STOP}|(?:{ESCAPE})*\\[\"'`]"
+PAGE_TAIL = rf"/(?:pulls?|issues)/\d+(?={ESCAPE})|/commit/[0-9a-fA-F]{{7,64}}(?={ESCAPE})"
+URL_TAIL = rf"(?:{PAGE_TAIL}|/(?:[^\s)\]>\"'`\\]|\\\\|(?!{ENDING_ESCAPES})\\)*)"
+# What may follow a tail in a link's target that is still that reference alone.
+ONLY_ESCAPES = re.compile(rf"(?:{ESCAPE})+")
 # Every host spelling that names a repository: web, SSH, the REST API and raw files.
 REPOSITORY_HOST = r"(?i:(?:www\.|ssh\.)?github\.com|api\.github\.com/repos|raw\.githubusercontent\.com)"
 # Bounded, so a long unbroken line cannot make every position scan to its end.
@@ -638,8 +649,12 @@ class Sanitiser:
         def whole(match):
             # A link or <autolink> whose target is a private reference becomes
             # the neutral phrase, brackets included, so no broken markup is left.
-            inner = REFERENCE.match(match.group(1))
-            if inner and inner.end() == len(match.group(1)) and self.private_slug(inner):
+            # Escapes that end the target's tail go with the brackets.
+            target = match.group(1)
+            inner = REFERENCE.match(target)
+            alone = inner and (inner.end() == len(target) or (
+                (inner.group("tail") or inner.group("gtail")) and ONLY_ESCAPES.fullmatch(target, inner.end())))
+            if alone and self.private_slug(inner):
                 self.bump("references")
                 return self.neutral(inner)
             return match.group(0)

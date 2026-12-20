@@ -539,25 +539,69 @@ class PublicationGuardTests(unittest.TestCase):
         self.assertEqual(self.staged("lines.jsonl"), '{"cwd": "~/w"}\n{"note": "a b", "repo": '
                                                      '"example-org/example-repo-1", "pr": 1}\nnot json ~/z\n')
 
-    def test_a_rewritten_url_leaves_the_string_escapes_that_follow_it(self):
+    def test_a_rewritten_url_leaves_the_string_escapes_that_end_it(self):
         url = f"https://github.com/{PRIVATE}"
         self.stage({"fixture.py": (f'A = "closes {url}/issues/8\\n\\n"\n'
-                                   f'B = "see \\"{url}/pull/7\\" and `{url}/commit/{SHA}\\`"\n'
-                                   f"C = 'a\\t{url}/commits/main\\tb \\'{url}/issues/9\\' c\\r'\n"
-                                   f'D = "{url}/blob/main/a\\\\n.md {url}/blob/main/a\\_b.md"\n')})
+                                   f'B = "see \\"{url}/pull/7\\" and `{url}/blob/main/a.md\\`"\n'
+                                   f"C = '{url}/blob/main/a.md\\t\\r\\n {url}/tree/main\\r\\'{url}\\' c'\n"
+                                   f'D = "{url}/issues/8.\\n"\n'
+                                   f'E = "({url}/tree/main\\n) [{url}/tree/main\\t] {url}/tree/main\\r>"\n')})
         body = self.write("body", f'The fixture is `"closes {url}/issues/8\\n\\n"`.\n')
+        title = self.write("title", f"docs: describe {url}/blob/main/a.md\\n")
         self.guard("staged")
-        self.guard("pr", "--body-file", str(body))
+        self.guard("pr", "--title-file", str(title), "--body-file", str(body))
         self.assertEqual(self.staged("fixture.py"), (
             'A = "closes an issue in a private repository\\n\\n"\n'
-            'B = "see \\"a pull request in a private repository\\" and `a commit in a private repository\\`"\n'
-            "C = 'a\\ta commit in a private repository\\tb \\'an issue in a private repository\\' c\\r'\n"
-            'D = "a private repository a private repository"\n'))
+            'B = "see \\"a pull request in a private repository\\" and `a private repository\\`"\n'
+            "C = 'a private repository\\t\\r\\n a private repository\\r\\'a private repository\\' c'\n"
+            'D = "an issue in a private repository.\\n"\n'
+            'E = "(a private repository\\n) [a private repository\\t] a private repository\\r>"\n'))
         self.assertEqual(body.read_text(), 'The fixture is `"closes an issue in a private repository\\n\\n"`.\n')
+        self.assertEqual(title.read_text(), "docs: describe a private repository\\n")
         self.stage({"late.py": f'E = "closes {url}/issues/8\\n\\n"\n'})
         self.git("commit", "-m", "unguarded")
         self.guard("outgoing", "--base", "HEAD~1")
         self.assertEqual(self.staged("late.py"), 'E = "closes an issue in a private repository\\n\\n"\n')
+
+    def test_text_after_an_escape_stays_where_the_page_has_no_paths_under_it(self):
+        url = f"https://github.com/{PRIVATE}"
+        self.stage({"fixture.py": (f'A = "closes {url}/issues/8\\nMore text"\n'
+                                   f'B = "{url}/pull/7\\tand {url}/commit/{SHA}\\rnext"\n'
+                                   f'C = "{url}/issues/8\\n{url}/issues/9\\nlast"\n'
+                                   f'D = "https://api.github.com/repos/{PRIVATE}/pulls/7\\nMore"\n')})
+        self.guard("staged")
+        self.assertEqual(self.staged("fixture.py"), (
+            'A = "closes an issue in a private repository\\nMore text"\n'
+            'B = "a pull request in a private repository\\tand a commit in a private repository\\rnext"\n'
+            'C = "an issue in a private repository\\nan issue in a private repository\\nlast"\n'
+            'D = "a pull request in a private repository\\nMore"\n'))
+
+    def test_a_path_that_holds_a_backslash_is_replaced_whole(self):
+        url = f"https://github.com/{PRIVATE}"
+        raw = f"https://raw.githubusercontent.com/{PRIVATE}"
+        gist = f"https://gist.github.com/{SECRET_GIST}"
+        self.stage({"notes.md": (f"Plan: {raw}/main\\roadmap-private.md and {url}/blob/main\\notes\\team.md\n"
+                                 f"History: {url}/commits/{SHA}\\roadmap-private.md, {url}/tree/main\\topics.\n"
+                                 f"Gist: {gist}/raw\\notes.md and <{gist}/raw\\t>\n"
+                                 f"A [label]({url}/blob/main/a.md\\n) link, <{url}/tree/main\\r> too.\n"
+                                 f"Bare: <{url}\\n> and <{url}\\>.\n"),
+                    "fixture.py": (f'A = "{url}/blob/main/a\\\\n.md {url}/blob/main/a\\_b.md"\n'
+                                   f'B = "{url}/blob/main/a.md\\nMore"\n'
+                                   f'C = "{url}/blob/main/dir\\\\"\n'
+                                   f'D = "{url}/issues/8\\\\nMore"\n')})
+        body = self.write("body", f"See {raw}/main\\roadmap-private.md\n")
+        self.guard("staged")
+        self.guard("pr", "--body-file", str(body))
+        self.assertEqual(self.staged("notes.md"), ("Plan: a private repository and a private repository\n"
+                                                   "History: a commit in a private repository, a private repository.\n"
+                                                   "Gist: a private gist and a private gist\n"
+                                                   "A a private repository link, a private repository too.\n"
+                                                   "Bare: <a private repository\\n> and <a private repository\\>.\n"))
+        self.assertEqual(self.staged("fixture.py"), ('A = "a private repository a private repository"\n'
+                                                     'B = "a private repository"\n'
+                                                     'C = "a private repository"\n'
+                                                     'D = "an issue in a private repository"\n'))
+        self.assertEqual(body.read_text(), "See a private repository\n")
 
     def test_every_github_reference_spelling_is_recognised(self):
         self.stage({"notes.md": textwrap.dedent(f"""\
