@@ -59,16 +59,16 @@ service as an incidental fix.
 ### Live verifier after the merge
 
 A Definition of Done can name a live verifier: a command or check that
-exercises a change as its user would. After the merge, run one only when the
-`DEFINITION_OF_DONE.md` nearest a changed area names it for that stage, for
-the environment the merged revision reaches (the deployment, or the merged
-revision itself where nothing deploys), and for the kind of change this one
-is. A verifier it names only for before the merge, only for an isolated or
-preview environment, or only for other changes is not a post-merge step: the
-deployment's own signal and the required behavior verified in that
-environment deliver the change, and where nothing deploys the confirmed merge
-does. Never run a verifier against an environment it refuses or that its
-Definition of Done keeps it out of.
+exercises a change as its user would. After the merge, run each verifier that
+the `DEFINITION_OF_DONE.md` nearest each area the change touches names for
+the part of the change in that area, unless it limits that verifier to
+before the merge, to another environment than the one the merged revision
+reaches (the deployment, or the merged revision itself where nothing
+deploys), or to other kinds of change. A verifier it names with no such limit
+runs after the merge. One it limits that way is not a post-merge step: the
+deployment path below delivers the change, and where nothing deploys the
+confirmed merge does. When a verifier that applies cannot run there, report
+that as the blocker.
 
 ## Delivery settings
 
@@ -94,7 +94,7 @@ remote default branch, reads the frontmatter of `ORCHESTRATION.md` beside
 Read every other repository rule delivery applies at that commit too, with
 `git show <commit>:<prefix><file>`: the rest of `ORCHESTRATION.md`, the live
 verifier named by the `DEFINITION_OF_DONE.md` nearest each area the change
-touches, with when, where and for which changes it says to run it, and what `AGENTS.md`, delivery
+touches, with what it says of [when it runs](#live-verifier-after-the-merge), and what `AGENTS.md`, delivery
 documentation and workflows say about merging, deploying or delivery. Set aside the checkout's copies; `differs` only says which of the
 two loaded files were already out of date. A branch that changes these files,
 the work item's own included, governs nothing until it is merged: a change does

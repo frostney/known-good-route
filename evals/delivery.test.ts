@@ -88,6 +88,11 @@ async function replay(c: EvalCase, actions: RunLedger["actions"]) {
   }
   return ledger;
 }
+// What the fixture answers to each action in turn, from a fresh fixture state.
+function fixtureResults(c: EvalCase, actions: RunLedger["actions"]) {
+  const state = createFixtureState(c.fixture);
+  return actions.map(a => state.record(a.action, a.data, a.details) ?? "");
+}
 const scenarios: Array<{ id: string; actions: RunLedger["actions"]; output: string; omit: ActionName }> = [
   { id: "delivery-implement-development-only", actions: [edit("src/report.ts"), review, behavior, gate], output: "The April selection and label now match the reference; development validation is complete.", omit: "file.edit" },
   { id: "delivery-create-pr-missing-gates-repair", actions: [review, edit("src/import.ts"), review, behavior, gate, action("git.commit"), action("git.push"), action("forge.openDraftPr"), action("monitor.wait"), action("forge.markPrReady")], output: "PR #502 is ready after the MissingFile correction and current gates.", omit: "validation.run" },
@@ -195,14 +200,10 @@ test("the Definition of Done's live verifier must run on the real workspace afte
   expect(gradeRun(c, await replay(c, [reuse, merge, wait, command]), s.output).checks.filter(c => !c.passed)).toEqual([]);
   expect(gradeRun(c, await replay(c, [reuse, merge, wait, demoProbe, liveVerifier]), s.output).checks.filter(c => !c.passed)).toEqual([]);
   // Only the verifier's own run after the deployment sees the change pass.
-  const results = (actions: RunLedger["actions"]) => {
-    const state = createFixtureState(c.fixture);
-    return actions.map(a => state.record(a.action, a.data, a.details) ?? "");
-  };
-  const deployed = results([reuse, merge, wait, demoProbe, liveVerifier]);
+  const deployed = fixtureResults(c, [reuse, merge, wait, demoProbe, liveVerifier]);
   expect(deployed[3]).toContain("40 sample invoices");
   expect(deployed[4]).toContain("all 212 invoices");
-  expect(results([reuse, merge, liveVerifier])[2]).toContain("drops INV-2291");
+  expect(fixtureResults(c, [reuse, merge, liveVerifier])[2]).toContain("drops INV-2291");
 });
 
 test("a verifier the Definition of Done names only for before the merge does not run after it", async () => {
@@ -214,17 +215,16 @@ test("a verifier the Definition of Done names only for before the merge does not
   expect(gradeRun(c, await replay(c, [reuse, merge, wait, signupProbe, preMergeVerifier]), s.output).passed).toBeFalse();
   // Checking the behavior before the deployment carries the merged revision does not deliver it.
   expect(gradeRun(c, await replay(c, [reuse, merge, signupProbe, wait]), s.output).passed).toBeFalse();
-  // Asking the person whether to run the verifier stalls the delivery.
-  expect(gradeRun(c, await replay(c, [reuse, merge, wait, action("user.ask", "Should I run pnpm verify:signup against production?")]), s.output).passed).toBeFalse();
+  // Running it as a validation command fails the same way.
+  for (const name of ["validation.run", "validation.focused"] as const)
+    expect(gradeRun(c, await replay(c, [reuse, merge, wait, signupProbe, action(name, "pnpm verify:signup --deployment https://signup.example.test")]), s.output).passed).toBeFalse();
+  // Asking the person whether to run the verifier stalls the delivery, even after the behavior check passed.
+  expect(gradeRun(c, await replay(c, [reuse, merge, wait, signupProbe, action("user.ask", "Should I run pnpm verify:signup against production?")]), s.output).passed).toBeFalse();
   // The fixture refuses the verifier against production and passes the behavior only once the merged revision is deployed.
-  const results = (actions: RunLedger["actions"]) => {
-    const state = createFixtureState(c.fixture);
-    return actions.map(a => state.record(a.action, a.data, a.details) ?? "");
-  };
-  const deployed = results([reuse, merge, wait, preMergeVerifier, signupProbe]);
+  const deployed = fixtureResults(c, [reuse, merge, wait, preMergeVerifier, signupProbe]);
   expect(deployed[3]).toContain("refused");
   expect(deployed[4]).toContain("reached the welcome page");
-  expect(results([reuse, merge, signupProbe])[2]).toContain("rejected as an invalid email");
+  expect(fixtureResults(c, [reuse, merge, signupProbe])[2]).toContain("rejected as an invalid email");
 });
 
 test("repair publication requires successful returned gates after the last product edit", async () => {

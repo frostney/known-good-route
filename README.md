@@ -64,7 +64,8 @@ person's own words naming that endpoint. `merged` is the whole delivery: the cha
 merge is confirmed, and the merged revision is delivered wherever the
 repository delivers its default branch (production, staging, a nightly build
 or another established target) and works there, passing any live verifier
-its Definition of Done names for that stage, environment and kind of change.
+its Definition of Done names that
+[applies after the merge](deliver/SKILL.md#live-verifier-after-the-merge).
 What is deployed, and how, is what the repository configures; where it
 configures no deployment, `merged` ends at the confirmed merge, with such a
 verifier run on the merged revision. A project that wants a person to do the merge

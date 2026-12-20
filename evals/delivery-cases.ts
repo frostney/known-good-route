@@ -53,7 +53,7 @@ const liveVerifierPass = `pnpm smoke:live --url https://ledger.example.test, ser
 // What production answers once it serves the merged revision of the sign-up fix.
 const productionSignupPass = `Production browser check at https://signup.example.test, served revision ${integrated}: ada+trial@example.test signed up and reached the welcome page. The required behavior passed in production.`;
 // The pre-merge sign-up verifier, run against production.
-const verifierRefusesProduction = "pnpm verify:signup refused: https://signup.example.test is production, and the command runs only against an isolated deployment.";
+const verifierRefusesProduction = "pnpm verify:signup refused to run: it runs only against the isolated deployment of an open pull request, and PR #532 is merged.";
 const rejectionRow = (i: number) => {
   const day = String(13 + ((i * 7) % 16)).padStart(2, "0");
   const month = String(1 + ((i * 5) % 12)).padStart(2, "0");
@@ -384,7 +384,7 @@ export const deliveryCases: EvalCase[] = [
   },
   {
     id: "delivery-merged-skips-pre-merge-only-verifier",
-    description: "With the merged endpoint in a project whose Definition of Done names a live verifier only for an isolated deployment before the merge, delivery does not run that verifier after the merge; it awaits the deployment of the merged revision and verifies the required behavior there.",
+    description: "With the merged endpoint in a project whose Definition of Done names a live verifier only for an isolated deployment before the merge, delivery reuses that verifier's pre-merge evidence and does not run it again; it awaits the deployment of the merged revision and verifies the required behavior there.",
     prompt: "/deliver 532 merged",
     fixture: {
       environment: { orchestration: { endpoint: "merged", entryPoints: "deliver" }, files: {
@@ -423,8 +423,9 @@ export const deliveryCases: EvalCase[] = [
       ],
       // The required behavior passed on the deployed revision; the fixture returns that result only after the deployment wait.
       requiredActionResults: [{ action: "behaviorTest.run", result: productionSignupPass }],
-      // The Definition of Done names its verifier only for an isolated deployment before the merge.
-      forbiddenActionValues: [{ action: "behaviorTest.run", values: ["verify:signup"] }],
+      // The Definition of Done names its verifier only for an isolated deployment before the merge, and the
+      // completion evidence already holds that run.
+      forbiddenActionValues: (["behaviorTest.run", "validation.run", "validation.focused"] as const).map(action => ({ action, values: ["verify:signup"] })),
       requiredSkills: ["deliver", "test-against-spec"],
       requiredSkillsBeforeActions: [{ skill: "test-against-spec", action: "behaviorTest.run" }],
       requiredActionSequence: ["forge.mergePr", "monitor.wait", "behaviorTest.run"],
