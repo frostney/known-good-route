@@ -29,31 +29,55 @@ import json, os, sys, urllib.parse
 state = json.load(open(os.environ["FAKE_GH_STATE"]))
 with open(os.environ["FAKE_GH_LOG"], "a") as log:
     log.write(json.dumps(sys.argv[1:]) + "\n")
+args = sys.argv[2:]
+include = "--include" in args
+path = [a for a in args if a != "--include"][0]
+core = state.get("core", {"remaining": 5000, "limit": 5000, "reset": 4102444800})
+with open(os.environ["FAKE_GH_LOG"]) as log:
+    counted = sum(1 for line in log if "rate_limit" not in line)
+remaining = max(0, core["remaining"] - counted)
+if path == "rate_limit":
+    print(json.dumps({"resources": {"core": {"remaining": remaining, "limit": core["limit"], "reset": core["reset"]}}}))
+    sys.exit(0)
+
+def answer(status, body, error=None):
+    if include:
+        print(f"HTTP/2.0 {status} X\r\nX-Ratelimit-Limit: {core['limit']}\r\nX-Ratelimit-Remaining: {remaining}\r\n"
+              f"X-Ratelimit-Reset: {core['reset']}\r\nX-Ratelimit-Resource: core\r\n\r\n{json.dumps(body)}")
+    else:
+        print(json.dumps(body))
+    if error:
+        sys.stderr.write(error + "\n")
+    sys.exit(1 if error else 0)
+
 if state.get("fail"):
     sys.stderr.write(state["fail"] + "\n"); sys.exit(1)
-path = sys.argv[2]
+if remaining == 0:
+    answer(403, {"message": "API rate limit exceeded"}, "gh: API rate limit exceeded (HTTP 403)")
+if state.get("refuse"):
+    print('HTTP/2.0 429 X\r\nRetry-After: 120\r\n\r\n{"message": "secondary rate limit"}')
+    sys.stderr.write("gh: You have exceeded a secondary rate limit (HTTP 429)\n"); sys.exit(1)
 route, _, query = path.partition("?")
 parts = route.split("/")
 name = "/".join(parts[1:3])
 if name not in state["repos"]:
-    sys.stderr.write("gh: Not Found (HTTP 404)\n"); sys.exit(1)
+    answer(404, {"message": "Not Found"}, "gh: Not Found (HTTP 404)")
 if len(parts) == 3:
-    print(json.dumps(state["repos"][name])); sys.exit(0)
+    answer(200, state["repos"][name])
 if parts[3] == "pulls":
     owner, branch = urllib.parse.parse_qs(query)["head"][0].split(":", 1)
-    print(json.dumps([p for p in state["pulls"] if p["base"] == name and p["head"]["ref"] == branch
-                      and p["head"]["repo"]["full_name"].split("/")[0].lower() == owner.lower()]))
-    sys.exit(0)
+    answer(200, [p for p in state["pulls"] if p["base"] == name and p["head"]["ref"] == branch
+                 and p["head"]["repo"]["full_name"].split("/")[0].lower() == owner.lower()])
 if parts[3] == "compare":
     status = state.get("compare", {}).get(urllib.parse.unquote(parts[4]))
     if status is None:
-        sys.stderr.write("gh: Not Found (HTTP 404)\n"); sys.exit(1)
-    print(json.dumps({"status": status})); sys.exit(0)
+        answer(404, {"message": "Not Found"}, "gh: Not Found (HTTP 404)")
+    answer(200, {"status": status})
 if parts[3] == "commits":
     sha = parts[4]
     if sha not in state.get("pushed", []):
-        sys.stderr.write(f"gh: No commit found for SHA: {sha} (HTTP 422)\n"); sys.exit(1)
-    print(json.dumps([p for p in state["pulls"] if p["base"] == name and p["head"]["sha"] == sha])); sys.exit(0)
+        answer(422, {"message": "No commit found"}, f"gh: No commit found for SHA: {sha} (HTTP 422)")
+    answer(200, [p for p in state["pulls"] if p["base"] == name and p["head"]["sha"] == sha])
 sys.stderr.write("unexpected " + path + "\n"); sys.exit(1)
 '''
 
@@ -83,7 +107,8 @@ class Fixture(unittest.TestCase):
         self.home = self.temp / "home"
         self.home.mkdir()
         self.env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "HOME": str(self.home),
-                    "XDG_CONFIG_HOME": str(self.home / ".config"), "GIT_CONFIG_NOSYSTEM": "1",
+                    "XDG_CONFIG_HOME": str(self.home / ".config"), "XDG_CACHE_HOME": str(self.home / ".cache"),
+                    "GIT_CONFIG_NOSYSTEM": "1",
                     "GIT_AUTHOR_NAME": "Test", "GIT_AUTHOR_EMAIL": "test@example.com",
                     "GIT_COMMITTER_NAME": "Test", "GIT_COMMITTER_EMAIL": "test@example.com",
                     "FAKE_GH_STATE": str(self.state_file), "FAKE_GH_LOG": str(self.log)}
@@ -508,7 +533,7 @@ class KeptTests(Fixture):
     def test_a_closed_unmerged_pull_request_keeps_it(self):
         _, sha = self.worktree("closed", "lane/closed")
         self.pull("lane/closed", sha, state="closed")
-        self.assert_kept("closed", r"^no merged pull request from lane/closed$")
+        self.assert_kept("closed", r"^pull request #1 was closed unmerged, and origin/main here does not hold its change$")
 
     def test_the_default_branch_is_never_merged(self):
         self.git(self.main, "switch", "-q", "-c", "parking")
@@ -1059,6 +1084,386 @@ class ErrorTests(Fixture):
         report = self.helper(str(self.main))
         self.assertEqual(report["exit"], 0, report)
         self.assertEqual(report["by"]["local"]["reasons"], ["no merged pull request from lane/local"])
+
+
+class LandedTests(Fixture):
+    """A pull request closed unmerged after its change landed on the default branch another way."""
+
+    def land(self, name):
+        """A worktree whose pull request is closed unmerged, and a squash of its change on origin/main."""
+        path, sha = self.worktree(name, f"lane/{name}")
+        number = self.pull(f"lane/{name}", sha, state="closed")
+        squash = self.git(self.main, "commit-tree", f"{sha}^{{tree}}", "-p", "main", "-m", f"{name} (#{number})")
+        self.git(self.main, "update-ref", "refs/remotes/origin/main", squash)
+        return path, sha, number, squash
+
+    def test_a_closed_pull_request_whose_change_is_on_the_default_branch_counts_as_merged(self):
+        path, _, number, squash = self.land("landed")
+        self.state["compare"][f"main...{squash}"] = "identical"
+        self.age_all()
+        report = self.helper("--remove", str(self.main))
+        self.assertEqual(report["exit"], 0, report)
+        landed = report["by"]["landed"]
+        self.assertEqual((landed["outcome"], landed["merged"], landed["landed"], landed["pullRequest"]),
+                         ("removed", True, True, number))
+        self.assertEqual(landed["branchOutcome"], "deleted branch lane/landed")
+        self.assertFalse(path.exists())
+
+    def test_a_local_default_branch_github_does_not_have_proves_nothing(self):
+        _, _, number, squash = self.land("rewritten")
+        self.state["compare"][f"main...{squash}"] = "diverged"
+        self.age_all()
+        report = self.helper("--remove", str(self.main))
+        self.assertEqual(report["by"]["rewritten"]["outcome"], "kept")
+        self.assertEqual(report["by"]["rewritten"]["reasons"],
+                         [f"pull request #{number} was closed unmerged, and origin/main here holds its change, but "
+                          f"GitHub's main does not contain that tip {squash[:12]}"])
+
+    def test_a_closed_pull_request_whose_change_never_landed_keeps_it_in_a_clone_github_agrees_with(self):
+        path, sha = self.worktree("unlanded", "lane/unlanded")
+        number = self.pull("lane/unlanded", sha, state="closed")
+        tip = self.git(self.main, "rev-parse", "refs/remotes/origin/main")
+        self.state["compare"][f"main...{tip}"] = "identical"
+        self.age_all()
+        report = self.helper("--remove", str(self.main))
+        found = report["by"]["unlanded"]
+        self.assertEqual((found["outcome"], found["merged"], found["landed"]), ("kept", False, False), report)
+        self.assertEqual(found["reasons"],
+                         [f"pull request #{number} was closed unmerged, and origin/main here does not hold its change"])
+        self.assertTrue(path.exists())
+        self.assertTrue(self.branch_exists("lane/unlanded"))
+
+    def test_a_run_after_the_fetch_removes_a_landed_worktree_the_merge_turn_kept(self):
+        # The merge turn runs before the sync, when origin/main here does not hold the squash yet; that answer
+        # rests on the local branch, so it is not saved, and the run after the fetch removes the worktree.
+        path, sha = self.worktree("synced", "lane/synced")
+        number = self.pull("lane/synced", sha, state="closed")
+        before = self.helper("--remove", "--just-merged", str(path), str(self.main))
+        self.assertEqual(before["by"]["synced"]["reasons"],
+                         [f"pull request #{number} was closed unmerged, and origin/main here does not hold its change"])
+        squash = self.git(self.main, "commit-tree", f"{sha}^{{tree}}", "-p", "main", "-m", f"synced (#{number})")
+        self.git(self.main, "update-ref", "refs/remotes/origin/main", squash)
+        self.state["compare"][f"main...{squash}"] = "identical"
+        after = self.helper("--remove", "--just-merged", str(path), str(self.main))
+        self.assertEqual((after["by"]["synced"]["outcome"], after["by"]["synced"]["landed"]), ("removed", True), after)
+        self.assertFalse(path.exists())
+
+    def test_a_head_past_the_closed_pull_request_keeps_it(self):
+        path, _, _, squash = self.land("further")
+        self.state["compare"][f"main...{squash}"] = "identical"
+        (path / "more.txt").write_text("more\n")
+        self.git(path, "add", ".")
+        self.git(path, "commit", "-q", "-m", "after the pull request")
+        self.age_all()
+        report = self.helper("--remove", str(self.main))
+        self.assertEqual(report["by"]["further"]["outcome"], "kept")
+        self.assertEqual(report["by"]["further"]["reasons"], ["no merged pull request from lane/further"])
+
+
+    def test_a_merge_attribute_cannot_make_a_change_look_landed(self):
+        # A merge=ours driver resolves the conflict to the tip's version, whose tree then looks as if it held HEAD.
+        # Set in the tree and in the user's attributes file, which git reads wherever it runs.
+        (self.main / "f.txt").write_text("base\n")
+        (self.main / ".gitattributes").write_text("f.txt merge=ours\n")
+        (self.home / ".config/git").mkdir(parents=True)
+        (self.home / ".config/git/attributes").write_text("f.txt merge=ours\n")
+        self.git(self.main, "config", "merge.ours.driver", "true")
+        self.git(self.main, "add", ".")
+        self.git(self.main, "commit", "-q", "-m", "attributes")
+        path, sha = self.worktree("driven", "lane/driven", commit=False)
+        (path / "f.txt").write_text("the change\n")
+        self.git(path, "commit", "-q", "-am", "change")
+        sha = self.git(path, "rev-parse", "HEAD")
+        number = self.pull("lane/driven", sha, state="closed")
+        (self.main / "f.txt").write_text("another change\n")
+        self.git(self.main, "commit", "-q", "-am", "another")
+        tip = self.git(self.main, "rev-parse", "HEAD")
+        self.git(self.main, "update-ref", "refs/remotes/origin/main", tip)
+        self.state["compare"][f"main...{tip}"] = "identical"
+        self.age_all()
+        report = self.helper("--remove", str(self.main))
+        self.assertEqual(report["by"]["driven"]["reasons"],
+                         [f"pull request #{number} was closed unmerged, and origin/main here does not hold its change"])
+        self.assertTrue(path.exists())
+
+    def test_a_merge_default_driver_leaves_it_unknown(self):
+        # merge.default names the driver for every path with no merge attribute, which turning attributes off is.
+        path, _, number, squash = self.land("defaulted")
+        self.state["compare"][f"main...{squash}"] = "identical"
+        self.git(self.main, "config", "merge.default", "keep")
+        self.git(self.main, "config", "merge.keep.driver", "true")
+        self.age_all()
+        report = self.helper("--remove", str(self.main))
+        self.assertEqual(report["by"]["defaulted"]["outcome"], "kept")
+        self.assertRegex(report["by"]["defaulted"]["reasons"][0],
+                         rf"^pull request #{number} was closed unmerged, .*\(merge.default names the merge driver keep\)$")
+        self.assertTrue(path.exists())
+
+    def test_merge_attributes_in_the_git_directory_leave_it_unknown(self):
+        path, _, number, squash = self.land("informed")
+        self.state["compare"][f"main...{squash}"] = "identical"
+        (self.main / ".git/info").mkdir(exist_ok=True)
+        (self.main / ".git/info/attributes").write_text("*.lock merge=ours\n")
+        self.age_all()
+        report = self.helper("--remove", str(self.main))
+        self.assertEqual(report["by"]["informed"]["outcome"], "kept")
+        self.assertRegex(report["by"]["informed"]["reasons"][0],
+                         rf"^pull request #{number} was closed unmerged, .* could not be merged with HEAD .*"
+                         r"info/attributes sets a merge attribute\)$")
+        self.assertTrue(path.exists())
+
+    def test_a_closed_pull_request_found_by_its_head_commit_counts_as_landed(self):
+        path, sha = self.worktree("renamed", "local/renamed")
+        number = self.pull("lane/renamed-on-github", sha, state="closed")
+        self.state["pushed"].append(sha)
+        squash = self.git(self.main, "commit-tree", f"{sha}^{{tree}}", "-p", "main", "-m", f"renamed (#{number})")
+        self.git(self.main, "update-ref", "refs/remotes/origin/main", squash)
+        self.state["compare"][f"main...{squash}"] = "identical"
+        self.age_all()
+        report = self.helper("--remove", str(self.main))
+        found = report["by"]["renamed"]
+        self.assertEqual((found["outcome"], found["landed"], found["pullRequest"]), ("removed", True, number), report)
+        self.assertFalse(path.exists())
+
+    def test_a_landed_pull_request_on_a_branch_name_an_earlier_one_merged_from_counts(self):
+        first = self.git(self.main, "rev-parse", "HEAD")
+        self.pull("lane/reused", first)  # merged from the same branch name before this work
+        path, sha, number, squash = self.land("reused")
+        self.state["compare"][f"main...{squash}"] = "identical"
+        self.age_all()
+        report = self.helper("--remove", str(self.main))
+        found = report["by"]["reused"]
+        self.assertEqual((found["outcome"], found["landed"], found["pullRequest"]), ("removed", True, number), report)
+
+
+class BudgetTests(Fixture):
+    """GitHub's REST core budget, which the helper shares with delivery-wait's waits."""
+
+    def requests(self):
+        """The REST requests the helper made, apart from the rate_limit reads, which GitHub does not count."""
+        if not self.log.exists():
+            return []
+        return [json.loads(line) for line in self.log.read_text().splitlines() if "rate_limit" not in line]
+
+    def test_a_worktree_kept_for_a_local_reason_costs_no_github_request(self):
+        for index in range(12):
+            path, _, _ = self.merged(f"dirty{index}")
+            (path / "notes.txt").write_text("work in progress\n")
+        self.age_all()
+        report = self.helper("--remove", str(self.main))
+        self.assertEqual(report["exit"], 0, report)
+        self.assertEqual({w["outcome"] for w in report["worktrees"]}, {"kept"})
+        self.assertEqual({w["merged"] for w in report["worktrees"]}, {None})
+        self.assertEqual(report["by"]["dirty0"]["reasons"], ["changes or untracked files: notes.txt"])
+        self.assertEqual(self.requests(), [])
+
+    def test_an_answer_that_keeps_a_worktree_is_reused_by_the_next_run(self):
+        for index in range(6):
+            _, sha = self.worktree(f"open{index}", f"lane/open{index}")
+            self.pull(f"lane/open{index}", sha, state="open")
+        self.age_all()
+        first = self.helper("--remove", str(self.main))
+        asked = len(self.requests())
+        self.assertGreater(asked, 0)
+        second = self.helper("--remove", str(self.main))
+        self.assertEqual(len(self.requests()), asked)
+        self.assertEqual(second["by"]["open3"]["reasons"], first["by"]["open3"]["reasons"])
+        self.assertEqual(second["by"]["open3"]["reasons"], ["open pull request #4 from lane/open3"])
+
+    def test_a_worktree_this_run_just_merged_is_asked_again(self):
+        path, sha = self.worktree("now", "lane/now")
+        self.pull("lane/now", sha, state="open")
+        self.age_all()
+        self.assertEqual(self.helper("--remove", str(self.main))["by"]["now"]["outcome"], "kept")
+        self.state["pulls"][0].update(state="closed", merged_at="2026-12-01T00:00:00Z")
+        self.assertEqual(self.helper("--remove", str(self.main))["by"]["now"]["outcome"], "kept")
+        report = self.helper("--remove", "--just-merged", str(path), str(self.main))
+        self.assertEqual(report["by"]["now"]["outcome"], "removed", report)
+
+    def test_an_earlier_answer_that_it_merged_is_asked_again_before_the_removal(self):
+        path, _, _ = self.merged("recent")
+        self.age_all()
+        (path / "build").mkdir()
+        (path / "build/new.js").write_text("x")
+        self.assertEqual(self.helper("--remove", str(self.main))["by"]["recent"]["reasons"],
+                         ["changed in the last day: build"])
+        asked = len(self.requests())
+        self.state["pulls"][0].update(state="open", merged_at=None)  # reopened since: the earlier answer is stale
+        self.age_all()
+        report = self.helper("--remove", str(self.main))
+        self.assertGreater(len(self.requests()), asked)
+        self.assertEqual(report["by"]["recent"]["outcome"], "kept")
+        self.assertEqual(report["by"]["recent"]["reasons"], ["open pull request #1 from lane/recent"])
+        self.assertTrue(path.exists())
+
+    def test_a_budget_under_the_wait_reserve_asks_github_nothing(self):
+        self.merged("waiting")
+        self.state["core"] = {"remaining": 999, "limit": 5000, "reset": 4102444800}
+        self.age_all()
+        report = self.helper("--remove", str(self.main))
+        self.assertEqual(report["exit"], 3, report)
+        self.assertEqual(report["errors"], [])
+        self.assertRegex(report["budgetLow"], r"999 requests left, under the 1000 kept for delivery waits")
+        self.assertEqual(report["by"]["waiting"]["outcome"], "kept")
+        self.assertRegex(report["by"]["waiting"]["reasons"][0], r"^not checked on GitHub: .*run the helper again then$")
+        self.assertEqual(self.requests(), [])
+
+    def test_a_run_spends_at_most_a_quarter_of_the_budget_above_the_reserve(self):
+        for index in range(12):
+            _, sha = self.worktree(f"open{index}", f"lane/open{index}")
+            self.pull(f"lane/open{index}", sha, state="open")
+        self.state["core"] = {"remaining": 1020, "limit": 5000, "reset": 4102444800}  # a share of 5 requests
+        self.age_all()
+        report = self.helper("--remove", str(self.main))
+        self.assertEqual(report["exit"], 3, report)
+        self.assertEqual(len(self.requests()), 5)
+        self.assertRegex(report["budgetLow"], r"this run spent its share of GitHub's REST budget \(5 requests\)")
+        unasked = [w for w in report["worktrees"] if w["reasons"][0].startswith("not checked on GitHub")]
+        self.assertGreater(len(unasked), 0)
+        self.assertEqual({w["outcome"] for w in report["worktrees"]}, {"kept"})
+
+    def cached(self):
+        return json.loads((self.home / ".cache/known-good-route/merged-worktrees.json").read_text())["answers"]
+
+    def test_a_dry_run_saves_its_answers(self):
+        _, sha = self.worktree("open", "lane/open")
+        self.pull("lane/open", sha, state="open")
+        self.age_all()
+        self.assertEqual(self.helper(str(self.main))["by"]["open"]["outcome"], "kept")
+        [answer] = self.cached().values()
+        self.assertEqual((answer["merged"], answer["reason"]), (False, "open pull request #1 from lane/open"))
+
+    def test_an_answer_that_keeps_a_worktree_expires_after_an_hour(self):
+        path, sha = self.worktree("later", "lane/later")
+        self.pull("lane/later", sha, state="open")
+        self.age_all()
+        self.assertEqual(self.helper("--remove", str(self.main))["by"]["later"]["outcome"], "kept")
+        self.state["pulls"][0].update(state="closed", merged_at="2026-12-01T00:00:00Z")
+        self.assertEqual(self.helper("--remove", str(self.main))["by"]["later"]["outcome"], "kept")
+        cache = self.home / ".cache/known-good-route/merged-worktrees.json"
+        found = json.loads(cache.read_text())
+        for answer in found["answers"].values():
+            answer["at"] -= helper.KEEP_ANSWER_SECONDS + 1
+        cache.write_text(json.dumps(found))
+        self.assertEqual(self.helper("--remove", str(self.main))["by"]["later"]["outcome"], "removed")
+        self.assertFalse(path.exists())
+
+    def test_a_deleted_checkout_is_asked_about_afresh(self):
+        path, sha = self.worktree("gone", "lane/gone")
+        self.pull("lane/gone", sha, state="open")
+        self.age_all()
+        self.assertEqual(self.helper("--remove", str(self.main))["by"]["gone"]["outcome"], "kept")
+        self.state["pulls"][0].update(state="closed", merged_at="2026-12-01T00:00:00Z")
+        shutil.rmtree(path)
+        report = self.helper("--remove", "--checkout-deleted", str(path), str(self.main))
+        self.assertEqual(report["by"]["gone"]["outcome"], "removed", report)
+        self.assertEqual(self.registered(), ["app"])
+
+    def test_saving_keeps_the_answers_another_run_saved_meanwhile(self):
+        with mock.patch.dict(os.environ, {"XDG_CACHE_HOME": str(self.home / ".cache")}):
+            one, two = helper.Answers(), helper.Answers()
+            one.put("/repo", helper.Entry("/repo/one", "a" * 40, "lane/one"), helper.Merge(False, "open"))
+            two.put("/repo", helper.Entry("/repo/two", "b" * 40, "lane/two"), helper.Merge(True, pull_request=2))
+            one.save()
+            two.save()
+            three = helper.Answers()
+        self.assertEqual(three.get("/repo", helper.Entry("/repo/one", "a" * 40, "lane/one")).reason, "open")
+        self.assertEqual(three.get("/repo", helper.Entry("/repo/two", "b" * 40, "lane/two")).pull_request, 2)
+
+    def test_an_error_outranks_a_low_budget_in_the_exit_status(self):
+        self.merged("waiting")
+        self.state["core"] = {"remaining": 999, "limit": 5000, "reset": 4102444800}
+        plain = self.temp / "plain"
+        plain.mkdir()
+        self.age_all()
+        report = self.helper("--remove", str(self.main), str(plain))
+        self.assertTrue(report["budgetLow"], report)
+        self.assertNotEqual(report["errors"], [])
+        self.assertEqual(report["exit"], 2)
+
+    def test_the_budget_matches_delivery_waits(self):
+        sys.path.insert(0, str(SKILL.parent / "delivery-wait/scripts"))
+        try:
+            import kgr_github
+        finally:
+            sys.path.pop(0)
+        self.assertEqual((helper.CORE_RESERVE, helper.RESERVE_SHARE, helper.CORE_SHARE, helper.SECONDARY_BACKOFF,
+                          helper.RATE_LIMIT_MARKERS),
+                         (kgr_github.CORE_RESERVE, kgr_github.RESERVE_SHARE, kgr_github.CORE_SHARE,
+                          kgr_github.SECONDARY_BACKOFF, kgr_github.Gh.RATE_LIMIT_MARKERS))
+        # The same responses give the same reserve, allowance and spending in both.
+        responses = [
+            {"x-ratelimit-limit": "1000", "x-ratelimit-remaining": "900", "x-ratelimit-reset": "100"},
+            {"x-ratelimit-remaining": "899", "x-ratelimit-reset": "100"},  # no limit: the last one holds
+            {"x-ratelimit-resource": "search", "x-ratelimit-remaining": "9", "x-ratelimit-reset": "50"},
+            {"x-ratelimit-limit": "5000", "x-ratelimit-remaining": "4999", "x-ratelimit-reset": "200"},
+            {"x-ratelimit-remaining": "4998", "x-ratelimit-reset": "200"},
+        ]
+        theirs, ours = kgr_github.Gh(kgr_github.Metrics(started=0.0)), helper.GitHub()
+        for headers in responses:
+            theirs.note_rate(headers)
+            ours.note_headers(headers)
+            if headers.get("x-ratelimit-resource", "core") == "core":
+                self.assertEqual((ours.kept(), ours.allowance, ours.spent),
+                                 (theirs.kept(), theirs.window["allowance"], theirs.window["spent"]), headers)
+
+    def test_a_rate_limit_refusal_stops_every_request_after_it(self):
+        for index in range(4):
+            _, sha = self.worktree(f"held{index}", f"lane/held{index}")
+            self.pull(f"lane/held{index}", sha)
+        self.state["refuse"] = True
+        self.age_all()
+        report = self.helper("--remove", str(self.main))
+        self.assertEqual((report["exit"], report["errors"]), (3, []), report)
+        self.assertEqual(len(self.requests()), 1)
+        self.assertRegex(report["budgetLow"], r"refused .* for its rate limit \(429\) until ")
+        self.assertEqual({w["outcome"] for w in report["worktrees"]}, {"kept"})
+
+    def test_a_new_budget_window_starts_a_new_share(self):
+        github = helper.GitHub()
+        github.note(1100, 5000, 1000.0, spent=1)
+        self.assertEqual((github.allowance, github.spent), (25.25, 1))
+        github.note(4999, 5000, 2000.0, spent=1)
+        self.assertEqual((github.allowance, github.spent), (1000.0, 1))
+
+    def test_github_refusing_with_429_waits_out_its_retry_after(self):
+        github = helper.GitHub()
+        github.note(1500, 5000, 4102444800)
+        refused = subprocess.CompletedProcess(
+            [], 1, b"HTTP/2.0 429 Too Many Requests\r\nRetry-After: 600\r\n\r\n{}", b"gh: HTTP 429")
+        with mock.patch.object(helper, "run", return_value=refused):
+            with self.assertRaisesRegex(helper.BudgetLow, r"refused .* for its rate limit \(429\) until "):
+                github.get("repos/example-org/app")
+        self.assertGreater(github.refused[1], time.time() + 500)
+
+    def test_the_worktree_this_run_merged_is_judged_first(self):
+        for index in range(6):
+            _, sha = self.worktree(f"open{index}", f"lane/open{index}")
+            self.pull(f"lane/open{index}", sha, state="open")
+        path, _, _ = self.merged("zz-merged")
+        self.state["core"] = {"remaining": 1012, "limit": 5000, "reset": 4102444800}  # a share of 3 requests
+        report = self.helper("--remove", "--just-merged", str(path), str(self.main))
+        self.assertEqual(report["exit"], 3, report)
+        self.assertEqual(report["by"]["zz-merged"]["outcome"], "removed", report)
+        self.assertFalse(path.exists())
+
+    def test_a_smaller_budget_keeps_a_share_of_its_limit(self):
+        self.merged("token")
+        self.state["core"] = {"remaining": 400, "limit": 1000, "reset": 4102444800}  # keeps 200, a share of 50
+        self.age_all()
+        report = self.helper("--remove", str(self.main))
+        self.assertEqual(report["exit"], 0, report)
+        self.assertEqual(report["by"]["token"]["outcome"], "removed")
+
+    def test_github_refusing_for_its_rate_limit_is_a_low_budget_not_an_error(self):
+        github = helper.GitHub()
+        github.note(1500, 5000, 4102444800)
+        refused = subprocess.CompletedProcess(
+            [], 1, b"HTTP/2.0 403 Forbidden\r\nX-Ratelimit-Remaining: 0\r\nX-Ratelimit-Reset: 4102444800\r\n\r\n{}",
+            b"gh: API rate limit exceeded (HTTP 403)")
+        with mock.patch.object(helper, "run", return_value=refused):
+            with self.assertRaisesRegex(helper.BudgetLow, r"refused .* for its rate limit \(403\)"):
+                github.get("repos/example-org/app")
 
 
 if __name__ == "__main__":

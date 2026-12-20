@@ -30,9 +30,10 @@ python3 /path/to/git-workflow/scripts/merged_worktrees.py --remove [--just-merge
   judged as the repository's checkout; named `.git`, every such folder is
   kept as one whose main checkout is elsewhere, and its worktrees are not
   judged.
-- Without `--remove` it is a dry run that changes nothing.
+- Without `--remove` it is a dry run that changes no worktree, branch or
+  lock; it saves GitHub's answers as [GitHub's budget](#githubs-budget) says.
 - `--just-merged WORKTREE` names a worktree this run merged, which is exempt
-  from the no-change-in-a-day rule below.
+  from the no-change-in-a-day rule below and is always asked about afresh.
 - `--checkout-deleted WORKTREE` names a registered worktree whose checkout is
   missing and that you have positive evidence was deleted, as
   [Remove, lock and report](#remove-lock-and-report) defines it.
@@ -44,16 +45,23 @@ python3 /path/to/git-workflow/scripts/merged_worktrees.py --remove [--just-merge
   alternate.
 - `--json` prints one document: `worktrees`, one object per worktree with its
   `path`, `outcome` (`removed`, `would-remove` or `kept`), `reasons`,
-  `merged`, `pullRequest`, `branchOutcome` and `lock`, and `errors`.
+  `merged` (`null` when it was kept before GitHub answered: for a local
+  reason, for a low budget, after an error, or as a checkout or clone it
+  cannot judge),
+  `pullRequest`, `landed`, `branchOutcome` and `lock`; `errors`; and
+  `budgetLow`, why GitHub was not asked about some worktrees, or `null`.
 
 It exits 0 after it ran, whatever it kept, and 2 on an error, such as a PATH
 that is not a checkout's top or a question Git or GitHub could not answer; it
 still judges every other worktree and keeps each one it could not judge. Fix
-the cause each error names and run it again. Report every worktree it kept
-with its reasons, and every branch it kept. It keeps the worktree it runs in
-and any a running process uses, such as one a host was started in; a worktree
-a session only changed into is removed, so run it from the main worktree and
-carry on from there.
+the cause each error names and run it again. It exits 3, with no error, when
+[GitHub's budget](#githubs-budget) ran low before it checked every worktree:
+each one it did not check is kept with that reason. Nothing needs fixing;
+carry on, and a later run, after the time the reason names, removes them.
+Report every worktree it kept with its reasons, and every branch it kept. It
+keeps the worktree it runs in and any a running process uses, such as one a
+host was started in; a worktree a session only changed into is removed, so
+run it from the main worktree and carry on from there.
 
 ## Merged
 
@@ -67,9 +75,45 @@ carry on from there.
   default-branch containment alone does not make a branch merged. The helper
   looks for pull requests from the branch's own name, then, when there are
   none, from the upstream it pushes to unless that is the default branch, and
-  then for a merged pull request whose head contains the worktree's HEAD.
+  then for a pull request whose head contains the worktree's HEAD, merged or
+  closed.
+- A worktree on a branch whose pull request was closed without a merge,
+  whose head contains the worktree's HEAD, is merged when its change is
+  already on the default branch, as after a `landed` result: merging HEAD
+  into the local remote-tracking default branch changes nothing, and GitHub's
+  default branch contains that tip. A fetch from before a force-push proves
+  nothing, and a clone that has not fetched the commit since keeps the
+  worktree until a run after its next fetch. The merge ignores merge
+  attributes, whose drivers can resolve a conflict to the default branch's
+  version, and merge attributes in the Git directory's `info/attributes` or a
+  `merge.default` driver keep the worktree. This holds even on a branch name an earlier merged pull
+  request used. Answers that rest on the local
+  remote-tracking branch are not saved. In a fork this reads the fork's own
+  default branch, not its parent's, so a pull request that landed in the
+  parent keeps the worktree until the fork's default branch carries it.
 - A worktree on the remote default branch, or on any branch with an open pull
   request, is never merged.
+
+## GitHub's budget
+
+The helper asks GitHub only about a worktree that no local reason below
+keeps, such as changes, untracked or unrecognised ignored files, a lock or a
+process using it. The no-change-in-a-day rule and a standalone clone's checks
+apply once GitHub calls a worktree merged, so such a worktree costs its
+requests. It shares the account's REST core budget with `delivery-wait`'s
+waits and spends like one more wait, keeping its reserve and spending no
+more than one wait's share of the window, as delivery-wait's
+[GitHub budget](../../delivery-wait/SKILL.md#github-budget) sets them. A
+rate-limit refusal stops every request after it until the time GitHub
+gives, or for a minute. It judges a `--just-merged` worktree first, so the
+budget left reaches it. A worktree it could not ask about is kept with the
+time to run it again.
+
+It saves GitHub's answer for each repository, branch and HEAD in
+`known-good-route/merged-worktrees.json` in the user's cache directory
+(`$XDG_CACHE_HOME`, by default `~/.cache`). A later run reuses an answer that
+keeps a worktree for an hour, and asks again before removing a worktree on an
+earlier run's answer. A `--just-merged` worktree is always asked afresh.
 
 ## Safe to remove
 

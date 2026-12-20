@@ -3,7 +3,11 @@
 
 Applies ../references/merged-worktrees.md, which states every rule and option,
 to each worktree and prints its outcome: removed (would-remove in a dry run)
-or kept with its reasons. Without --remove it changes nothing.
+or kept with its reasons. Without --remove it changes no worktree, branch or
+lock. It asks GitHub only about worktrees no local reason keeps (the reference
+names the local checks that come after GitHub's answer), spends no
+more of the REST core budget than one delivery-wait wait, and saves GitHub's
+answers across runs in the user's cache directory.
 
 Each PATH is the top of a checkout or a bare repository's directory: a linked
 worktree judges that worktree alone; a main worktree or a bare repository
@@ -14,8 +18,9 @@ Git cannot tell a --separate-git-dir checkout from another folder linking to
 its Git directory; the reference says how the helper judges each.
 
 Standard library only; needs git and an authenticated gh. Exits 0 after it ran,
-whatever it kept, and 2 on an error; it still reports every worktree, keeping
-each one it could not judge.
+whatever it kept, 3 when GitHub's REST budget ran low before it checked every
+worktree, and 2 on an error; it still reports every worktree, keeping each one
+it could not judge.
 """
 from __future__ import annotations
 
@@ -69,15 +74,33 @@ IN_PROGRESS = ("rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD",
 MISSING_GRACE = 60
 # The files Git rewrites in a worktree's admin directory while someone works in it.
 ADMIN_FILES = ("HEAD", "index", "ORIG_HEAD", "logs/HEAD")
+# GitHub's REST core budget is shared with delivery-wait, which leaves CORE_RESERVE requests (or RESERVE_SHARE
+# of a smaller limit) for other work and spends at most CORE_SHARE of what is above that before the reset. The
+# helper spends like one more wait: delivery-wait/scripts/kgr_github.py holds the same values.
+CORE_RESERVE = 1000
+RESERVE_SHARE = 0.2
+CORE_SHARE = 0.25
+# A rate-limit refusal stops every request until its Retry-After, the reset, or else SECONDARY_BACKOFF seconds.
+SECONDARY_BACKOFF = 60
+RATE_LIMIT_MARKERS = ("rate limit", "rate-limit", "quota")
+# GitHub's answers about a worktree's HEAD, saved across runs. An answer that keeps a worktree is reused for
+# KEEP_ANSWER_SECONDS; one that would remove it is asked again before the removal. Older answers are dropped.
+CACHE_FILE = Path("known-good-route", "merged-worktrees.json")
+KEEP_ANSWER_SECONDS = 60 * 60
+CACHE_SECONDS = 7 * 24 * 60 * 60
 
 
 class HelperError(Exception):
     pass
 
 
+class BudgetLow(HelperError):
+    """GitHub's REST budget is too low to ask it more in this run."""
+
+
 def environment() -> dict[str, str]:
     env = dict(os.environ)
-    # A dry run writes nothing: no index refresh by git status, no prompts.
+    # A dry run changes no worktree: no index refresh by git status, no prompts.
     env.update(GIT_OPTIONAL_LOCKS="0", GIT_TERMINAL_PROMPT="0", LC_ALL="C")
     env.pop("GIT_DIR", None)
     env.pop("GIT_WORK_TREE", None)
@@ -143,17 +166,111 @@ def missing_on_github(error: HelperError) -> bool:
     return "HTTP 422" in str(error) or "HTTP 404" in str(error)
 
 
+def parse_included(stdout: str) -> tuple[int | None, dict[str, str], str]:
+    """The status, lower-cased headers and body of `gh api --include` output."""
+    lines = stdout.split("\n")
+    match = re.match(r"HTTP/\S+\s+(\d{3})", lines[0]) if lines else None
+    if not match:
+        return None, {}, stdout
+    headers: dict[str, str] = {}
+    for index, line in enumerate(lines[1:], 1):
+        line = line.rstrip("\r")
+        if not line:
+            return int(match.group(1)), headers, "\n".join(lines[index + 1:])
+        name, _, value = line.partition(":")
+        headers[name.strip().lower()] = value.strip()
+    return int(match.group(1)), headers, ""
+
+
+def clock(epoch: float) -> str:
+    return time.strftime("%H:%M UTC", time.gmtime(epoch))
+
+
 class GitHub:
-    """Answers through `gh api` and remembers each answer for the run."""
+    """Answers through `gh api`, remembers each answer for the run, and spends no more of the REST core budget
+    than one delivery-wait wait would."""
 
     def __init__(self) -> None:
         self.cache: dict[str, object] = {}
+        self.core: tuple[int, float] | None = None  # (remaining, reset epoch)
+        self.limit: int | None = None  # the hourly budget GitHub last reported
+        self.allowance: float | None = None  # CORE_SHARE of the budget above the reserve, when first seen
+        self.spent = 0
+        self.refused: tuple[BudgetLow, float] | None = None  # GitHub's rate-limit refusal, and until when
+
+    def kept(self) -> int:
+        return CORE_RESERVE if self.limit is None else min(CORE_RESERVE, int(self.limit * RESERVE_SHARE))
+
+    def note(self, remaining: int, limit: int | None, reset: float, spent: int = 0) -> None:
+        """The core budget GitHub reports; SPENT counts the request that reported it against the window."""
+        if self.core is not None and self.core[1] != reset:
+            self.allowance, self.spent = None, 0  # a new window
+        if limit is not None:
+            self.limit = limit
+        self.core = (remaining, reset)
+        if self.allowance is None:
+            # Counts the request that reported the window, so the allowance is what was left before it.
+            self.allowance = max(0, remaining + spent - self.kept()) * CORE_SHARE
+        self.spent += spent
+
+    def note_headers(self, headers: dict[str, str]) -> None:
+        """Count one response against the window, with the core budget its headers report, as delivery-wait does."""
+        try:
+            if headers.get("x-ratelimit-resource", "core") != "core":
+                raise KeyError("x-ratelimit-resource")
+            remaining, reset = int(headers["x-ratelimit-remaining"]), float(headers["x-ratelimit-reset"])
+        except (KeyError, ValueError):
+            self.spent += 1  # a response that reports no core budget still counts against this run's share
+            return
+        try:
+            limit: int | None = int(headers["x-ratelimit-limit"])
+        except (KeyError, ValueError):
+            limit = None  # keeps the limit GitHub last reported
+        self.note(remaining, limit, reset, spent=1)
+
+    def budget(self) -> None:
+        """Raise BudgetLow before a request that would take the budget under the reserve or past this run's share."""
+        if self.refused is not None and time.time() < self.refused[1]:
+            raise self.refused[0]  # no request until the time GitHub's refusal gave
+        if self.core is None or time.time() >= self.core[1]:
+            # The rate_limit endpoint does not count against the budget.
+            result = run(["gh", "api", "rate_limit"])
+            try:
+                core = json.loads(result.stdout)["resources"]["core"]
+                self.note(int(core["remaining"]), int(core["limit"]), float(core["reset"]))
+            except (json.JSONDecodeError, KeyError, TypeError, ValueError) as error:
+                raise HelperError(f"gh api rate_limit answered no core budget: {error}") from error
+        assert self.core is not None and self.allowance is not None
+        remaining, reset = self.core
+        if remaining < self.kept():
+            raise BudgetLow(f"GitHub's REST budget has {remaining} requests left, under the {self.kept()} kept "
+                            f"for delivery waits, until {clock(reset)}")
+        if self.spent >= self.allowance:
+            raise BudgetLow(f"this run spent its share of GitHub's REST budget ({self.spent} requests) "
+                            f"until {clock(reset)}")
 
     def get(self, path: str) -> object:
         if path not in self.cache:
-            result = run(["gh", "api", path])
+            self.budget()
+            result = run(["gh", "api", "--include", path], ok=(0, 1))
+            status, headers, body = parse_included(result.stdout.decode(errors="replace"))
+            if status is not None:
+                self.note_headers(headers)
+            detail = result.stderr.decode(errors="replace").strip() or body.strip()
+            if status == 429 or (status == 403 and (headers.get("x-ratelimit-remaining") == "0"
+                                                    or any(m in detail.lower() for m in RATE_LIMIT_MARKERS))):
+                try:
+                    until = time.time() + float(headers["retry-after"])
+                except (KeyError, ValueError):
+                    exhausted = self.core and headers.get("x-ratelimit-remaining") == "0"
+                    until = self.core[1] if exhausted else time.time() + SECONDARY_BACKOFF
+                refused = BudgetLow(f"GitHub refused `gh api {path}` for its rate limit ({status}) until {clock(until)}")
+                self.refused = (refused, until)
+                raise refused
+            if result.returncode != 0 or status is None or not 200 <= status < 300:
+                raise HelperError(f"`gh api {path}` failed ({result.returncode}): {detail}")
             try:
-                self.cache[path] = json.loads(result.stdout)
+                self.cache[path] = json.loads(body)
             except json.JSONDecodeError as error:
                 raise HelperError(f"gh api {path} answered no JSON: {error}") from error
         return self.cache[path]
@@ -512,6 +629,39 @@ class Merge:
     merged: bool | None
     reason: str | None = None
     pull_request: int | None = None
+    landed: bool = False  # its pull request was closed unmerged, and the default branch holds its change
+    cached: bool = False  # from an earlier run's answer
+    local: bool = False  # rests on a local remote-tracking branch, which a fetch can change: never saved
+
+
+def holds_change(repo: str, tip: str, head: str) -> bool | str:
+    """Whether merging HEAD into TIP changes nothing, so TIP holds every change HEAD makes.
+
+    The merge ignores merge attributes, since a driver such as `ours` resolves a conflict to TIP's version and
+    would make a change TIP lacks look held. Returns the reason git could not tell instead, such as merge
+    attributes in the Git directory's info/attributes, which nothing turns off, or a merge.default driver, which
+    applies to every path with no merge attribute."""
+    info = Path(git_text(repo, "rev-parse", "--git-path", "info/attributes"))
+    info = info if info.is_absolute() else Path(repo) / info
+    try:
+        if re.search(r"(^|\s)[-!]?merge\b", info.read_text(encoding="utf-8", errors="replace"), re.MULTILINE):
+            return f"{info} sets a merge attribute"
+    except OSError:
+        pass  # no info/attributes
+    driver = git(repo, "config", "--get", "merge.default", ok=(0, 1)).stdout.decode().strip()
+    if driver:
+        return f"merge.default names the merge driver {driver}"
+    empty = git_text(repo, "hash-object", "-t", "tree", os.devnull)
+    result = run(["git", f"--attr-source={empty}", "-c", f"core.attributesFile={os.devnull}", "merge-tree",
+                  "--write-tree", "--no-messages", tip, head], cwd=repo, extra={"GIT_ATTR_NOSYSTEM": "1"},
+                 ok=(0, 1, 128, 129))
+    if result.returncode == 1:  # a conflict: TIP does not hold the change
+        return False
+    if result.returncode == 129:
+        return "git merge-tree --write-tree with --attr-source needs git 2.42 or newer"
+    if result.returncode != 0:
+        return (result.stderr.decode(errors="replace").strip().splitlines() or ["git merge-tree failed"])[0]
+    return result.stdout.decode().split("\n", 1)[0].strip() == git_text(repo, "rev-parse", f"{tip}^{{tree}}")
 
 
 def choose_remote(repo: str, branch: str | None) -> str | None:
@@ -524,6 +674,36 @@ def choose_remote(repo: str, branch: str | None) -> str | None:
     if "origin" in remotes:
         return "origin"
     return remotes[0] if len(remotes) == 1 else None
+
+
+def closed_landed(repo: str, head: str, pulls: list[dict], remote: str, full_name: str, default: str,
+                  github: GitHub) -> Merge | None:
+    """Whether the first pull request closed unmerged whose head contains HEAD landed its change on the default
+    branch; None when no closed pull request's head contains HEAD."""
+    for pull in sorted((p for p in pulls if p.get("state") == "closed" and not p.get("merged_at")),
+                       key=lambda p: p["number"]):
+        contained = is_ancestor(repo, head, pull["head"]["sha"])
+        if contained is None:
+            contained = github.contains(full_name, pull["head"]["sha"], head)
+        if not contained:
+            continue
+        ref = f"refs/remotes/{remote}/{default}"
+        tip = git(repo, "rev-parse", "--verify", "-q", f"{ref}^{{commit}}", ok=(0, 1)).stdout.decode().strip()
+        closed_unmerged = f"pull request #{pull['number']} was closed unmerged, and {remote}/{default} here"
+        if not tip:
+            return Merge(False, f"{closed_unmerged} is missing", local=True)
+        holds = holds_change(repo, tip, head)
+        if isinstance(holds, str):
+            return Merge(False, f"{closed_unmerged} could not be merged with HEAD to see whether it holds its change "
+                                f"({holds})", local=True)
+        if not holds:
+            return Merge(False, f"{closed_unmerged} does not hold its change", local=True)
+        # The tip here must be one GitHub's default branch has: a fetch from before a force-push says nothing.
+        if not github.contains(full_name, default, tip):
+            return Merge(False, f"{closed_unmerged} holds its change, but GitHub's {default} does not contain "
+                                f"that tip {tip[:12]}", local=True)
+        return Merge(True, pull_request=pull["number"], landed=True, local=True)
+    return None
 
 
 def merge_state(repo: str, entry: Entry, github: GitHub) -> Merge:
@@ -550,7 +730,7 @@ def merge_state(repo: str, entry: Entry, github: GitHub) -> Merge:
             return Merge(True)
         if github.contains(full_name, default, head):
             return Merge(True)
-        return Merge(False, f"it is detached at {head[:12]}, which {remote}/{default} does not contain")
+        return Merge(False, f"it is detached at {head[:12]}, which {remote}/{default} does not contain", local=True)
     if branch == default:
         return Merge(False, "it is on the default branch")
     # A pull request's head is the branch's own name, or the upstream it pushes to; a branch
@@ -578,7 +758,11 @@ def merge_state(repo: str, entry: Entry, github: GitHub) -> Merge:
         return Merge(False, f"open pull request #{opened[0][0]} from {opened[0][1]}")
     merged = [p for p in pulls if p.get("merged_at")]
     if not merged:
-        merged = [p for base in bases for p in github.pulls_with(base, head) if own(p) and p.get("merged_at")]
+        found = [p for base in bases for p in github.pulls_with(base, head) if own(p)]
+        merged = [p for p in found if p.get("merged_at")]
+        # A fork and its parent number pull requests apart; each answer's URL names its repository.
+        seen = {(q.get("url"), q["number"]) for q in pulls}
+        pulls += [p for p in found if (p.get("url"), p["number"]) not in seen]
     unknown = []
     for pull in sorted(merged, key=lambda p: p["number"]):
         contained = is_ancestor(repo, head, pull["head"]["sha"])
@@ -591,9 +775,18 @@ def merge_state(repo: str, entry: Entry, github: GitHub) -> Merge:
     if unknown:
         return Merge(False, f"neither this repository nor GitHub shows pull request #{unknown[0]}'s head "
                             f"containing HEAD {head[:12]}")
+    # A pull request closed unmerged whose change is already on the default branch, such as one closed after a
+    # squash merge answered an error but landed its commit, counts as merged, even on a branch name an earlier
+    # merged pull request used.
+    landed = closed_landed(repo, head, pulls, remote, full_name, default, github)
+    if landed is not None and landed.merged:
+        return landed
     if merged:
         numbers = ", ".join(f"#{p['number']}" for p in merged)
-        return Merge(False, f"HEAD {head[:12]} has commits merged pull request {numbers} does not contain")
+        return Merge(False, f"HEAD {head[:12]} has commits merged pull request {numbers} does not contain",
+                     local=landed is not None)
+    if landed is not None:
+        return landed
     return Merge(False, f"no merged pull request from {' or '.join(names)}")
 
 
@@ -607,8 +800,9 @@ class Outcome:
     kind: str  # linked, main or clone
     branch: str | None
     head: str | None
-    merged: bool | None = None
+    merged: bool | None = None  # None when GitHub was not asked: a local reason kept it first
     pull_request: int | None = None
+    landed: bool = False
     outcome: str = "kept"  # removed, would-remove or kept
     reasons: list[str] = field(default_factory=list)
     branch_outcome: str | None = None
@@ -616,14 +810,15 @@ class Outcome:
 
     def as_json(self) -> dict:
         return {"path": self.path, "repository": self.repository, "kind": self.kind, "branch": self.branch,
-                "head": self.head, "merged": self.merged, "pullRequest": self.pull_request,
+                "head": self.head, "merged": self.merged, "pullRequest": self.pull_request, "landed": self.landed,
                 "outcome": self.outcome, "reasons": self.reasons, "branchOutcome": self.branch_outcome,
                 "lock": self.lock}
 
     def line(self) -> str:
         detail = "; ".join(self.reasons)
         if self.outcome != "kept":
-            detail = f"merged{f' in #{self.pull_request}' if self.pull_request else ''}"
+            how = "landed" if self.landed else "merged"
+            detail = f"{how}{f' in #{self.pull_request}' if self.pull_request else ''}"
         extra = "; ".join(x for x in (self.lock, self.branch_outcome) if x)
         return f"{self.outcome.replace('-', ' ')}: {self.path} ({detail}{'; ' + extra if extra else ''})"
 
@@ -636,6 +831,58 @@ class Snapshot:
     branch_sha: str | None
 
 
+class Answers:
+    """GitHub's answers about worktree HEADs, kept across runs in the user's cache directory."""
+
+    def __init__(self) -> None:
+        base = os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache")
+        self.file = Path(base) / CACHE_FILE
+        self.saved = self.read()
+        self.new: dict[str, dict] = {}
+
+    def read(self) -> dict[str, dict]:
+        try:
+            found = json.loads(self.file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        answers = found.get("answers") if isinstance(found, dict) and found.get("schemaVersion") == 1 else None
+        return {k: v for k, v in answers.items() if isinstance(v, dict)} if isinstance(answers, dict) else {}
+
+    @staticmethod
+    def key(common: str, entry: Entry) -> str:
+        return json.dumps([real(common), entry.branch, entry.head])
+
+    def get(self, common: str, entry: Entry) -> Merge | None:
+        found = self.new.get(self.key(common, entry)) or self.saved.get(self.key(common, entry))
+        try:
+            if found is None or time.time() - float(found["at"]) > KEEP_ANSWER_SECONDS and not found["merged"]:
+                return None
+            return Merge(bool(found["merged"]), found.get("reason"), found.get("pullRequest"),
+                         bool(found.get("landed")), cached=True)
+        except (KeyError, TypeError, ValueError):
+            return None
+
+    def put(self, common: str, entry: Entry, merge: Merge) -> None:
+        self.new[self.key(common, entry)] = {"merged": bool(merge.merged), "reason": merge.reason,
+                                             "pullRequest": merge.pull_request, "landed": merge.landed,
+                                             "at": time.time()}
+
+    def save(self) -> None:
+        """Merge this run's answers into the file, which other runs may have written since it was read."""
+        if not self.new:
+            return
+        now = time.time()
+        answers = {k: v for k, v in {**self.read(), **self.new}.items()
+                   if isinstance(v.get("at"), (int, float)) and now - v["at"] <= CACHE_SECONDS}
+        try:
+            self.file.parent.mkdir(parents=True, exist_ok=True)
+            temporary = self.file.with_name(f".{self.file.name}.{os.getpid()}.tmp")
+            temporary.write_text(json.dumps({"schemaVersion": 1, "answers": answers}), encoding="utf-8")
+            os.replace(temporary, self.file)
+        except OSError:
+            pass  # A cache that cannot be written costs the next run its GitHub requests only.
+
+
 class Run:
     def __init__(self, remove: bool, include_clone: bool, just_merged: list[str], deleted: list[str]) -> None:
         self.remove, self.include_clone = remove, include_clone
@@ -646,6 +893,8 @@ class Run:
         self.selection: dict[str, tuple[str, str] | None] = {}
         self.deleted_seen: set[str] = set()
         self.github = GitHub()
+        self.answers = Answers()
+        self.budget_low: str | None = None
         self.outcomes: list[Outcome] = []
         self.errors: list[str] = []
         # Paths kept whole, and linked entries by repository and path: two repositories can each register a
@@ -729,7 +978,8 @@ class Run:
 
     def repository(self, common: str, main: Entry | None, entries: list[Entry], clone: bool) -> None:
         main_path = main.path if main else None
-        for entry in entries:
+        # A worktree this run merged comes first, so the budget left for the run reaches it.
+        for entry in sorted(entries, key=lambda e: real(e.path) not in self.just_merged):
             key = (real(common), os.path.normpath(entry.path))
             if key in self.seen or key[1] in self.seen:
                 continue
@@ -741,6 +991,8 @@ class Run:
                     self.missing(common, entry, outcome)
                 else:
                     self.linked(common, entry, main_path, outcome)
+            except BudgetLow as error:
+                self.unasked(outcome, error)
             except Exception as error:  # report it and judge the rest
                 self.failed(outcome, error)
         if clone and main is not None:
@@ -751,8 +1003,16 @@ class Run:
                 self.outcomes.append(outcome)
                 try:
                     self.clone(common, main, outcome)
+                except BudgetLow as error:
+                    self.unasked(outcome, error)
                 except Exception as error:  # report it and judge the rest
                     self.failed(outcome, error)
+
+    def unasked(self, outcome: Outcome, error: BudgetLow) -> None:
+        """Keep a worktree GitHub was not asked about because its budget is low; this is no error."""
+        self.budget_low = self.budget_low or str(error)
+        outcome.outcome = "kept"
+        outcome.reasons.append(f"not checked on GitHub: {error}; run the helper again then")
 
     def failed(self, outcome: Outcome, error: Exception) -> None:
         """Record an error; a worktree already removed stays reported as removed."""
@@ -766,20 +1026,29 @@ class Run:
 
     # -- judging
 
+    def merge(self, common: str, entry: Entry, top: str, fresh: bool = False) -> Merge:
+        """Whether ENTRY is merged: an earlier run's answer unless FRESH or this run just merged it."""
+        if not fresh and real(top) not in self.just_merged:
+            found = self.answers.get(common, entry)
+            if found is not None:
+                return found
+        found = merge_state(common, entry, self.github)
+        if not found.local:
+            self.answers.put(common, entry, found)
+        return found
+
     def judge(self, top: str, entry: Entry, common: str, main: str | None, admin: str | None,
               kind: str, outcome: Outcome) -> tuple[list[str], Snapshot | None]:
-        """Every reason to keep a present checkout, and the snapshot its removal re-checks."""
+        """The reasons to keep a present checkout, and the snapshot its removal re-checks.
+
+        Local reasons come first, and a checkout kept for one is not asked about on GitHub; the
+        no-change-in-a-day rule and a clone's checks apply once GitHub calls it merged."""
         reasons: list[str] = []
         own_lock = entry.locked == LOCK_REASON
         if entry.locked is not None and not own_lock:
             reasons.append(f"locked{f' ({entry.locked})' if entry.locked else ''}")
         if inside(self.here, real(top)):
             reasons.append("this helper runs inside it")
-        merge = merge_state(common, entry, self.github)
-        outcome.merged, outcome.pull_request = merge.merged, merge.pull_request
-        if not merge.merged:
-            reasons.append(merge.reason or "not merged")
-            return reasons, None
         plain, ignored = status_listings(top)
         reasons += hidden_work(top, admin or os.path.join(top, ".git"))
         declared, unusable = declared_regenerable(top)
@@ -793,10 +1062,18 @@ class Run:
         used = process_using(top, self.processes())
         if used:
             reasons.append(used)
-        if not reasons and real(top) not in self.just_merged:  # the costly walk only decides a removal
+        if reasons:
+            return reasons, None
+        merge = self.merge(common, entry, top)
+        if merge.merged and real(top) not in self.just_merged:  # the costly walk only decides a removal
             changed_path = recent_change(top, admin, time.time() - RECENT_SECONDS, skip_git_dir=kind == "clone")
             if changed_path:
                 reasons.append(f"changed in the last day: {changed_path}")
+        if merge.merged and merge.cached and not reasons:
+            merge = self.merge(common, entry, top, fresh=True)  # an earlier run's answer never decides a removal
+        outcome.merged, outcome.pull_request, outcome.landed = merge.merged, merge.pull_request, merge.landed
+        if not merge.merged:
+            return [merge.reason or "not merged"], None
         return reasons, Snapshot(plain, ignored, entry.head or "", self.branch_sha(common, entry.branch))
 
     def branch_sha(self, common: str, branch: str | None) -> str | None:
@@ -882,10 +1159,13 @@ class Run:
                    (os.path.normpath(os.path.abspath(given)) == me[1] or real(given) == real(entry.path))]
         self.deleted_seen.update(chosen + unclear)
         if chosen:
-            self.deleted_checkout(common, entry, outcome)
-            # Kept, with its checkout still missing: it stays locked like any other missing entry.
-            if outcome.outcome not in ("removed", "would-remove") and missing(entry):
-                self.lock_missing(common, entry, outcome)
+            try:
+                self.deleted_checkout(common, entry, outcome)
+            finally:
+                # Kept, with its checkout still missing, whatever stopped its check: it stays locked like any
+                # other missing entry.
+                if outcome.outcome not in ("removed", "would-remove") and missing(entry):
+                    self.lock_missing(common, entry, outcome)
             return
         if unclear:
             outcome.reasons.append(f"another missing worktree matches {unclear[0]} too, so it does not say "
@@ -907,11 +1187,6 @@ class Run:
         if entry.locked is not None and entry.locked != LOCK_REASON:
             outcome.reasons.append(f"its checkout is missing and it is locked ({entry.locked})")
             return
-        merge = merge_state(common, entry, self.github)
-        outcome.merged, outcome.pull_request = merge.merged, merge.pull_request
-        if not merge.merged:
-            outcome.reasons.append(merge.reason or "not merged")
-            return
         admin = admin_dir_of_missing(common, entry)
         index = os.path.join(admin, "index") if admin else None
         if index is None or not os.path.isfile(index):
@@ -925,6 +1200,12 @@ class Run:
         kept = admin_work(common, admin)
         if kept:
             outcome.reasons += kept
+            return
+        # Its entry is removed on this answer, so an earlier run's answer does not count.
+        merge = self.merge(common, entry, entry.path, fresh=True)
+        outcome.merged, outcome.pull_request, outcome.landed = merge.merged, merge.pull_request, merge.landed
+        if not merge.merged:
+            outcome.reasons.append(merge.reason or "not merged")
             return
         if not self.remove:
             outcome.outcome = "would-remove"
@@ -1080,11 +1361,13 @@ def delete_branch_if_unmoved(repo: str, branch: str, proven: str) -> str:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Remove merged Git worktrees that are safe to remove; without --remove, a dry run.",
-        epilog="Exits 0 after it ran, whatever it kept, and 2 on an error.")
+        epilog="Exits 0 after it ran, whatever it kept, 3 when GitHub's REST budget ran low before it checked "
+               "every worktree, and 2 on an error.")
     parser.add_argument("paths", nargs="+", metavar="PATH",
                         help="a linked worktree (judge it alone), or a main worktree or bare repository "
                              "(judge every linked worktree)")
-    parser.add_argument("--remove", action="store_true", help="remove what is safe; otherwise change nothing")
+    parser.add_argument("--remove", action="store_true",
+                        help="remove what is safe; otherwise change no worktree, branch or lock")
     parser.add_argument("--json", action="store_true", help="print one JSON document")
     parser.add_argument("--include-clone", action="store_true",
                         help="also judge a main worktree PATH as a standalone clone and remove it whole")
@@ -1106,9 +1389,10 @@ def main(argv: list[str] | None = None) -> int:
             job.errors.append(f"{given}: {error if isinstance(error, HelperError) else f'{type(error).__name__}: {error}'}")
     for given in sorted(set(job.deleted) - job.deleted_seen):
         job.errors.append(f"--checkout-deleted {given}: no registered worktree with a missing checkout there")
+    job.answers.save()
     if args.json:
         print(json.dumps({"dryRun": not args.remove, "worktrees": [o.as_json() for o in job.outcomes],
-                          "errors": job.errors}, indent=2))
+                          "errors": job.errors, "budgetLow": job.budget_low}, indent=2))
     else:
         for outcome in job.outcomes:
             print(outcome.line())
@@ -1116,7 +1400,10 @@ def main(argv: list[str] | None = None) -> int:
             print("no worktrees to judge")
         for error in job.errors:
             print(f"error: {error}", file=sys.stderr)
-    return 2 if job.errors else 0
+        if job.budget_low:
+            print(f"budget low: {job.budget_low}; worktrees not checked on GitHub were kept, run it again then",
+                  file=sys.stderr)
+    return 2 if job.errors else 3 if job.budget_low else 0
 
 
 if __name__ == "__main__":
