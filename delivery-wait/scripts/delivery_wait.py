@@ -1520,7 +1520,7 @@ def workflow_census(
     unread = bool((lag or {}).get("unread"))
     # A run of a workflow that runs only when a pull request closes says nothing about the change, or about
     # whether a workflow runs for the head.
-    closing = {run["id"] for run in runs if close_only_run(gh, repo, head, run)}
+    closing = {run["id"] for run in runs if close_only_run(gh, repo, head, number, run)}
     pull = None
     if number is not None and silent is not None:
         counted = [run for run in runs if run["id"] not in closing]
@@ -1600,33 +1600,38 @@ def workflow_census(
     return observation
 
 
-# Whether a workflow file at a head runs on pull_request only when a pull request closes, by (repository, head, path).
+# Whether a workflow file at a ref runs on pull_request only when a pull request closes, by (repository, ref, path).
 CLOSE_ONLY: dict[tuple[str, str, str], bool] = {}
 
 
-def close_only_run(gh: Gh, repo: str, head: str, run: dict[str, Any]) -> bool:
-    """Whether RUN is a pull_request run of a workflow whose file at HEAD runs on pull_request only when a pull
-    request closes, read once a process.
+def close_only_run(gh: Gh, repo: str, head: str, number: int | None, run: dict[str, Any]) -> bool:
+    """Whether RUN is a pull_request run of a workflow whose file runs on pull_request only when a pull request
+    closes, both at HEAD and at pull request NUMBER's merge ref, each read once a process.
 
     Such a run, as from cleaning up a closed pull request's previews, says
     nothing about the change: closing and reopening the pull request starts
     it on the head, where the reopened pull request's own runs can cancel it.
-    A file that cannot be read, or a workflow that also runs for other pull
-    request activity, is no such workflow: its run counts. A
-    pull_request_target run counts too, since GitHub runs the base branch's
-    file for it, which the head cannot change.
+    GitHub runs a pull_request workflow from the merge ref's file, which a
+    base branch that widened the workflow's types changes even when the head
+    did not, so both must say so. A file that cannot be read or is missing at
+    either, a workflow that also runs for other pull request activity, a run
+    with no pull request to read the merge ref of, and a pull_request_target
+    run, which GitHub starts from the base branch's file, count.
     """
     path = str(run.get("path") or "")
-    if run.get("event") != "pull_request" or not path.startswith(f"{WORKFLOWS_DIRECTORY}/"):
+    if run.get("event") != "pull_request" or number is None or not path.startswith(f"{WORKFLOWS_DIRECTORY}/"):
         return False
-    key = (repo, head, path)
-    if key not in CLOSE_ONLY:
-        try:
-            text = read_repo_file(gh, repo, path, head)
-        except Unreadable:
-            text = None
-        CLOSE_ONLY[key] = text is not None and event_types(text, "pull_request") == {"closed"}
-    return CLOSE_ONLY[key]
+    for ref in (head, f"refs/pull/{number}/merge"):
+        key = (repo, ref, path)
+        if key not in CLOSE_ONLY:
+            try:
+                text = read_repo_file(gh, repo, path, ref)
+            except Unreadable:
+                text = None
+            CLOSE_ONLY[key] = text is not None and event_types(text, "pull_request") == {"closed"}
+        if not CLOSE_ONLY[key]:
+            return False
+    return True
 
 
 def note_silence(
@@ -1949,12 +1954,12 @@ def stalled_reason(stalled: dict[str, Any], repo: str) -> str:
     unknown = dispatch.get("onCloseUnknown") or []
     if dispatch.get("fork"):
         known = "which workflows run when it closes was not read"
-    elif dispatch.get("unread"):
-        known = "a workflow file that could not be read, named below, may also run when it closes"
-    elif unknown:
-        known = f"whether {', '.join(unknown)} run when it closes could not be read from their files"
     else:
-        known = ""
+        known = "; ".join(part for part in (
+            "a workflow file that could not be read, named below, may also run when it closes"
+            if dispatch.get("unread") else "",
+            f"whether {', '.join(unknown)} run when it closes could not be read from their files" if unknown else "",
+        ) if part)
     if dispatch.get("onClose") or known:
         starts = (f"closing the pull request would also start {', '.join(dispatch['onClose'])}, which run when a pull "
                   "request closes" if dispatch.get("onClose") else "")

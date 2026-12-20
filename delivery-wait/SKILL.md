@@ -229,7 +229,8 @@ requires its own identity flags, which `--help` also lists:
     record and wait on it with `workflow-terminal`, or name the commit status
     it posts on your commit with `--check`. A `pull_request_target` run is
     recorded on the pull request's head and counts.
-  - A `pull_request` run of a workflow whose file at the head runs on
+  - A `pull_request` run of a workflow whose file, at the head and at the
+    pull request's merge ref, which GitHub runs it from, runs on
     `pull_request` only for the `closed` type, such as one that deletes a
     closed pull request's previews, says nothing about the change: closing and
     reopening the pull request starts it on the head, and the reopened pull

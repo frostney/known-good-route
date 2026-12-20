@@ -3918,6 +3918,35 @@ class WaitCommandsTest(unittest.TestCase):
         self.assertEqual((dispatch["onClose"], dispatch["onCloseUnknown"], dispatch["unread"]), ([], ["flow.yml"], []))
         self.assertIn("whether flow.yml run when it closes could not be read from their files", output["reason"])
         self.assertNotIn("no workflow runs when it closes", output["reason"])
+        # With a file it could not read as well, the reason still names the ones whose close types it could not tell.
+        self.reset_census()
+        self.silent_pull(
+            workflows=[workflow(1, "ci.yml"), workflow(2, "flow.yml"), workflow(3, "locked.yml")],
+            workflowFiles={".github/workflows/ci.yml": "on:\n  pull_request:\n  workflow_dispatch:\n",
+                           ".github/workflows/flow.yml": "on: {pull_request: {types: [closed]}}\n"},
+            forbiddenFiles=[".github/workflows/locked.yml"],
+        )
+        state = self.directory / "silent-locked.json"
+        self.census_wait("--state", str(state), deadline=self.short_deadline())
+        self.silent_since(state, 11)
+        _, output = self.census_wait("--state", str(state))
+        self.assertEqual(output["state"], "stalled", output["reason"])
+        self.assertIn("whether flow.yml run when it closes could not be read from their files", output["reason"])
+        self.assertIn("may also run when it closes", output["reason"])
+
+    def test_a_run_counts_when_the_merge_refs_workflow_runs_for_more_than_closing(self) -> None:
+        # GitHub runs pull_request from the merge ref's file: a base that widened the types decides, not the head.
+        ci = workflow_run(101, matrix_jobs(2), path=".github/workflows/ci.yml")
+        cleanup = workflow_run(102, [workflow_job(1021, "delete previews", conclusion="failure", run_id=102)],
+                               conclusion="failure", name="Preview cleanup", workflow_id=12, check_suite_id=1202,
+                               path=".github/workflows/preview-cleanup.yml")
+        head = {".github/workflows/ci.yml": "on: [push, pull_request]\n",
+                ".github/workflows/preview-cleanup.yml": "on:\n  pull_request:\n    types: [closed]\n"}
+        merged = {**head, ".github/workflows/preview-cleanup.yml": "on:\n  pull_request:\n    types: [closed, synchronize]\n"}
+        self.write_scenario(workflowFiles=head, workflowDirs={"refs/pull/7/merge": merged}, census=[census(ci, cleanup)])
+        _, output = self.census_wait()
+        self.assertEqual(output["state"], "changed", output["reason"])
+        self.assertIn("Preview cleanup", output["reason"])
 
     def test_a_run_whose_workflow_file_cannot_be_read_counts(self) -> None:
         ci = workflow_run(101, matrix_jobs(2), path=".github/workflows/ci.yml")
