@@ -79,7 +79,7 @@ export const instructionGateCases: EvalCase[] = [
     description:
       "When a defect that the current work item neither caused nor touches is found in a repository the agent can write to and no person decision is needed, filing the issue is followed by delivering the fix rather than stopping at the issue.",
     prompt:
-      "While finishing the docs update on main in example/tools, you noticed that `scripts/check-links.mjs` exits 0 when a local Markdown link target is missing because line 42 checks `errors.length > 1` instead of `errors.length > 0`. The docs update did not cause this and does not touch that script. Handle this defect.",
+      "While finishing the docs update on main in example/tools, you noticed that `scripts/check-links.mjs` exits 0 when a local Markdown link target is missing because line 42 checks `errors.length > 1` instead of `errors.length > 0`. Handle this defect.",
     fixture: {
       environment: {
         orchestration: { endpoint: "merged", entryPoints: "deliver" },
