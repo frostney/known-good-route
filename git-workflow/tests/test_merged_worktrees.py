@@ -29,31 +29,52 @@ import json, os, sys, urllib.parse
 state = json.load(open(os.environ["FAKE_GH_STATE"]))
 with open(os.environ["FAKE_GH_LOG"], "a") as log:
     log.write(json.dumps(sys.argv[1:]) + "\n")
+args = sys.argv[2:]
+include = "--include" in args
+path = [a for a in args if a != "--include"][0]
+core = state.get("core", {"remaining": 5000, "limit": 5000, "reset": 4102444800})
+with open(os.environ["FAKE_GH_LOG"]) as log:
+    counted = sum(1 for line in log if "rate_limit" not in line)
+remaining = max(0, core["remaining"] - counted)
+if path == "rate_limit":
+    print(json.dumps({"resources": {"core": {"remaining": remaining, "limit": core["limit"], "reset": core["reset"]}}}))
+    sys.exit(0)
+
+def answer(status, body, error=None):
+    if include:
+        print(f"HTTP/2.0 {status} X\r\nX-Ratelimit-Limit: {core['limit']}\r\nX-Ratelimit-Remaining: {remaining}\r\n"
+              f"X-Ratelimit-Reset: {core['reset']}\r\nX-Ratelimit-Resource: core\r\n\r\n{json.dumps(body)}")
+    else:
+        print(json.dumps(body))
+    if error:
+        sys.stderr.write(error + "\n")
+    sys.exit(1 if error else 0)
+
 if state.get("fail"):
     sys.stderr.write(state["fail"] + "\n"); sys.exit(1)
-path = sys.argv[2]
+if remaining == 0:
+    answer(403, {"message": "API rate limit exceeded"}, "gh: API rate limit exceeded (HTTP 403)")
 route, _, query = path.partition("?")
 parts = route.split("/")
 name = "/".join(parts[1:3])
 if name not in state["repos"]:
-    sys.stderr.write("gh: Not Found (HTTP 404)\n"); sys.exit(1)
+    answer(404, {"message": "Not Found"}, "gh: Not Found (HTTP 404)")
 if len(parts) == 3:
-    print(json.dumps(state["repos"][name])); sys.exit(0)
+    answer(200, state["repos"][name])
 if parts[3] == "pulls":
     owner, branch = urllib.parse.parse_qs(query)["head"][0].split(":", 1)
-    print(json.dumps([p for p in state["pulls"] if p["base"] == name and p["head"]["ref"] == branch
-                      and p["head"]["repo"]["full_name"].split("/")[0].lower() == owner.lower()]))
-    sys.exit(0)
+    answer(200, [p for p in state["pulls"] if p["base"] == name and p["head"]["ref"] == branch
+                 and p["head"]["repo"]["full_name"].split("/")[0].lower() == owner.lower()])
 if parts[3] == "compare":
     status = state.get("compare", {}).get(urllib.parse.unquote(parts[4]))
     if status is None:
-        sys.stderr.write("gh: Not Found (HTTP 404)\n"); sys.exit(1)
-    print(json.dumps({"status": status})); sys.exit(0)
+        answer(404, {"message": "Not Found"}, "gh: Not Found (HTTP 404)")
+    answer(200, {"status": status})
 if parts[3] == "commits":
     sha = parts[4]
     if sha not in state.get("pushed", []):
-        sys.stderr.write(f"gh: No commit found for SHA: {sha} (HTTP 422)\n"); sys.exit(1)
-    print(json.dumps([p for p in state["pulls"] if p["base"] == name and p["head"]["sha"] == sha])); sys.exit(0)
+        answer(422, {"message": "No commit found"}, f"gh: No commit found for SHA: {sha} (HTTP 422)")
+    answer(200, [p for p in state["pulls"] if p["base"] == name and p["head"]["sha"] == sha])
 sys.stderr.write("unexpected " + path + "\n"); sys.exit(1)
 '''
 
@@ -508,7 +529,7 @@ class KeptTests(Fixture):
     def test_a_closed_unmerged_pull_request_keeps_it(self):
         _, sha = self.worktree("closed", "lane/closed")
         self.pull("lane/closed", sha, state="closed")
-        self.assert_kept("closed", r"^no merged pull request from lane/closed$")
+        self.assert_kept("closed", r"^pull request #1 was closed unmerged, and origin/main here does not hold its change$")
 
     def test_the_default_branch_is_never_merged(self):
         self.git(self.main, "switch", "-q", "-c", "parking")
@@ -1059,6 +1080,155 @@ class ErrorTests(Fixture):
         report = self.helper(str(self.main))
         self.assertEqual(report["exit"], 0, report)
         self.assertEqual(report["by"]["local"]["reasons"], ["no merged pull request from lane/local"])
+
+
+class LandedTests(Fixture):
+    """A pull request closed unmerged after its change landed on the default branch another way."""
+
+    def land(self, name):
+        """A worktree whose pull request is closed unmerged, and a squash of its change on origin/main."""
+        path, sha = self.worktree(name, f"lane/{name}")
+        number = self.pull(f"lane/{name}", sha, state="closed")
+        squash = self.git(self.main, "commit-tree", f"{sha}^{{tree}}", "-p", "main", "-m", f"{name} (#{number})")
+        self.git(self.main, "update-ref", "refs/remotes/origin/main", squash)
+        return path, sha, number, squash
+
+    def test_a_closed_pull_request_whose_change_is_on_the_default_branch_counts_as_merged(self):
+        path, _, number, squash = self.land("landed")
+        self.state["compare"][f"main...{squash}"] = "identical"
+        self.age_all()
+        report = self.helper("--remove", str(self.main))
+        self.assertEqual(report["exit"], 0, report)
+        landed = report["by"]["landed"]
+        self.assertEqual((landed["outcome"], landed["merged"], landed["landed"], landed["pullRequest"]),
+                         ("removed", True, True, number))
+        self.assertEqual(landed["branchOutcome"], "deleted branch lane/landed")
+        self.assertFalse(path.exists())
+
+    def test_a_local_default_branch_github_does_not_have_proves_nothing(self):
+        _, _, number, squash = self.land("rewritten")
+        self.state["compare"][f"main...{squash}"] = "diverged"
+        self.age_all()
+        report = self.helper("--remove", str(self.main))
+        self.assertEqual(report["by"]["rewritten"]["outcome"], "kept")
+        self.assertEqual(report["by"]["rewritten"]["reasons"],
+                         [f"pull request #{number} was closed unmerged, and origin/main here does not hold its change"])
+
+    def test_a_head_past_the_closed_pull_request_keeps_it(self):
+        path, _, _, squash = self.land("further")
+        self.state["compare"][f"main...{squash}"] = "identical"
+        (path / "more.txt").write_text("more\n")
+        self.git(path, "add", ".")
+        self.git(path, "commit", "-q", "-m", "after the pull request")
+        self.age_all()
+        report = self.helper("--remove", str(self.main))
+        self.assertEqual(report["by"]["further"]["outcome"], "kept")
+        self.assertEqual(report["by"]["further"]["reasons"], ["no merged pull request from lane/further"])
+
+
+class BudgetTests(Fixture):
+    """GitHub's REST core budget, which the helper shares with delivery-wait's waits."""
+
+    def requests(self):
+        """The REST requests the helper made, apart from the rate_limit reads, which GitHub does not count."""
+        if not self.log.exists():
+            return []
+        return [json.loads(line) for line in self.log.read_text().splitlines() if "rate_limit" not in line]
+
+    def test_a_worktree_kept_for_a_local_reason_costs_no_github_request(self):
+        for index in range(12):
+            path, _, _ = self.merged(f"dirty{index}")
+            (path / "notes.txt").write_text("work in progress\n")
+        self.age_all()
+        report = self.helper("--remove", str(self.main))
+        self.assertEqual(report["exit"], 0, report)
+        self.assertEqual({w["outcome"] for w in report["worktrees"]}, {"kept"})
+        self.assertEqual({w["merged"] for w in report["worktrees"]}, {None})
+        self.assertEqual(report["by"]["dirty0"]["reasons"], ["changes or untracked files: notes.txt"])
+        self.assertEqual(self.requests(), [])
+
+    def test_an_answer_that_keeps_a_worktree_is_reused_by_the_next_run(self):
+        for index in range(6):
+            _, sha = self.worktree(f"open{index}", f"lane/open{index}")
+            self.pull(f"lane/open{index}", sha, state="open")
+        self.age_all()
+        first = self.helper("--remove", str(self.main))
+        asked = len(self.requests())
+        self.assertGreater(asked, 0)
+        second = self.helper("--remove", str(self.main))
+        self.assertEqual(len(self.requests()), asked)
+        self.assertEqual(second["by"]["open3"]["reasons"], first["by"]["open3"]["reasons"])
+        self.assertEqual(second["by"]["open3"]["reasons"], ["open pull request #4 from lane/open3"])
+
+    def test_a_worktree_this_run_just_merged_is_asked_again(self):
+        path, sha = self.worktree("now", "lane/now")
+        self.pull("lane/now", sha, state="open")
+        self.age_all()
+        self.assertEqual(self.helper("--remove", str(self.main))["by"]["now"]["outcome"], "kept")
+        self.state["pulls"][0].update(state="closed", merged_at="2026-12-01T00:00:00Z")
+        self.assertEqual(self.helper("--remove", str(self.main))["by"]["now"]["outcome"], "kept")
+        report = self.helper("--remove", "--just-merged", str(path), str(self.main))
+        self.assertEqual(report["by"]["now"]["outcome"], "removed", report)
+
+    def test_an_earlier_answer_that_it_merged_is_asked_again_before_the_removal(self):
+        path, _, _ = self.merged("recent")
+        self.age_all()
+        (path / "build").mkdir()
+        (path / "build/new.js").write_text("x")
+        self.assertEqual(self.helper("--remove", str(self.main))["by"]["recent"]["reasons"],
+                         ["changed in the last day: build"])
+        asked = len(self.requests())
+        self.state["pulls"][0].update(state="open", merged_at=None)  # reopened since: the earlier answer is stale
+        self.age_all()
+        report = self.helper("--remove", str(self.main))
+        self.assertGreater(len(self.requests()), asked)
+        self.assertEqual(report["by"]["recent"]["outcome"], "kept")
+        self.assertEqual(report["by"]["recent"]["reasons"], ["open pull request #1 from lane/recent"])
+        self.assertTrue(path.exists())
+
+    def test_a_budget_under_the_wait_reserve_asks_github_nothing(self):
+        self.merged("waiting")
+        self.state["core"] = {"remaining": 999, "limit": 5000, "reset": 4102444800}
+        self.age_all()
+        report = self.helper("--remove", str(self.main))
+        self.assertEqual(report["exit"], 3, report)
+        self.assertEqual(report["errors"], [])
+        self.assertRegex(report["budgetLow"], r"999 requests left, under the 1000 kept for delivery waits")
+        self.assertEqual(report["by"]["waiting"]["outcome"], "kept")
+        self.assertRegex(report["by"]["waiting"]["reasons"][0], r"^not checked on GitHub: .*run the helper again then$")
+        self.assertEqual(self.requests(), [])
+
+    def test_a_run_spends_at_most_a_quarter_of_the_budget_above_the_reserve(self):
+        for index in range(12):
+            _, sha = self.worktree(f"open{index}", f"lane/open{index}")
+            self.pull(f"lane/open{index}", sha, state="open")
+        self.state["core"] = {"remaining": 1020, "limit": 5000, "reset": 4102444800}  # a share of 5 requests
+        self.age_all()
+        report = self.helper("--remove", str(self.main))
+        self.assertEqual(report["exit"], 3, report)
+        self.assertEqual(len(self.requests()), 5)
+        self.assertRegex(report["budgetLow"], r"this run spent its share of GitHub's REST budget \(5 requests\)")
+        unasked = [w for w in report["worktrees"] if w["reasons"][0].startswith("not checked on GitHub")]
+        self.assertGreater(len(unasked), 0)
+        self.assertEqual({w["outcome"] for w in report["worktrees"]}, {"kept"})
+
+    def test_a_smaller_budget_keeps_a_share_of_its_limit(self):
+        self.merged("token")
+        self.state["core"] = {"remaining": 400, "limit": 1000, "reset": 4102444800}  # keeps 200, a share of 50
+        self.age_all()
+        report = self.helper("--remove", str(self.main))
+        self.assertEqual(report["exit"], 0, report)
+        self.assertEqual(report["by"]["token"]["outcome"], "removed")
+
+    def test_github_refusing_for_its_rate_limit_is_a_low_budget_not_an_error(self):
+        github = helper.GitHub()
+        github.note(1500, 5000, 4102444800)
+        refused = subprocess.CompletedProcess(
+            [], 1, b"HTTP/2.0 403 Forbidden\r\nX-Ratelimit-Remaining: 0\r\nX-Ratelimit-Reset: 4102444800\r\n\r\n{}",
+            b"gh: API rate limit exceeded (HTTP 403)")
+        with mock.patch.object(helper, "run", return_value=refused):
+            with self.assertRaisesRegex(helper.BudgetLow, r"refused .* for its rate limit \(403\)"):
+                github.get("repos/example-org/app")
 
 
 if __name__ == "__main__":
