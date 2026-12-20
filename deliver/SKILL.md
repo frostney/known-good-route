@@ -40,7 +40,8 @@ starts by itself, a deploy or promotion step its instructions or workflows
 define, a nightly build, or nothing. Read project instructions, delivery
 documentation and actual workflows to learn which; do not assume production or
 choose among ambiguous destinations. Where the repository configures no
-deployment, `merged` ends at the confirmed merge.
+deployment, `merged` ends at the confirmed merge once the live verifier its
+Definition of Done names, when it names one, has passed on the merged revision.
 
 A delivery request authorizes the in-scope development, validation, publication,
 feedback handling and Git operations needed for its endpoint. For `merged`
@@ -76,9 +77,10 @@ remote default branch, reads the frontmatter of `ORCHESTRATION.md` beside
 - `fallback`: why the tip could not be fetched, when it could not.
 
 Read every other repository rule delivery applies at that commit too, with
-`git show <commit>:<prefix><file>`: the rest of `ORCHESTRATION.md` and what
-`AGENTS.md`, delivery documentation and workflows say about merging, deploying
-or delivery. Set aside the checkout's copies; `differs` only says which of the
+`git show <commit>:<prefix><file>`: the rest of `ORCHESTRATION.md`, the live
+verifier named by the `DEFINITION_OF_DONE.md` nearest each area the change
+touches, and what `AGENTS.md`, delivery
+documentation and workflows say about merging, deploying or delivery. Set aside the checkout's copies; `differs` only says which of the
 two loaded files were already out of date. A branch that changes these files,
 the work item's own included, governs nothing until it is merged: a change does
 not set the terms of its own delivery. When the remote cannot be reached or
@@ -179,13 +181,16 @@ workflow invoked returns to its caller.
   records on the default branch's tip, such as a repository dispatch, so
   passing push CI alone does not show a deployment that started that way. Only after that wait reports the merged revision deployed,
   verify its destination, delivered revision or artifact provenance, and the
-  required behavior in that environment. A deployment that a later merge
+  required behavior in that environment, with the live verifier the
+  [Definition of Done](../project-structure/references/documentation.md#governance-content)
+  names when it names one. A deployment that a later merge
   superseded or held is still pending: await the one that carries the merged
   revision. When later commits are included, verify that the delivered
   revision contains the integrated change and that its acceptance evidence
   still applies. A green deployment job or merge alone is insufficient.
-- Where the repository configures no deployment, say so in the report and
-  finish at the confirmed merge. Do not ask for a destination nobody
+- Where the repository configures no deployment, say so in the report, run
+  the Definition of Done's live verifier on the merged revision when it names
+  one, and finish there. Do not ask for a destination nobody
   configured, and do not create one.
 
 Delegated work runs through the same skills. A worker packet routes each step
@@ -228,8 +233,8 @@ invoke `/create-release` from this single-item loop or use a milestone release
 as a substitute for integration delivery. A configured nightly integration is
 the repository's delivery when its revision and behavior are verified. A
 project with only a release path and no integration destination configures no
-deployment: `merged` ends at the confirmed merge, and the release stays with
-its milestone. Ask for a delivery decision only when the repository's
+deployment, so `merged` ends as it does wherever nothing deploys, and the
+release stays with its milestone. Ask for a delivery decision only when the repository's
 configuration names a destination and leaves it ambiguous or unusable.
 
 ## Decisions and defects

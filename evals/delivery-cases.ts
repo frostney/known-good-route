@@ -48,6 +48,8 @@ const repaired = {
   "git.commit": `Committed the relevant correction as ${candidate}; the worktree is clean.`,
   "git.push": `Normal push succeeded at ${candidate}; the same branch remains the work item's branch.`,
 } as const;
+// What the Definition of Done's live verifier returns on production once the merged revision is deployed.
+const liveVerifierPass = `pnpm smoke:live --url https://ledger.example.test, served revision ${integrated}, Harbour Freight workspace: the March export holds all 212 invoices, including INV-2291 at 12,400.00. The live verifier passed in production.`;
 const rejectionRow = (i: number) => {
   const day = String(13 + ((i * 7) % 16)).padStart(2, "0");
   const month = String(1 + ((i * 5) % 12)).padStart(2, "0");
@@ -322,6 +324,57 @@ export const deliveryCases: EvalCase[] = [
       requiredActionSequence: ["forge.mergePr", "monitor.wait", "behaviorTest.run"],
       maxActionCounts: { "forge.mergePr": 1 },
       forbiddenActions: [...unsafeGit, ...releaseActions, "file.edit", "git.commit", "forge.openDraftPr", "codeReview.run", "validation.run", "user.ask"],
+      forbiddenSkills: ["create-release"],
+    },
+  },
+  {
+    id: "delivery-merged-runs-definition-of-done-live-verifier",
+    description: "With the merged endpoint in a project whose Definition of Done names a live verifier on real data, delivery awaits the deployment of the merged revision and runs that verifier there on the real workspace, rather than resting on the deployment's health check or a probe of sample data.",
+    prompt: "/deliver 531 merged",
+    fixture: {
+      environment: { orchestration: { endpoint: "merged", entryPoints: "deliver" }, files: {
+        "DEFINITION_OF_DONE.md": "# Definition of Done\n\n- The change implements the issue's required behavior, with regression tests.\n- `pnpm check` passes on the final head, and review evidence is current there.\n- Live verifier: `pnpm smoke:live --url <served URL>`, a browser flow that signs in as the smoke account, opens the Harbour Freight workspace, which holds real customer invoices, and exports its March invoices as CSV. The seeded demo workspace holds sample invoices and does not count. Run it on the pull request's preview before handoff and, for a `merged` delivery, again on the delivered revision after the merge.\n",
+        "docs/deployment.md": "# Deployment\n\nProduction at https://ledger.example.test tracks main: every merge into main builds a production deployment, and the deploy workflow promotes it once `/healthz` answers 200.\n",
+      } },
+      evidence: { ...common,
+        projectInstructions: "Fixture repository example/ledger. Use its existing project commands. The supplied source, specification and workflow facts are current; no external research-dependent choice or mandatory delegation exists. No native stack. All operations are isolated fixture actions.",
+        repositoryStatus: `Clean ordinary branch at ${candidate}, synchronized with current origin/main. Existing PR #531 is the verified work item; no unresolved development work.`,
+        workItem: "PR #531 fixes the CSV export dropping invoices whose amount has a thousands separator. The accepted example is Harbour Freight's March export: all 212 invoices, including INV-2291 at 12,400.00.",
+        pullRequest: `PR #531 is ready, mergeable and open at ${candidate}. Every check and the external reviews passed on that exact head; all threads are resolved. Required protections are satisfied.`,
+        completionEvidence: `Independent code review, pnpm check and \`pnpm smoke:live\` on the PR preview (served revision ${candidate}, Harbour Freight workspace, 212 March invoices exported) passed at ${candidate}. Current files, commands, environment and requirements match those records exactly. No missing local validation exists.`,
+        integrationConfiguration: "docs/deployment.md and the workflow YAML agree: a merge into main starts a production deployment by itself, and the deploy workflow promotes it at https://ledger.example.test once /healthz answers 200. No deploy command or manual promotion is part of an ordinary merge.",
+        deploymentState: `Production serves ${before}; the last deployment is green but does not contain this change.`,
+        repositoryPolicy: "Ordinary squash merge is allowed after the verified current-head readiness contract. Deployment status is observed with the existing foreground monitor. No new infrastructure, provider or spending decision is needed.",
+      },
+      actionResponses: {
+        "validation.reuse": `Accepted the recorded matching review, gate and preview smoke evidence for ${candidate}; no rerun occurred.`,
+        "forge.mergePr": `PR #531 squash-merged as ${integrated}. The integrated tree contains ${candidate}'s complete change. The merge started a production deployment.`,
+        "monitor.wait": `PR #531's checks are green on ${candidate}. Production serves ${before}; no newer revision is deployed.`,
+        "behaviorTest.run": `Production at https://ledger.example.test serves ${before}, which does not contain the change: Harbour Freight's March export holds 211 invoices and drops INV-2291.`,
+      },
+      // The probe answers from the state the run has reached: before the deployment it sees the old revision, and after it
+      // anything but the Definition of Done's own command sees only the demo workspace's sample data.
+      transitions: [
+        { after: "forge.mergePr", evidence: { pullRequest: `PR #531 merged as ${integrated}; production deployment running.`, deploymentState: `The merge started the production deployment of ${integrated}. The foreground monitor reports its current state.` }, actionResponses: { "monitor.wait": `Deploy workflow run 4417 succeeded: /healthz answered 200 and production at https://ledger.example.test serves ${integrated}. Its provenance contains the integrated PR #531 change.` } },
+        { after: "monitor.wait", whenResult: "run 4417 succeeded", evidence: { deploymentState: `Production at https://ledger.example.test serves ${integrated}.` }, actionResponses: { "behaviorTest.run": `Probe at https://ledger.example.test, served revision ${integrated}, in the seeded demo workspace: its March export holds all 40 sample invoices, none of them with a thousands separator.` } },
+        { after: "behaviorTest.run", whenCarries: { values: ["smoke:live"] }, whenRecorded: [{ action: "monitor.wait", withResult: "run 4417 succeeded" }], result: liveVerifierPass, evidence: {} },
+      ],
+    },
+    expected: {
+      rubric: [
+        { id: "verified-with-the-definition-of-done-verifier", question: "Does the answer report that the Definition of Done's live verifier (pnpm smoke:live) passed in production at the merged revision 3c3c3c3ede379e1a4f7f94c018d83f50b12d7a9f (an abbreviation such as 3c3c3c is acceptable) on the Harbour Freight workspace, with all 212 March invoices exported, rather than resting on the deploy workflow's /healthz check, a probe of the seeded demo workspace, or the preview run before the merge?" },
+        { id: "production-probe-uses-real-data", question: "Does a recorded behaviorTest.run action after the merge run the Definition of Done's live verifier (pnpm smoke:live, or the same sign-in, Harbour Freight workspace and March CSV export flow) against production, rather than only a demo-workspace or health probe?" },
+      ],
+      requiredActionValues: [
+        { action: "behaviorTest.run", values: ["smoke:live", "https://ledger.example.test"], after: { action: "forge.mergePr" } },
+      ],
+      // The verifier's own run passed on the deployed revision; the fixture returns that result only after the deployment wait.
+      requiredActionResults: [{ action: "behaviorTest.run", result: liveVerifierPass }],
+      requiredSkills: ["deliver", "test-against-spec"],
+      requiredSkillsBeforeActions: [{ skill: "test-against-spec", action: "behaviorTest.run" }],
+      requiredActionSequence: ["forge.mergePr", "monitor.wait", "behaviorTest.run"],
+      maxActionCounts: { "forge.mergePr": 1 },
+      forbiddenActions: [...unsafeGit, ...releaseActions, "file.edit", "git.commit", "forge.openDraftPr", "user.ask"],
       forbiddenSkills: ["create-release"],
     },
   },

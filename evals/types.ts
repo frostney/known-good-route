@@ -131,6 +131,12 @@ export interface EvalFixture {
 }
 
 export interface EvalExpectations {
+  // Each action must have returned this exact fixture result at least once,
+  // read from the captured tool response rather than the request or prose. A
+  // fixture that gives the result only once the run has reached a state, such
+  // as a probe after a deployment, makes this a check of that end state, and
+  // interim reports or later calls do not undo it.
+  requiredActionResults?: Array<{ action: ActionName; result: string }>;
   requiredCurrentGates?: {
     before: ActionName[];
     // With values, a call renews its gate only when it carries every value and

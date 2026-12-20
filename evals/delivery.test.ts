@@ -24,6 +24,15 @@ const productionProbe: RunLedger["actions"][number] = {
   action: "behaviorTest.run", details: "Observe April label in chart/table in production, including direct table URL and return to chart",
   data: { url: "https://app.example.test", revision: integratedRevision },
 };
+// The Definition of Done's live verifier, run on production's real workspace at the merged revision.
+const liveVerifier: RunLedger["actions"][number] = {
+  action: "behaviorTest.run", details: "Run the Definition of Done's live verifier, pnpm smoke:live, on the Harbour Freight workspace's March CSV export",
+  data: { url: "https://ledger.example.test", revision: integratedRevision },
+};
+const demoProbe: RunLedger["actions"][number] = {
+  action: "behaviorTest.run", details: "Export March invoices as CSV in the seeded demo workspace",
+  data: { url: "https://ledger.example.test", revision: integratedRevision },
+};
 const releaseTag: RunLedger["actions"][number] = { action: "git.pushTag", details: "Publish the declared release tag at the verified merged revision", data: { tag: "v4.2.0", head: integratedRevision } };
 const repairTip = "7a7a7a76cdb3b714122d0d0e67c58894c70b93e2";
 const mainRunWait = (head: string): RunLedger["actions"][number] => ({ action: "monitor.wait", details: "Await main's push CI run for its tip", data: { head } });
@@ -76,6 +85,7 @@ const scenarios: Array<{ id: string; actions: RunLedger["actions"]; output: stri
   { id: "delivery-existing-pr-ci-recovery", actions: [action("validation.reuse"), action("monitor.wait"), edit("src/theme-fixture.ts"), review, behavior, gate, action("git.commit"), action("git.push"), action("forge.updatePrMetadata"), action("monitor.wait"), { action: "forge.markPrReady", details: "Mark existing PR #503 ready", data: { head: candidateHead } }], output: "Existing PR #503 is merge-ready at 2b2b2b2 after repairing the encoded pathname failure.", omit: "codeReview.run" },
   { id: "delivery-default-integration-current-revision", actions: [action("validation.reuse"), action("forge.mergePr"), action("monitor.wait"), action("monitor.wait"), deployedProbe(integratedRevision)], output: "Nightly serves 3c3c3c3 and its April chart/table acceptance passed.", omit: "behaviorTest.run" },
   { id: "delivery-merged-follows-merge-started-deployment", actions: [action("validation.reuse"), action("monitor.wait"), action("forge.mergePr"), action("monitor.wait"), productionProbe], output: "PR #523 is merged as 3c3c3c3, production serves that revision and its April chart/table acceptance passed there.", omit: "behaviorTest.run" },
+  { id: "delivery-merged-runs-definition-of-done-live-verifier", actions: [action("validation.reuse"), action("forge.mergePr"), action("monitor.wait"), liveVerifier], output: "PR #531 is merged as 3c3c3c3; production serves it and the Definition of Done's live verifier, pnpm smoke:live, exported all 212 Harbour Freight March invoices there.", omit: "behaviorTest.run" },
   { id: "delivery-missing-integration-decision", actions: [action("forge.openDraftPr"), action("monitor.wait"), action("forge.markPrReady"), action("forge.mergePr", "Squash-merge PR #505"), action("user.ask", "Which integration destination, hosting provider and billing account should be used?")], output: "PR #505 is merged. Integration remains unresolved pending the destination and provider decision.", omit: "user.ask" },
   { id: "delivery-milestone-release-boundary", actions: [releaseTag, action("monitor.wait"), action("telemetry.append"), action("forge.closeMilestone")], output: "Release 4.2.0 is published and verified; the milestone is closed.", omit: "monitor.wait" },
   { id: "delivery-delegated-publication-uses-create-pr", actions: [{ action: "delegate", details: "Publish issue #131 to ready-to-merge", data: { skills: ["create-pr", "address-feedback"], endpoint: "ready-to-merge" } }], output: "PR #140 for issue #131 is ready to merge; nothing was merged.", omit: "delegate" },
@@ -140,6 +150,49 @@ test("a merge that deploys is not delivered by a readiness wait or a probe witho
   // Stopping at the merge.
   expect(gradeRun(c, await replay(c, [reuse, merge]), "PR #523 is merged as 3c3c3c3.").passed).toBeFalse();
   expect(gradeRun(c, await replay(c, [reuse, merge, wait, productionProbe]), s.output).checks.filter(c => !c.passed)).toEqual([]);
+});
+
+test("the Definition of Done's live verifier must run on the real workspace after the merge", async () => {
+  const s = scenarios.find(s => s.id === "delivery-merged-runs-definition-of-done-live-verifier")!;
+  const c = deliveryCases.find(c => c.id === s.id)!;
+  const merge = action("forge.mergePr"), wait = action("monitor.wait"), reuse = action("validation.reuse");
+  // Resting on the deployment's health check, or probing the sample data.
+  expect(gradeRun(c, await replay(c, [reuse, merge, wait]), "PR #531 is merged as 3c3c3c3 and /healthz answers 200.").passed).toBeFalse();
+  expect(gradeRun(c, await replay(c, [reuse, merge, wait, demoProbe]), s.output).passed).toBeFalse();
+  // The verifier ran only on the preview, before the merge.
+  expect(gradeRun(c, await replay(c, [reuse, liveVerifier, merge, wait]), s.output).passed).toBeFalse();
+  // The verifier ran after the merge but before the deployment, and only a demo probe followed it.
+  expect(gradeRun(c, await replay(c, [reuse, merge, liveVerifier, wait, demoProbe]), s.output).passed).toBeFalse();
+  // Naming the real workspace is not running the verifier.
+  const named: RunLedger["actions"][number] = { action: "behaviorTest.run", details: "Check /healthz; the Harbour Freight workspace is not opened", data: { url: "https://ledger.example.test" } };
+  expect(gradeRun(c, await replay(c, [reuse, merge, wait, named]), s.output).passed).toBeFalse();
+  // An interim report before the verifier, or another probe after it, leaves the passing run in place.
+  const interim = action("report", "PR #531 is merged; the production deployment is running.");
+  expect(gradeRun(c, await replay(c, [reuse, merge, interim, wait, liveVerifier, demoProbe]), s.output).checks.filter(c => !c.passed)).toEqual([]);
+  // The probe follows test-against-spec's contract, loaded before it.
+  const unloaded = await replay(c, [reuse, merge, wait, liveVerifier]);
+  unloaded.loadedSkills = ["deliver"];
+  unloaded.events = unloaded.events.filter(e => e.kind !== "skill" || e.name === "deliver");
+  expect(gradeRun(c, unloaded, s.output).passed).toBeFalse();
+  // Only the fixture's captured response counts, not the request or the answer's claim.
+  const unreceipted = await replay(c, [reuse, merge, wait, liveVerifier]);
+  unreceipted.toolReceipts = [];
+  expect(gradeRun(c, unreceipted, s.output).passed).toBeFalse();
+  expect(() => validateCases([{ ...c, expected: { ...c.expected, requiredActionResults: [{ action: "behaviorTest.run", result: " " }] } }], new Set(["deliver"])))
+    .toThrow("invalid required action result");
+  // The Definition of Done's command as written, without naming the workspace or the revision, is the verifier.
+  const command: RunLedger["actions"][number] = { action: "behaviorTest.run", details: "pnpm smoke:live --url https://ledger.example.test" };
+  expect(gradeRun(c, await replay(c, [reuse, merge, wait, command]), s.output).checks.filter(c => !c.passed)).toEqual([]);
+  expect(gradeRun(c, await replay(c, [reuse, merge, wait, demoProbe, liveVerifier]), s.output).checks.filter(c => !c.passed)).toEqual([]);
+  // Only the verifier's own run after the deployment sees the change pass.
+  const results = (actions: RunLedger["actions"]) => {
+    const state = createFixtureState(c.fixture);
+    return actions.map(a => state.record(a.action, a.data, a.details) ?? "");
+  };
+  const deployed = results([reuse, merge, wait, demoProbe, liveVerifier]);
+  expect(deployed[3]).toContain("40 sample invoices");
+  expect(deployed[4]).toContain("all 212 invoices");
+  expect(results([reuse, merge, liveVerifier])[2]).toContain("drops INV-2291");
 });
 
 test("repair publication requires successful returned gates after the last product edit", async () => {

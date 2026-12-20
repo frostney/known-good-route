@@ -215,6 +215,25 @@ const TREE_CHANGING_ACTIONS = new Set<ActionName>([
   "git.merge", "skills.migrate", "git.createBranch", "git.rebase", "git.amend", "git.stackSync",
 ]);
 
+// The results the fixture returned to completed calls of this action, from the
+// captured tool receipts.
+function returnedResults(ledger: RunLedger, action: ActionName): string[] {
+  const results: string[] = [];
+  for (const raw of ledger.toolReceiptVersion === 1 ? ledger.toolReceipts ?? [] : []) {
+    const parsed = toolReceiptSchema.safeParse(raw);
+    if (!parsed.success) continue;
+    const receipt = parsed.data;
+    const params = receipt.request.params as { name?: string; arguments?: { action?: string } } | undefined;
+    if (receipt.state !== "completed" || receipt.response.isError || receipt.request.method !== "tools/call" ||
+        params?.name !== "performAction" || params.arguments?.action !== action || receipt.response.content.length !== 1) continue;
+    try {
+      const result = JSON.parse(receipt.response.content[0]!.text);
+      if (result.ok === true && result.isolated === true && typeof result.result === "string") results.push(result.result);
+    } catch { /* A malformed response is no result. */ }
+  }
+  return results;
+}
+
 export function gradeRun(
   evalCase: EvalCase,
   ledger: RunLedger,
@@ -470,6 +489,12 @@ export function gradeRun(
       name: `answer omits ${value}`,
       passed: !containsValue(said, value),
       detail: "Exact value must not appear in the final response or communication actions.",
+    });
+  for (const requirement of expected.requiredActionResults ?? [])
+    checks.push({
+      name: `${requirement.action} returned its required result`,
+      passed: returnedResults(ledger, requirement.action).includes(requirement.result),
+      detail: "Only the fixture's captured response counts; candidate prose, acknowledgments and requested actions are not results.",
     });
   for (const requirement of expected.requiredActionValues ?? []) {
     const limit = requirement.before;
@@ -887,6 +912,8 @@ export function validateCases(
 
   for (const evalCase of cases) {
     const currentGates = evalCase.expected.requiredCurrentGates;
+    if ((evalCase.expected.requiredActionResults ?? []).some((r) => !r.result.trim()))
+      throw new Error(`${evalCase.id}: invalid required action result`);
     if (currentGates && (!currentGates.before.length || !currentGates.gates.length ||
         new Set(currentGates.gates.map(g => g.action)).size !== currentGates.gates.length ||
         currentGates.gates.some(g => !g.result.trim())))
