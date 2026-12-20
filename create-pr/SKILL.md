@@ -183,8 +183,10 @@ readiness. Recording a walkthrough does not replace behavior testing.
     duplicate run, not a failure of the change: rerun a run it names with
     the command it gives and wait again on the same head, one rerun at a
     time. A `stalled` result means GitHub started no workflow for the head
-    and never computed the PR's mergeability: close and reopen the PR, which
-    sends the event its workflows start from, and wait again on the same head.
+    and never computed the PR's mergeability: retrigger it as
+    `delivery-wait`'s [results](../delivery-wait/SKILL.md#results) say, by
+    closing and reopening the PR unless a workflow that runs on its closing
+    makes a new commit the remedy, and wait again on the head that gives.
     Handle a `no-checks` result as
     [pr-readiness](../address-feedback/references/pr-readiness.md) says.
     A workflow run dispatched with `workflow_dispatch` is an early signal
@@ -215,10 +217,10 @@ readiness. Recording a walkthrough does not replace behavior testing.
     required context passed means a required review is missing, which is
     `/address-feedback`'s to obtain, so hand the PR on; `BLOCKED` with a
     required context still expected is not ready, so approve a held run or
-    close and reopen the PR. `UNKNOWN` is read again until GitHub computes it
-    (or close and reopen the PR if it remains `UNKNOWN`). Return every affected
-    URL and linked issue, native stack
-    order when applicable, final states, metadata changes, supplied completion
+    retrigger it as for `stalled`. `UNKNOWN` is read again until GitHub
+    computes it (or retrigger it as for `stalled` if it remains `UNKNOWN`).
+    Return every affected URL and linked issue, native stack order when
+    applicable, final states, metadata changes, supplied completion
     evidence, what the publication guard rewrote, and observed readiness and CI
     evidence. Include incomplete walkthrough requirements and actionable
     remedies, even when the PR is ready. Started directly, continue under the

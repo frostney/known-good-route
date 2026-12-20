@@ -644,7 +644,8 @@ def pr_merge_block(observation: dict[str, Any]) -> tuple[str, str] | None:
             "waiting",
             "GitHub has not computed the pull request's mergeability; "
             "a workflow_dispatch run does not clear it — if it stays unknown, "
-            "close and reopen the pull request so GitHub recomputes mergeability and starts pull_request workflows",
+            "close and reopen the pull request so GitHub recomputes mergeability and starts pull_request workflows, "
+            "unless a workflow that runs when it closes would undo work it still needs: then push a new commit",
         )
     return None
 
@@ -891,6 +892,79 @@ def workflow_events(text: str) -> set[str] | None:
     return set()
 
 
+# The activity types a pull_request or pull_request_target trigger runs for when it names none.
+DEFAULT_PULL_REQUEST_TYPES = frozenset({"opened", "synchronize", "reopened"})
+PULL_REQUEST_EVENTS = ("pull_request", "pull_request_target")
+
+
+def event_types(text: str, event: str) -> set[str] | None:
+    """The activity types EVENT, one of PULL_REQUEST_EVENTS, starts a workflow file's run for.
+
+    Read from the `types:` under EVENT in the top-level `on:`; the default
+    types when EVENT names none, and an empty set when the workflow does not
+    run on EVENT. None when the file is in a form read no further, as for
+    workflow_events, or EVENT's `types:` is.
+    """
+    events = workflow_events(text)
+    if events is None:
+        return None
+    if event not in events:
+        return set()
+    unquote = lambda value: value.strip().strip("'\"").strip()
+    items = lambda value: {unquote(item) for item in value.strip("[]").split(",") if unquote(item)}
+    lines = [re.sub(r"(^|\s)#.*$", "", line).rstrip() for line in text.lstrip("\ufeff").splitlines()]
+    start = next((i for i, line in enumerate(lines) if re.match(r"""^(?:on|"on"|'on'|true)\s*:""", line)), None)
+    if start is None:
+        return None
+    value = lines[start].split(":", 1)[1].strip()
+    if value.startswith("{"):
+        return None if "types" in value else set(DEFAULT_PULL_REQUEST_TYPES)
+    if value:
+        return set(DEFAULT_PULL_REQUEST_TYPES)  # a scalar or flow list names events only
+    body = []
+    for line in lines[start + 1:]:
+        if line.strip() and not line[0].isspace():
+            break
+        body.append(line)
+    indent = min((len(line) - len(line.lstrip()) for line in body if line.strip()), default=0)
+    found = next((i for i, line in enumerate(body) if len(line) - len(line.lstrip()) == indent
+                  and re.match(rf"""^\s*['"]?{re.escape(event)}['"]?\s*:(.*)$""", line)), None)
+    if found is None:
+        return None
+    rest = body[found].split(":", 1)[1].strip()
+    if rest:
+        match = re.search(r"\btypes\s*:\s*(\[[^\]]*\]|[^,}]+)", rest) if rest.startswith("{") else None
+        if rest.startswith("{") and "types" in rest and not match:
+            return None
+        return items(match.group(1)) if match else set(DEFAULT_PULL_REQUEST_TYPES)
+    children = []
+    for line in body[found + 1:]:
+        if line.strip() and len(line) - len(line.lstrip()) <= indent:
+            break
+        children.append(line)
+    depth = min((len(line) - len(line.lstrip()) for line in children if line.strip()), default=0)
+    for index, line in enumerate(children):
+        match = re.match(r"""^\s*['"]?types['"]?\s*:(.*)$""", line)
+        if not match or len(line) - len(line.lstrip()) != depth:
+            continue
+        inline = match.group(1).strip()
+        if inline.startswith("[") and not inline.endswith("]"):
+            return None
+        if inline:
+            return items(inline)
+        listed = set()
+        for item in children[index + 1:]:
+            if item.strip() and len(item) - len(item.lstrip()) < depth:
+                break
+            entry = re.match(r"^\s*-\s+(.+)$", item)
+            if entry:
+                listed.add(unquote(entry.group(1)))
+            elif item.strip() and len(item) - len(item.lstrip()) <= depth:
+                break
+        return listed
+    return set(DEFAULT_PULL_REQUEST_TYPES)
+
+
 class Unreadable(Exception):
     """A repository file that exists, or may, but could not be read."""
 
@@ -921,11 +995,14 @@ def dispatchable_workflows(gh: Gh, repo: str, head: str, branch: str | None) -> 
 
     They are candidates, not commands: a workflow's dispatch can do more than
     its pull request run, such as deploying, which a workflow file does not say.
+    `onClose` lists the workflows a pull request's closing starts, through
+    pull_request or pull_request_target with the `closed` type, which closing
+    and reopening it would run.
     """
     if branch is None:
-        return {"branch": None, "candidates": [], "notDispatchable": [], "unread": [], "fork": True}
+        return {"branch": None, "candidates": [], "notDispatchable": [], "unread": [], "fork": True, "onClose": []}
     workflows = rest_census(gh.rest_pages(f"repos/{repo}/actions/workflows?per_page=100"), "workflows", "workflow")
-    candidates, others, unread = [], [], []
+    candidates, others, unread, on_close = [], [], [], []
     for workflow in workflows:
         path = str(workflow.get("path") or "")
         if workflow.get("state") != "active" or not path.startswith(f"{WORKFLOWS_DIRECTORY}/"):
@@ -942,13 +1019,17 @@ def dispatchable_workflows(gh: Gh, repo: str, head: str, branch: str | None) -> 
             # head it runs for nothing there.
             continue
         events = workflow_events(text)
-        if events is None:
+        types = [event_types(text, event) for event in PULL_REQUEST_EVENTS]
+        if events is None or None in types:
             unread.append(file)
             continue
+        if any("closed" in found for found in types if found):
+            on_close.append(file)
         if "pull_request" not in events:
             continue
         (candidates if "workflow_dispatch" in events else others).append(file)
-    return {"branch": branch, "candidates": candidates, "notDispatchable": others, "unread": unread, "fork": False}
+    return {"branch": branch, "candidates": candidates, "notDispatchable": others, "unread": unread, "fork": False,
+            "onClose": on_close}
 
 
 # Events that never start a run GitHub records on the head itself:
@@ -1398,11 +1479,14 @@ def workflow_census(
     for run in runs:
         if run.get("head_sha") != head:
             raise WaitError(f"workflow run {run['id']} is for head {run.get('head_sha')}, not {head}")
-        if run.get("event") in UNBOUND_EVENTS:
+        closing = run.get("event") in PULL_REQUEST_EVENTS and not passed_run(run) and runs_only_on_close(
+            gh, repo, head, str(run.get("path") or ""), str(run.get("event")))
+        if run.get("event") in UNBOUND_EVENTS or closing:
             observation["unboundRuns"].append({
                 "id": run["id"],
                 "name": run.get("name"),
                 "event": run.get("event"),
+                **({"closeEvent": True} if closing else {}),
                 "checkSuiteId": run.get("check_suite_id"),
                 "runStartedAt": run.get("run_started_at"),
                 "status": run.get("status"),
@@ -1457,6 +1541,37 @@ def workflow_census(
     mark_cancelled_duplicates(observation["runs"], repo, number)
     mark_restarting_runs(observation, restarting)
     return observation
+
+
+def passed_run(run: dict[str, Any]) -> bool:
+    return run.get("status") == "completed" and run.get("conclusion") in ("success", "skipped", "neutral")
+
+
+# Whether a workflow file at a head runs on an event only when a pull request closes, by (repository, head, path, event).
+CLOSE_ONLY: dict[tuple[str, str, str, str], bool] = {}
+
+
+def runs_only_on_close(gh: Gh, repo: str, head: str, path: str, event: str) -> bool:
+    """Whether the workflow file at PATH runs on EVENT, one of PULL_REQUEST_EVENTS, only when a pull request
+    closes, read at HEAD once a process.
+
+    Such a run, as from cleaning up a closed pull request's previews, says
+    nothing about the change: closing and reopening the pull request starts
+    it on the head, where the reopened pull request's own runs can cancel it.
+    A file that cannot be read, or a workflow that also runs for other pull
+    request activity, is no such workflow: its run counts. The census asks
+    only about a run that has not passed, since a passed one counts either way.
+    """
+    key = (repo, head, path, event)
+    if key not in CLOSE_ONLY:
+        text = None
+        if path.startswith(f"{WORKFLOWS_DIRECTORY}/"):
+            try:
+                text = read_repo_file(gh, repo, path, head)
+            except Unreadable:
+                pass
+        CLOSE_ONLY[key] = text is not None and event_types(text, event) == {"closed"}
+    return CLOSE_ONLY[key]
 
 
 def note_silence(
@@ -1774,10 +1889,20 @@ def stalled_reason(stalled: dict[str, Any], repo: str) -> str:
         f"GitHub has started no workflow run for the head since {stalled['since']} and has not computed the "
         "pull request's mergeability, so it has not sent the pull_request event its workflows start from"
     )
-    reason += (
-        f"; close and reopen the pull request (`gh pr close <number> --repo {repo}`, then `gh pr reopen <number> "
-        f"--repo {repo}`), which sends that event, and wait again on the same head"
-    )
+    if dispatch.get("onClose"):
+        reason += (
+            f"; closing the pull request would also start {', '.join(dispatch['onClose'])}, which run when a pull "
+            "request closes: read what each does before closing it, and when one does work the pull request still "
+            "needs, such as deleting its previews, prefer a remedy that sends no closed event, such as a new commit "
+            "pushed through the publication path, which sends synchronize, then wait on the new head; otherwise "
+            f"close and reopen it (`gh pr close <number> --repo {repo}`, then `gh pr reopen <number> --repo {repo}`), "
+            "which sends that event, and wait again on the same head"
+        )
+    else:
+        reason += (
+            f"; close and reopen the pull request (`gh pr close <number> --repo {repo}`, then `gh pr reopen <number> "
+            f"--repo {repo}`), which sends that event, and wait again on the same head; no workflow runs when it closes"
+        )
     if dispatch.get("fork"):
         reason += "; the head's branch is in a fork, where this repository cannot start a workflow by hand"
     elif dispatch["candidates"]:
@@ -2051,10 +2176,15 @@ class WorkflowCensusGate:
             return "waiting", f"all {summary} succeeded in this snapshot; only wait can confirm the census is stable"
         if not self.stable(observation):
             return "waiting", f"all {summary} succeeded; confirming the census is stable"
-        unbound = observation.get("unboundRuns") or []
+        unbound = [run for run in observation.get("unboundRuns") or [] if not run.get("closeEvent")]
+        closing = [run for run in observation.get("unboundRuns") or [] if run.get("closeEvent")]
         uncounted = (
             f"; {len(unbound)} runs of events GitHub records on the default branch's latest commit "
             "were not counted (unboundRuns)" if unbound else ""
+        ) + (
+            f"; {len(closing)} runs of workflows that run only when a pull request closes, "
+            f"{', '.join(sorted({str(run.get('name')) for run in closing}))}, were not counted (unboundRuns, closeEvent)"
+            if closing else ""
         )
         lagged = (
             f"; GitHub's run listing for the head left out {len(lag['readById'])} runs, "

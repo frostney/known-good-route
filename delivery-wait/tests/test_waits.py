@@ -435,11 +435,13 @@ def workflow_run(
     pull_requests: list[int] | None = None,
     created_at: str = "2026-08-12T08:00:00Z",
     updated_at: str = "2026-08-12T08:05:00Z",
+    path: str | None = None,
 ) -> dict:
     return {
         "run": {
             "id": run_id,
             "name": name,
+            **({"path": path} if path is not None else {}),
             **({"workflow_id": workflow_id} if workflow_id is not None else {}),
             **({"check_suite_id": check_suite_id} if check_suite_id is not None else {}),
             "event": event,
@@ -3761,7 +3763,9 @@ class WaitCommandsTest(unittest.TestCase):
         self.assertEqual(output["state"], "stalled", output["reason"])
         self.assertEqual(output["observation"]["noRuns"]["dispatch"], {
             "branch": "layer-4", "candidates": ["ci.yml", "runtime.yml"], "notDispatchable": ["bench.yml", "docs.yml"], "unread": [], "fork": False,
+            "onClose": [],
         })
+        self.assertIn("no workflow runs when it closes", output["reason"])
         self.assertIn("has not computed the pull request's mergeability", output["reason"])
         self.assertIn("take workflow_dispatch are ci.yml, runtime.yml", output["reason"])
         self.assertIn("`gh workflow run FILE --repo owner/repo --ref layer-4`", output["reason"])
@@ -3781,6 +3785,52 @@ class WaitCommandsTest(unittest.TestCase):
         # An inspection keeps no checkpoint, so it does not claim to know since when.
         self.assertNotIn(" since ", inspected["reason"])
         self.assertNotIn("since", inspected["observation"]["noRuns"])
+
+    def test_a_stall_names_the_workflows_closing_the_pull_request_would_start(self) -> None:
+        workflow = lambda id, name: {"id": id, "name": name, "path": f".github/workflows/{name}", "state": "active"}
+        self.silent_pull(
+            workflows=[workflow(1, "ci.yml"), workflow(2, "preview-cleanup.yml"), workflow(3, "label.yml")],
+            workflowFiles={
+                ".github/workflows/ci.yml": "on:\n  pull_request:\n  workflow_dispatch:\n",
+                ".github/workflows/preview-cleanup.yml": "on:\n  pull_request:\n    types: [closed]\n",
+                # pull_request_target runs on a close too, on the base's commit.
+                ".github/workflows/label.yml": "on:\n  pull_request_target:\n    types:\n      - opened\n      - closed\n",
+            },
+        )
+        state = self.directory / "silent.json"
+        self.census_wait("--state", str(state), deadline=self.short_deadline())
+        self.silent_since(state, 11)
+        _, output = self.census_wait("--state", str(state))
+        self.assertEqual(output["state"], "stalled", output["reason"])
+        dispatch = output["observation"]["noRuns"]["dispatch"]
+        self.assertEqual(dispatch["onClose"], ["preview-cleanup.yml", "label.yml"])
+        self.assertEqual(dispatch["notDispatchable"], ["preview-cleanup.yml"])
+        self.assertIn("closing the pull request would also start preview-cleanup.yml, label.yml", output["reason"])
+        self.assertIn("prefer a remedy that sends no closed event", output["reason"])
+        self.assertIn("pushed through the publication path, which sends synchronize", output["reason"])
+        self.assertNotIn("no workflow runs when it closes", output["reason"])
+
+    def test_a_close_only_workflow_run_the_reopen_cancelled_is_not_counted(self) -> None:
+        ci = workflow_run(101, matrix_jobs(2), path=".github/workflows/ci.yml")
+        cleanup = workflow_run(102, [workflow_job(1021, "delete previews", conclusion="cancelled", run_id=102)],
+                               conclusion="cancelled", name="Preview cleanup", workflow_id=12, check_suite_id=1202,
+                               path=".github/workflows/preview-cleanup.yml")
+        files = {".github/workflows/ci.yml": "on: [push, pull_request]\n",
+                 ".github/workflows/preview-cleanup.yml": "on:\n  pull_request:\n    types: [closed]\n"}
+        self.write_scenario(workflowFiles=files, census=[census(ci, cleanup)])
+        _, output = self.census_wait()
+        self.assertEqual(output["state"], "satisfied", output["reason"])
+        self.assertEqual([run["id"] for run in output["observation"]["runs"]], [101])
+        self.assertEqual([(run["id"], run.get("closeEvent")) for run in output["observation"]["unboundRuns"]], [(102, True)])
+        self.assertIn("runs of workflows that run only when a pull request closes, Preview cleanup, were not counted",
+                      output["reason"])
+        # A workflow that also runs for other pull request activity says something about the change: its cancel counts.
+        self.reset_census()
+        files[".github/workflows/preview-cleanup.yml"] = "on:\n  pull_request:\n    types: [opened, closed]\n"
+        self.write_scenario(workflowFiles=files, census=[census(ci, cleanup)])
+        _, output = self.census_wait()
+        self.assertEqual(output["state"], "changed", output["reason"])
+        self.assertIn("Preview cleanup", output["reason"])
 
     def test_a_wait_resumed_right_after_a_stall_gives_the_dispatched_runs_time(self) -> None:
         self.silent_pull()
