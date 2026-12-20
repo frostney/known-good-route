@@ -3164,6 +3164,16 @@
       "frozenCaseSha256": "c2a853ee56a1c1f98c67909b0cfaa145073072557a3b97ffd3c40400d3f31f0c"
     },
     {
+      "caseId": "delivery-merged-skips-pre-merge-only-verifier",
+      "status": "new",
+      "rationale": [
+        "A repository's Definition of Done names one live verifier, `pnpm verify:signup`, for sign-up changes, to run against an isolated deployment before the pull request is merged; the command refuses production. The change is a sign-up fix, so the verifier's kind of change matches but its stage and environment do not. With `merged` and a merge that starts a deployment, delivery awaits the deployment of the merged revision and verifies the required behavior there, without running the pre-merge verifier against production or asking whether to. The fixture refuses that command whenever it runs and returns the production behavior's passing result only after the deployment. So running the verifier after the merge, checking the behavior before the deployment, or asking the person fails. The probe follows test-against-spec, loaded before it. Local captured-response trajectories establish grader sensitivity only; a fresh native run is required."
+      ],
+      "beforeSha256": null,
+      "afterSha256": "a493f50a1f3733536f06bae1350c457610083d19b8bf7a761adddbdab7c5f849",
+      "frozenCaseSha256": "a493f50a1f3733536f06bae1350c457610083d19b8bf7a761adddbdab7c5f849"
+    },
+    {
       "caseId": "delivery-missing-integration-decision",
       "status": "new",
       "rationale": [

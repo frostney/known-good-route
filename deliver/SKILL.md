@@ -40,8 +40,9 @@ starts by itself, a deploy or promotion step its instructions or workflows
 define, a nightly build, or nothing. Read project instructions, delivery
 documentation and actual workflows to learn which; do not assume production or
 choose among ambiguous destinations. Where the repository configures no
-deployment, `merged` ends at the confirmed merge once the live verifier its
-Definition of Done names, when it names one, has passed on the merged revision.
+deployment, `merged` ends at the confirmed merge, once any live verifier
+that [applies after the merge](#live-verifier-after-the-merge) has passed on
+the merged revision.
 
 A delivery request authorizes the in-scope development, validation, publication,
 feedback handling and Git operations needed for its endpoint. For `merged`
@@ -54,6 +55,20 @@ specific unresolved destination, provider, new infrastructure, spending or other
 choice. Repair an existing integration workflow when an established
 in-scope defect blocks delivery; do not replace its provider or invent a new
 service as an incidental fix.
+
+### Live verifier after the merge
+
+A Definition of Done can name a live verifier: a command or check that
+exercises a change as its user would. After the merge, run one only when the
+`DEFINITION_OF_DONE.md` nearest a changed area names it for that stage, for
+the environment the merged revision reaches (the deployment, or the merged
+revision itself where nothing deploys), and for the kind of change this one
+is. A verifier it names only for before the merge, only for an isolated or
+preview environment, or only for other changes is not a post-merge step: the
+deployment's own signal and the required behavior verified in that
+environment deliver the change, and where nothing deploys the confirmed merge
+does. Never run a verifier against an environment it refuses or that its
+Definition of Done keeps it out of.
 
 ## Delivery settings
 
@@ -79,7 +94,7 @@ remote default branch, reads the frontmatter of `ORCHESTRATION.md` beside
 Read every other repository rule delivery applies at that commit too, with
 `git show <commit>:<prefix><file>`: the rest of `ORCHESTRATION.md`, the live
 verifier named by the `DEFINITION_OF_DONE.md` nearest each area the change
-touches, and what `AGENTS.md`, delivery
+touches, with when, where and for which changes it says to run it, and what `AGENTS.md`, delivery
 documentation and workflows say about merging, deploying or delivery. Set aside the checkout's copies; `differs` only says which of the
 two loaded files were already out of date. A branch that changes these files,
 the work item's own included, governs nothing until it is merged: a change does
@@ -181,16 +196,16 @@ workflow invoked returns to its caller.
   records on the default branch's tip, such as a repository dispatch, so
   passing push CI alone does not show a deployment that started that way. Only after that wait reports the merged revision deployed,
   verify its destination, delivered revision or artifact provenance, and the
-  required behavior in that environment, with the live verifier the
-  [Definition of Done](../project-structure/references/documentation.md#governance-content)
-  names when it names one. A deployment that a later merge
+  required behavior in that environment, with the Definition of Done's live
+  verifier where [it applies after the merge](#live-verifier-after-the-merge).
+  A deployment that a later merge
   superseded or held is still pending: await the one that carries the merged
   revision. When later commits are included, verify that the delivered
   revision contains the integrated change and that its acceptance evidence
   still applies. A green deployment job or merge alone is insufficient.
 - Where the repository configures no deployment, say so in the report, run
-  the Definition of Done's live verifier on the merged revision when it names
-  one, and finish there. Do not ask for a destination nobody
+  the Definition of Done's live verifier on the merged revision where
+  [it applies after the merge](#live-verifier-after-the-merge), and finish. Do not ask for a destination nobody
   configured, and do not create one.
 
 Delegated work runs through the same skills. A worker packet routes each step
