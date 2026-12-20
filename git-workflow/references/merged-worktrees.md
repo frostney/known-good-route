@@ -137,31 +137,41 @@ A merged worktree is safe to remove only when all of these hold:
   ignored file, such as an `.env` file, local database, credential or
   `.agent/` note, keeps the worktree. An ignored file loses nothing when it is:
   - inside a dependency directory (`node_modules`, `bower_components`,
-    `.venv`, `venv` or `.tox`);
+    `.venv`, `venv`, `.tox` or `dbt_packages`), or inside a directory the
+    repository declares as one in `.github/merged-worktrees.json` at the
+    worktree's HEAD, as `{"dependencies": ["dir/"]}`, relative to the
+    repository's top: a package manager reinstalls the whole tree;
   - inside a build output or tool cache directory (`build`, `dist`, `out`,
     `target`, `coverage`, `.nyc_output`, `.next`, `.nuxt`, `.svelte-kit`,
     `.turbo`, `.parcel-cache`, `.vite`, `.angular`, `.expo`, `.dart_tool`,
     `__pycache__`, `.pytest_cache`, `.mypy_cache`, `.ruff_cache` or
     `.hypothesis`), or a generated file (`*.tsbuildinfo`, `next-env.d.ts`,
     `*.pyc`, `*.pyo`, `.DS_Store` or `.eslintcache`), unless a part of its
-    path marks a secret or local data: `.env*`, `.npmrc`, `.netrc`, `.pgpass`,
-    `.htpasswd`, `.pypirc`, an `id_rsa`-style key, a key, certificate or
-    keystore (`*.pem`, `*.key`, `*.crt`, `*.cer`, `*.der`, `*.p8`, `*.p12`,
-    `*.pfx`, `*.jks`, `*.keystore`, `*.kdbx`, `*.keytab`, `*.gpg`, `*.asc`),
-    `*.ovpn`, `*.token`, Terraform state, any name containing `secret` or
-    `credential`, or a `*.db`, `*.sqlite` or `*.sqlite3` database and its
-    journal files;
+    path marks a secret or local data. These kinds of file mark one in any
+    part: `.env*`, `.npmrc`, `.netrc`, `.pgpass`, `.htpasswd`, `.pypirc`, an
+    `id_rsa`-style key, a key, certificate or keystore (`*.pem`, `*.key`,
+    `*.crt`, `*.cer`, `*.der`, `*.p8`, `*.p12`, `*.pfx`, `*.jks`,
+    `*.keystore`, `*.kdbx`, `*.keytab`, `*.gpg`, `*.asc`), `*.ovpn`,
+    `*.token`, Terraform state, or a `*.db`, `*.sqlite` or `*.sqlite3`
+    database and its journal files. A name containing `secret` or
+    `credential` does too, except on generated code in build output or a
+    declared path: `*.js`, `*.mjs`, `*.cjs`, `*.d.ts`, `*.d.mts`, `*.d.cts`
+    and `*.map`, which bundlers and compilers name after the module they
+    hold, such as a chunk of a credential provider;
   - a path the repository declares regenerable in
     `.github/merged-worktrees.json` at the worktree's HEAD, as
     `{"regenerable": ["dir/", "file"]}`: an entry ending in `/` covers what
     is inside that directory, any other entry that one file, both relative
     to the repository's top. The same secret names keep it. A declaration
-    that is not JSON, has no `regenerable` list, or names `.agent/`, an
-    absolute path, `.` or `..` keeps the worktree;
-  - `delivery-wait`'s own state in the top-level `.agent/waits/`
+    that is not a JSON object, has neither a `regenerable` nor a
+    `dependencies` list, names `.agent/`, an absolute path, `.` or `..`, or
+    names a `dependencies` entry without a trailing `/` keeps the worktree;
+  - `delivery-wait`'s own state in an `.agent/waits/` directory
     (`<kind>-<digest>.json`, its `.lock` and its `wait.*.tmp`), which says
-    nothing once the pull request merged. Every other path with an `.agent`
-    part, at any depth, keeps the worktree;
+    nothing once the pull request merged: at the worktree's top, where
+    `delivery-wait` writes it, or below another directory, where earlier
+    versions wrote it when a wait ran there. Every other path with an
+    `.agent` part, at any depth, keeps the worktree;
   - outside `.agent/`, a regular file byte for byte the same as the regular
     file at the same path in the repository's main worktree, such as an
     `.env.local` copied into each new worktree: the main worktree keeps those

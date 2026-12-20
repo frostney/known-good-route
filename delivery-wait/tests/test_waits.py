@@ -1468,6 +1468,31 @@ class WaitCommandsTest(unittest.TestCase):
         _, output = self.run_json(*arguments, "--deadline", self.short_deadline())
         self.assertEqual(output["state"], "timed-out")
 
+    def test_the_default_state_file_sits_at_the_top_of_the_checkout_from_any_directory(self) -> None:
+        self.write_scenario()
+        checkout = self.directory / "checkout"
+        other = self.directory / "other"
+        clean = {k: v for k, v in self.environment.items() if k not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")}
+        for repository in (checkout, other):
+            subprocess.run(["git", "init", "-q", str(repository)], check=True, capture_output=True, env=clean)
+        nested = checkout / ".agents" / "skills" / "delivery-wait" / "scripts"
+        nested.mkdir(parents=True)
+        environment = {**self.environment, "GIT_DIR": str(other / ".git"), "GIT_WORK_TREE": str(other)}
+        for directory in (checkout, nested, nested.parent):
+            with self.subTest(directory=directory.relative_to(self.directory)):
+                result = subprocess.run(
+                    [sys.executable, str(DELIVERY), "wait", "checks-terminal", "--repo", "owner/repo", "--pr", "7",
+                     "--head", "b111111111111111111111111111111111111111", "--check", "CI",
+                     "--deadline", self.deadline(), "--interval", "0.01", "--json"],
+                    text=True, capture_output=True, cwd=directory, env=environment, timeout=PROCESS_GUARD,
+                )
+                self.assertEqual(json.loads(result.stdout)["state"], "satisfied", result.stderr)
+                states = list((checkout / ".agent" / "waits").glob("checks-terminal-*.json"))
+                self.assertEqual(len(states), 1, states)
+                self.assertEqual(json.loads(states[0].read_text())["terminalResult"]["state"], "satisfied")
+                self.assertEqual(sorted(p.relative_to(checkout).as_posix() for p in checkout.rglob(".agent")), [".agent"])
+                self.assertFalse((other / ".agent").exists())
+
     def test_wake_at_waits_for_each_deadline_despite_an_earlier_wake(self) -> None:
         state = self.directory / "wake.json"
         past = (datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat()

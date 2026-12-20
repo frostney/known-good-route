@@ -671,8 +671,22 @@ def stable_digest(value: Any) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
+def checkout_top() -> Path:
+    """The top of the working tree the current directory is in, or the current directory outside one."""
+    env = {key: value for key, value in os.environ.items() if key not in ("GIT_DIR", "GIT_WORK_TREE")}
+    try:
+        found = subprocess.run(
+            ["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, env=env, timeout=30,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return Path.cwd()
+    top = found.stdout.strip()
+    return Path(top) if found.returncode == 0 and top else Path.cwd()
+
+
 def default_state_path(kind: str, identity: dict[str, Any]) -> Path:
-    return Path(".agent/waits") / f"{kind}-{stable_digest(identity)[:12]}.json"
+    """The state file for KIND and IDENTITY in .agent/waits/ at the top of the checkout, whatever the directory."""
+    return checkout_top() / ".agent" / "waits" / f"{kind}-{stable_digest(identity)[:12]}.json"
 
 
 def load_state(path: Path | None) -> dict[str, Any] | None:
