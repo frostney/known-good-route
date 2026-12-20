@@ -287,10 +287,8 @@ class RemovalTests(Fixture):
 
     def test_regenerable_ignored_files_and_delivery_wait_state_are_removed(self):
         path, _, _ = self.merged("built")
-        for name in ("node_modules/pkg/.env", "build/out.js", "app.tsbuildinfo",
-                     ".agent/waits/pr-merged-0123456789ab.json", ".agent/waits/pr-merged-0123456789ab.json.lock"):
-            (path / name).parent.mkdir(parents=True, exist_ok=True)
-            (path / name).write_text("x")
+        self.write(path, "node_modules/pkg/.env", "build/out.js", "app.tsbuildinfo",
+                   ".agent/waits/pr-merged-0123456789ab.json", ".agent/waits/pr-merged-0123456789ab.json.lock")
         self.age_all()
         report = self.helper("--remove", str(self.main))
         self.assertEqual(report["by"]["built"]["outcome"], "removed", report)
@@ -306,16 +304,8 @@ class RemovalTests(Fixture):
         self.assertFalse(path.exists())
 
     def test_a_repository_declares_what_else_it_regenerates(self):
-        path, _ = self.worktree("declared", "lane/declared", commit=False)
-        (path / ".github").mkdir()
-        (path / ".github/merged-worktrees.json").write_text('{"regenerable": [".pkg/", "pkg.cfg"]}')
-        (path / ".gitignore").write_text((path / ".gitignore").read_text() + ".pkg/\npkg.cfg\n")
-        self.git(path, "add", ".")
-        self.git(path, "commit", "-q", "-m", "declare")
-        self.pull("lane/declared", self.git(path, "rev-parse", "HEAD"))
-        (path / ".pkg/archives").mkdir(parents=True)
-        (path / ".pkg/archives/cli-1.0.tar.gz").write_text("x")
-        (path / "pkg.cfg").write_text("x")
+        path = self.declaring("declared", {"regenerable": [".pkg/", "pkg.cfg"]}, [".pkg/", "pkg.cfg"])
+        self.write(path, ".pkg/archives/cli-1.0.tar.gz", "pkg.cfg")
         self.age_all()
         self.assertEqual(self.helper(str(self.main))["by"]["declared"]["outcome"], "would-remove")
         (path / ".pkg/.env").write_text("TOKEN=1\n")
@@ -325,12 +315,7 @@ class RemovalTests(Fixture):
                          ["ignored .pkg/.env is not build output or a copy of the main worktree's file"])
 
     def test_an_unusable_declaration_keeps_the_worktree(self):
-        path, _ = self.worktree("misdeclared", "lane/misdeclared", commit=False)
-        (path / ".github").mkdir()
-        (path / ".github/merged-worktrees.json").write_text('{"regenerable": [".agent/"]}')
-        self.git(path, "add", ".")
-        self.git(path, "commit", "-q", "-m", "declare")
-        self.pull("lane/misdeclared", self.git(path, "rev-parse", "HEAD"))
+        self.declaring("misdeclared", {"regenerable": [".agent/"]}, [])
         self.age_all()
         report = self.helper("--remove", str(self.main))
         self.assertEqual(report["by"]["misdeclared"]["reasons"],
@@ -660,6 +645,15 @@ class KeptTests(Fixture):
         self.declaring("depfile", {"dependencies": ["vendor.lock"]}, [])
         self.assert_kept("depfile", r"^its \.github/merged-worktrees\.json names vendor\.lock as dependencies without "
                                     r"the / that marks a directory$")
+
+    def test_a_nested_repository_named_like_wait_state_keeps_it(self):
+        path, _, _ = self.merged("waitrepo")
+        nested = path / "sub/.agent/waits/wait.research.tmp"
+        self.git(self.temp, "init", "-q", str(nested))
+        self.write(nested, "notes.md")
+        self.git(nested, "add", ".")
+        self.git(nested, "commit", "-q", "-m", "unpushed")
+        self.assert_kept("waitrepo", r"^ignored sub/\.agent/waits/wait\.research\.tmp/ is an agent's note$")
 
     def test_an_agent_note_under_a_build_name_keeps_it(self):
         path, _, _ = self.merged("agentout")

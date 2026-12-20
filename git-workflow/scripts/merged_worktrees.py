@@ -539,7 +539,7 @@ def ignored_reason(relative: str, worktree: str, main: str | None, declared: Dec
     parts = relative.rstrip("/").split("/")
     if ".agent" in parts:
         # Before delivery-wait put its state at the checkout's top, it wrote it below the directory a wait ran in.
-        if parts[-3:-1] == [".agent", "waits"] and WAIT_STATE.fullmatch(parts[-1]):
+        if not directory and parts[-3:-1] == [".agent", "waits"] and WAIT_STATE.fullmatch(parts[-1]):
             return None
         return f"ignored {relative} is an agent's note"
     if directory:

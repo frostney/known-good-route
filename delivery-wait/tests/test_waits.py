@@ -1470,7 +1470,7 @@ class WaitCommandsTest(unittest.TestCase):
 
     def test_the_default_state_file_sits_at_the_top_of_the_checkout_from_any_directory(self) -> None:
         self.write_scenario()
-        checkout = self.directory / "checkout"
+        checkout = self.directory / "checkout "
         other = self.directory / "other"
         clean = {k: v for k, v in self.environment.items() if k not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")}
         for repository in (checkout, other):
@@ -1492,6 +1492,30 @@ class WaitCommandsTest(unittest.TestCase):
                 self.assertEqual(json.loads(states[0].read_text())["terminalResult"]["state"], "satisfied")
                 self.assertEqual(sorted(p.relative_to(checkout).as_posix() for p in checkout.rglob(".agent")), [".agent"])
                 self.assertFalse((other / ".agent").exists())
+
+    def test_a_state_file_an_earlier_version_left_below_the_directory_is_still_used(self) -> None:
+        checkout = self.directory / "checkout"
+        subprocess.run(["git", "init", "-q", str(checkout)], check=True, capture_output=True,
+                       env={k: v for k, v in self.environment.items() if k not in ("GIT_DIR", "GIT_WORK_TREE")})
+        nested = checkout / ".agents" / "skills" / "delivery-wait"
+        nested.mkdir(parents=True)
+        identity = {"repo": "owner/repo", "pr": 7, "operationId": "reply-1"}
+        here = os.getcwd()
+        os.chdir(nested)
+        try:
+            current = kgr_github.default_state_path("review-reply", identity)
+            earlier = nested / ".agent" / "waits" / current.name
+            earlier.parent.mkdir(parents=True)
+            earlier.write_text('{"phase": "posting"}')
+            with_earlier = kgr_github.default_state_path("review-reply", identity)
+            current.parent.mkdir(parents=True)
+            current.write_text("{}")
+            with_both = kgr_github.default_state_path("review-reply", identity)
+        finally:
+            os.chdir(here)
+        self.assertEqual(current.parent, checkout / ".agent" / "waits")
+        self.assertEqual(with_earlier, earlier)
+        self.assertEqual(with_both, current)
 
     def test_wake_at_waits_for_each_deadline_despite_an_earlier_wake(self) -> None:
         state = self.directory / "wake.json"

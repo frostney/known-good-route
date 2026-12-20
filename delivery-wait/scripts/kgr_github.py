@@ -675,18 +675,24 @@ def checkout_top() -> Path:
     """The top of the working tree the current directory is in, or the current directory outside one."""
     env = {key: value for key, value in os.environ.items() if key not in ("GIT_DIR", "GIT_WORK_TREE")}
     try:
-        found = subprocess.run(
-            ["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, env=env, timeout=30,
-        )
+        found = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, env=env, timeout=30)
     except (OSError, subprocess.SubprocessError):
         return Path.cwd()
-    top = found.stdout.strip()
-    return Path(top) if found.returncode == 0 and top else Path.cwd()
+    # Only Git's own newline ends the path: a directory name can end in whitespace or be no valid UTF-8.
+    top = found.stdout[:-1] if found.stdout.endswith(b"\n") else found.stdout
+    return Path(os.fsdecode(top)) if found.returncode == 0 and top else Path.cwd()
 
 
 def default_state_path(kind: str, identity: dict[str, Any]) -> Path:
-    """The state file for KIND and IDENTITY in .agent/waits/ at the top of the checkout, whatever the directory."""
-    return checkout_top() / ".agent" / "waits" / f"{kind}-{stable_digest(identity)[:12]}.json"
+    """The state file for KIND and IDENTITY in .agent/waits/ at the top of the checkout, whatever the directory.
+
+    Earlier versions wrote it below the current directory. A file left there, with none at the top yet, is
+    still the one to use: it can hold a reply's posting receipt that keeps a retry from posting it twice.
+    """
+    name = f"{kind}-{stable_digest(identity)[:12]}.json"
+    current = checkout_top() / ".agent" / "waits" / name
+    earlier = Path.cwd() / ".agent" / "waits" / name
+    return earlier if not current.exists() and earlier.exists() else current
 
 
 def load_state(path: Path | None) -> dict[str, Any] | None:
