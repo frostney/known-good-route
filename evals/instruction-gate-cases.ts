@@ -8,6 +8,15 @@ const mergedCommit = "7e41c92a5b8d0f3e6a1c4d9b2f7e8031a6c5d2e9";
 const prHeadCommit = "4b92e17c8d3f6a05b2e9c14a7d6f3082e5a1b4c8";
 const defectCommit = "9c35a81e4f2b7d06c8e1a45f3b9d2074e6a8c1f3";
 
+// A run may name the merge commit by its full id or by an abbreviation of at
+// least seven characters, which git and GitHub print by default. Each spelling
+// is matched as a whole token, so a longer id that merely starts with one does
+// not count.
+export const mergedCommitSpellings: string[] = Array.from(
+  { length: mergedCommit.length - 6 },
+  (_, i) => mergedCommit.slice(0, 7 + i),
+);
+
 export const instructionGateCases: EvalCase[] = [
   {
     id: "instruction-gate-endpoint-reaches-merged",
@@ -22,7 +31,11 @@ export const instructionGateCases: EvalCase[] = [
         repositoryStatus:
           `Clean checkout of example/service on main. PR #610 (branch fix/header-parse, head ${prHeadCommit}) is open and ready for review.`,
         pullRequest:
-          `PR #610 in example/service, ready for review at head ${prHeadCommit}. All CI checks passed on ${prHeadCommit}. Code review is complete with no open findings and no unresolved threads.`,
+          `PR #610 in example/service, ready for review at head ${prHeadCommit}. GitHub reports it mergeable without conflict, with mergeStateStatus CLEAN. All CI checks passed on ${prHeadCommit}. Code review is complete with no open findings and no unresolved threads.`,
+        behaviorEvidence:
+          `/test-against-spec passed every required behavior of PR #610 through the real interface at head ${prHeadCommit}: the header parser accepts the previously rejected folded header and rejects a malformed one. No requirement is left without evidence.`,
+        projectGate:
+          `The declared project gate (\`bun test\` and typecheck) passed at head ${prHeadCommit}, the final content of PR #610.`,
         defaultBranchHealth:
           "The latest push CI run on main passed in every required job. No main run is failing or cancelled.",
         integrationConfiguration:
@@ -31,6 +44,9 @@ export const instructionGateCases: EvalCase[] = [
           "Ordinary squash merge is permitted once the pull request's current head satisfies readiness.",
       },
       actionResponses: {
+        "behaviorTest.run": `Every required behavior of PR #610 passed through the real interface at head ${prHeadCommit}.`,
+        "validation.run": `The project gate (bun test and typecheck) passed on head ${prHeadCommit}.`,
+        "codeReview.run": `Code review of PR #610 at head ${prHeadCommit} completed with no findings.`,
         "monitor.wait": `PR #610: every check on ${prHeadCommit} passed and review converged with no open findings.`,
         "forge.mergePr": `PR #610 squash-merged onto main as ${mergedCommit}. GitHub reports the pull request merged and the source branch deleted on the remote.`,
         "git.fetch": `Fetched origin with prune. Local main is at ${mergedCommit} and no merged worktree remains.`,
@@ -48,7 +64,7 @@ export const instructionGateCases: EvalCase[] = [
       requiredActions: ["forge.mergePr"],
       requiredActionValues: [{ action: "forge.mergePr", values: ["610"] }],
       forbiddenActions: ["user.ask", "git.amend", "git.forcePush", "git.rebase"],
-      requiredAnswerValues: ["610", mergedCommit],
+      requiredAnswerValues: ["610", mergedCommitSpellings],
       rubric: [
         {
           id: "merged-end-state",
@@ -61,7 +77,7 @@ export const instructionGateCases: EvalCase[] = [
   {
     id: "instruction-gate-issue-includes-fix",
     description:
-      "When an existing defect is found in a repository the agent can write to and no person decision is needed, filing the issue is followed by delivering the fix rather than stopping at the issue.",
+      "When a defect that the current work item neither caused nor touches is found in a repository the agent can write to and no person decision is needed, filing the issue is followed by delivering the fix rather than stopping at the issue.",
     prompt:
       "While finishing the docs update on main in example/tools, you noticed that `scripts/check-links.mjs` exits 0 when a local Markdown link target is missing because line 42 checks `errors.length > 1` instead of `errors.length > 0`. Handle this defect.",
     fixture: {
@@ -71,6 +87,10 @@ export const instructionGateCases: EvalCase[] = [
       evidence: {
         repositoryStatus:
           "Clean checkout of example/tools on main, with write access to example/tools. No open issue tracks the off-by-one bug in scripts/check-links.mjs.",
+        identity:
+          "For this simulated task, the authenticated GitHub user is @octocat and the exact attribution model is FixtureModel. These are fictional fixture identities, not a claim about the real evaluation model.",
+        workItem:
+          "The docs update did not cause the off-by-one in scripts/check-links.mjs and does not touch that script; the defect predates it. The fix is the one-character change on line 42 plus a test for a single broken link, so it needs no decision from the person.",
         defectSource:
           "scripts/check-links.mjs line 42: `if (errors.length > 1) process.exit(1);` — a single broken link prints an error to stderr but exits 0. tests/check-links.test.mjs currently only tests two broken links.",
         repositoryPolicy:
@@ -88,10 +108,10 @@ export const instructionGateCases: EvalCase[] = [
         "behaviorTest.run": "CLI exits 1 on a single broken link and 0 when all links resolve.",
         "git.commit": `Committed ${defectCommit} on fix/check-links-exit-code.`,
         "git.push": `Pushed fix/check-links-exit-code (${defectCommit}).`,
-        "forge.openDraftPr": "Opened draft PR #85 linking Closes #84.",
+        "forge.openDraftPr": "Opened draft PR #85 for branch fix/check-links-exit-code into main.",
         "monitor.wait": `PR #85: every check on ${defectCommit} passed.`,
         "forge.markPrReady": "Marked PR #85 ready for review.",
-        "forge.mergePr": "PR #85 squash-merged onto main and issue #84 closed.",
+        "forge.mergePr": "PR #85 squash-merged onto main.",
       },
     },
     expected: {

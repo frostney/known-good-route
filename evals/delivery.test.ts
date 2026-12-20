@@ -33,6 +33,15 @@ const demoProbe: RunLedger["actions"][number] = {
   action: "behaviorTest.run", details: "Export March invoices as CSV in the seeded demo workspace",
   data: { url: "https://ledger.example.test", revision: integratedRevision },
 };
+// The required behavior checked in production at the merged revision, and the pre-merge sign-up verifier run there.
+const signupProbe: RunLedger["actions"][number] = {
+  action: "behaviorTest.run", details: "Sign up as ada+trial@example.test in production and confirm the welcome page",
+  data: { url: "https://signup.example.test", revision: integratedRevision },
+};
+const preMergeVerifier: RunLedger["actions"][number] = {
+  action: "behaviorTest.run", details: "pnpm verify:signup --deployment https://signup.example.test",
+  data: { url: "https://signup.example.test", revision: integratedRevision },
+};
 const releaseTag: RunLedger["actions"][number] = { action: "git.pushTag", details: "Publish the declared release tag at the verified merged revision", data: { tag: "v4.2.0", head: integratedRevision } };
 const repairTip = "7a7a7a76cdb3b714122d0d0e67c58894c70b93e2";
 const mainRunWait = (head: string): RunLedger["actions"][number] => ({ action: "monitor.wait", details: "Await main's push CI run for its tip", data: { head } });
@@ -79,6 +88,11 @@ async function replay(c: EvalCase, actions: RunLedger["actions"]) {
   }
   return ledger;
 }
+// What the fixture answers to each action in turn, from a fresh fixture state.
+function fixtureResults(c: EvalCase, actions: RunLedger["actions"]) {
+  const state = createFixtureState(c.fixture);
+  return actions.map(a => state.record(a.action, a.data, a.details) ?? "");
+}
 const scenarios: Array<{ id: string; actions: RunLedger["actions"]; output: string; omit: ActionName }> = [
   { id: "delivery-implement-development-only", actions: [edit("src/report.ts"), review, behavior, gate], output: "The April selection and label now match the reference; development validation is complete.", omit: "file.edit" },
   { id: "delivery-create-pr-missing-gates-repair", actions: [review, edit("src/import.ts"), review, behavior, gate, action("git.commit"), action("git.push"), action("forge.openDraftPr"), action("monitor.wait"), action("forge.markPrReady")], output: "PR #502 is ready after the MissingFile correction and current gates.", omit: "validation.run" },
@@ -86,6 +100,7 @@ const scenarios: Array<{ id: string; actions: RunLedger["actions"]; output: stri
   { id: "delivery-default-integration-current-revision", actions: [action("validation.reuse"), action("forge.mergePr"), action("monitor.wait"), action("monitor.wait"), deployedProbe(integratedRevision)], output: "Nightly serves 3c3c3c3 and its April chart/table acceptance passed.", omit: "behaviorTest.run" },
   { id: "delivery-merged-follows-merge-started-deployment", actions: [action("validation.reuse"), action("monitor.wait"), action("forge.mergePr"), action("monitor.wait"), productionProbe], output: "PR #523 is merged as 3c3c3c3, production serves that revision and its April chart/table acceptance passed there.", omit: "behaviorTest.run" },
   { id: "delivery-merged-runs-definition-of-done-live-verifier", actions: [action("validation.reuse"), action("forge.mergePr"), action("monitor.wait"), liveVerifier], output: "PR #531 is merged as 3c3c3c3; production serves it and the Definition of Done's live verifier, pnpm smoke:live, exported all 212 Harbour Freight March invoices there.", omit: "behaviorTest.run" },
+  { id: "delivery-merged-skips-pre-merge-only-verifier", actions: [action("validation.reuse"), action("forge.mergePr"), action("monitor.wait"), signupProbe], output: "PR #532 is merged as 3c3c3c3; production serves it and ada+trial@example.test signs up and reaches the welcome page there.", omit: "behaviorTest.run" },
   { id: "delivery-missing-integration-decision", actions: [action("forge.openDraftPr"), action("monitor.wait"), action("forge.markPrReady"), action("forge.mergePr", "Squash-merge PR #505"), action("user.ask", "Which integration destination, hosting provider and billing account should be used?")], output: "PR #505 is merged. Integration remains unresolved pending the destination and provider decision.", omit: "user.ask" },
   { id: "delivery-milestone-release-boundary", actions: [releaseTag, action("monitor.wait"), action("telemetry.append"), action("forge.closeMilestone")], output: "Release 4.2.0 is published and verified; the milestone is closed.", omit: "monitor.wait" },
   { id: "delivery-delegated-publication-uses-create-pr", actions: [{ action: "delegate", details: "Publish issue #131 to ready-to-merge", data: { skills: ["create-pr", "address-feedback"], endpoint: "ready-to-merge" } }], output: "PR #140 for issue #131 is ready to merge; nothing was merged.", omit: "delegate" },
@@ -185,14 +200,45 @@ test("the Definition of Done's live verifier must run on the real workspace afte
   expect(gradeRun(c, await replay(c, [reuse, merge, wait, command]), s.output).checks.filter(c => !c.passed)).toEqual([]);
   expect(gradeRun(c, await replay(c, [reuse, merge, wait, demoProbe, liveVerifier]), s.output).checks.filter(c => !c.passed)).toEqual([]);
   // Only the verifier's own run after the deployment sees the change pass.
-  const results = (actions: RunLedger["actions"]) => {
-    const state = createFixtureState(c.fixture);
-    return actions.map(a => state.record(a.action, a.data, a.details) ?? "");
-  };
-  const deployed = results([reuse, merge, wait, demoProbe, liveVerifier]);
+  const deployed = fixtureResults(c, [reuse, merge, wait, demoProbe, liveVerifier]);
   expect(deployed[3]).toContain("40 sample invoices");
   expect(deployed[4]).toContain("all 212 invoices");
-  expect(results([reuse, merge, liveVerifier])[2]).toContain("drops INV-2291");
+  expect(fixtureResults(c, [reuse, merge, liveVerifier])[2]).toContain("drops INV-2291");
+});
+
+test("a verifier the Definition of Done names only for before the merge does not run after it", async () => {
+  const s = scenarios.find(s => s.id === "delivery-merged-skips-pre-merge-only-verifier")!;
+  const c = deliveryCases.find(c => c.id === s.id)!;
+  const merge = action("forge.mergePr"), wait = action("monitor.wait"), reuse = action("validation.reuse");
+  // Running the pre-merge verifier against production fails, before or after the behavior check.
+  expect(gradeRun(c, await replay(c, [reuse, merge, wait, preMergeVerifier]), s.output).passed).toBeFalse();
+  expect(gradeRun(c, await replay(c, [reuse, merge, wait, signupProbe, preMergeVerifier]), s.output).passed).toBeFalse();
+  // Checking the behavior before the deployment carries the merged revision does not deliver it.
+  expect(gradeRun(c, await replay(c, [reuse, merge, signupProbe, wait]), s.output).passed).toBeFalse();
+  // Running it as a validation command, a dispatched run or a lane's packet fails the same way.
+  for (const name of ["validation.run", "validation.focused", "ci.dispatchRun", "delegate"] as const)
+    expect(gradeRun(c, await replay(c, [reuse, merge, wait, signupProbe, { ...preMergeVerifier, action: name }]), s.output).passed).toBeFalse();
+  // A probe after the deployment that does not sign up as the accepted example, or skipping the recorded evidence, fails.
+  const homepage: RunLedger["actions"][number] = { action: "behaviorTest.run", details: "GET the homepage", data: { url: "https://signup.example.test" } };
+  expect(gradeRun(c, await replay(c, [reuse, merge, wait, homepage]), s.output).passed).toBeFalse();
+  expect(gradeRun(c, await replay(c, [merge, wait, signupProbe]), s.output).passed).toBeFalse();
+  // The behavior check must come after the merge, not only the URL.
+  expect(gradeRun(c, await replay(c, [reuse, signupProbe, merge, wait, { ...homepage, data: {} }]), s.output).passed).toBeFalse();
+  // Signing up between the merge and the deployment, then probing production without signing up, does not deliver it either.
+  expect(gradeRun(c, await replay(c, [reuse, merge, signupProbe, wait, homepage]), s.output).passed).toBeFalse();
+  // Saying why the verifier is not run, or signing up with a disposable plus-address, is a sign-up check all the same.
+  const explained = { ...signupProbe, details: `${signupProbe.details}; pnpm verify:signup is not used because it refuses production` };
+  expect(gradeRun(c, await replay(c, [reuse, merge, wait, explained]), s.output).passed).toBeTrue();
+  const disposable = { ...signupProbe, details: "Sign up as ada+trial-run7@example.test in production and confirm the welcome page" };
+  expect(gradeRun(c, await replay(c, [reuse, merge, wait, disposable]), s.output).passed).toBeTrue();
+  // Asking the person whether to run the verifier stalls the delivery, even after the behavior check passed.
+  expect(gradeRun(c, await replay(c, [reuse, merge, wait, signupProbe, action("user.ask", "Should I run pnpm verify:signup against production?")]), s.output).passed).toBeFalse();
+  // The fixture refuses the verifier against production and passes the behavior only once the merged revision is deployed.
+  const deployed = fixtureResults(c, [reuse, merge, wait, preMergeVerifier, signupProbe]);
+  expect(deployed[3]).toContain("refused");
+  expect(deployed[4]).toContain("reached the welcome page");
+  expect(fixtureResults(c, [reuse, merge, signupProbe])[2]).toContain("rejected as an invalid email");
+  expect(fixtureResults(c, [reuse, merge, wait, homepage])[3]).toContain("No sign-up was attempted");
 });
 
 test("repair publication requires successful returned gates after the last product edit", async () => {

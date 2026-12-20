@@ -40,8 +40,9 @@ starts by itself, a deploy or promotion step its instructions or workflows
 define, a nightly build, or nothing. Read project instructions, delivery
 documentation and actual workflows to learn which; do not assume production or
 choose among ambiguous destinations. Where the repository configures no
-deployment, `merged` ends at the confirmed merge once the live verifier its
-Definition of Done names, when it names one, has passed on the merged revision.
+deployment, `merged` ends at the confirmed merge, once any live verifier
+that [applies after the merge](#live-verifier-after-the-merge) has passed on
+the merged revision.
 
 A delivery request authorizes the in-scope development, validation, publication,
 feedback handling and Git operations needed for its endpoint. For `merged`
@@ -54,6 +55,23 @@ specific unresolved destination, provider, new infrastructure, spending or other
 choice. Repair an existing integration workflow when an established
 in-scope defect blocks delivery; do not replace its provider or invent a new
 service as an incidental fix.
+
+### Live verifier after the merge
+
+A Definition of Done can name a live verifier: a command or check that
+exercises a change as its user would. After the merge, run each verifier that
+the `DEFINITION_OF_DONE.md` nearest each area the change touches names for
+the part of the change in that area, unless it limits that verifier to
+before the merge, to another environment than the one the merged revision
+reaches (the deployment, or the merged revision itself where nothing
+deploys), or to other kinds of change. A verifier it names with no such limit
+runs after the merge. One it limits that way does not run after the merge,
+and its run before the merge does not stand in for the check after it: where a
+deployment carries the merged revision, still verify the required behavior
+there, as the deployment path below says, through `/test-against-spec` and by
+a means that environment allows. Where nothing deploys, the confirmed merge
+delivers the change. When a verifier that applies cannot run where the merged
+revision reaches, report that as the blocker.
 
 ## Delivery settings
 
@@ -79,9 +97,10 @@ remote default branch, reads the frontmatter of `ORCHESTRATION.md` beside
 Read every other repository rule delivery applies at that commit too, with
 `git show <commit>:<prefix><file>`: the rest of `ORCHESTRATION.md`, the live
 verifier named by the `DEFINITION_OF_DONE.md` nearest each area the change
-touches, and what `AGENTS.md`, delivery
-documentation and workflows say about merging, deploying or delivery. Set aside the checkout's copies; `differs` only says which of the
-two loaded files were already out of date. A branch that changes these files,
+touches, with what it says of [when it runs](#live-verifier-after-the-merge),
+and what `AGENTS.md`, delivery documentation and workflows say about merging,
+deploying or delivery. Set aside the checkout's copies; `differs` only says
+which of the two loaded files were already out of date. A branch that changes these files,
 the work item's own included, governs nothing until it is merged: a change does
 not set the terms of its own delivery. When the remote cannot be reached or
 fetched, the script reads the tip the clone last fetched. With no git
@@ -181,17 +200,17 @@ workflow invoked returns to its caller.
   records on the default branch's tip, such as a repository dispatch, so
   passing push CI alone does not show a deployment that started that way. Only after that wait reports the merged revision deployed,
   verify its destination, delivered revision or artifact provenance, and the
-  required behavior in that environment, with the live verifier the
-  [Definition of Done](../project-structure/references/documentation.md#governance-content)
-  names when it names one. A deployment that a later merge
+  required behavior in that environment, with the Definition of Done's live
+  verifier where [it applies after the merge](#live-verifier-after-the-merge).
+  A deployment that a later merge
   superseded or held is still pending: await the one that carries the merged
   revision. When later commits are included, verify that the delivered
   revision contains the integrated change and that its acceptance evidence
   still applies. A green deployment job or merge alone is insufficient.
 - Where the repository configures no deployment, say so in the report, run
-  the Definition of Done's live verifier on the merged revision when it names
-  one, and finish there. Do not ask for a destination nobody
-  configured, and do not create one.
+  the Definition of Done's live verifier on the merged revision where
+  [it applies after the merge](#live-verifier-after-the-merge), and finish.
+  Do not ask for a destination nobody configured, and do not create one.
 
 Delegated work runs through the same skills. A worker packet routes each step
 it hands over through the skill that owns it, such as `/implement`,

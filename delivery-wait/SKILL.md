@@ -32,8 +32,8 @@ longer. These rules keep a wait armed for as long as the transition needs:
   of the host's foreground one-command limit. Keep the time the caller gives up
   on the transition separately. A `timed-out` result before that time means:
   run the wait again with the same `--state`, unless its reason names an
-  action, such as closing and reopening the pull request; take that action
-  first. That resumes one wait; it is not a heartbeat.
+  action, such as retriggering the pull request as [Results](#results) say;
+  take that action first. That resumes one wait; it is not a heartbeat.
 - Run the helper as the whole command, with nothing piped or chained after it,
   so the exit status the host reports is the helper's own. A host notice that
   the command finished says only that it ended; the result envelope says what
@@ -165,13 +165,13 @@ requires its own identity flags, which `--help` also lists:
   passed. It never reports `satisfied` or `no-checks` while `mergeable` or
   `mergeStateStatus` is `UNKNOWN`: it keeps waiting and ends `timed-out` at the
   deadline (or `stalled` with `--all-workflows` when no run appears although a
-  workflow can run for the head), naming close-and-reopen once its runs have
-  passed. Merged and closed pull requests are not blocked by
-  mergeability. Without `--pr` it waits on the commit itself, such as a merge
-  commit on the default branch after a merge: `--head` is then the commit SHA,
-  which `pr-merged` reports as `mergeCommit`, and `--check` reads that commit's
-  own checks and statuses. A commit has no head to move, so the head-lag rules
-  below do not apply.
+  workflow can run for the head), naming the retrigger [Results](#results)
+  describe once its runs have passed. Merged and closed pull requests are not
+  blocked by mergeability. Without `--pr` it waits on the commit itself, such
+  as a merge commit on the default branch after a merge: `--head` is then the
+  commit SHA, which `pr-merged` reports as `mergeCommit`, and `--check` reads
+  that commit's own checks and statuses. A commit has no head to move, so the
+  head-lag rules below do not apply.
   - `--all-workflows` needs no check names. It finds every GitHub Actions
     workflow run for the exact head and every job in each run's latest attempt.
     Of several runs of one workflow for the same event, only the newest
@@ -229,6 +229,16 @@ requires its own identity flags, which `--help` also lists:
     record and wait on it with `workflow-terminal`, or name the commit status
     it posts on your commit with `--check`. A `pull_request_target` run is
     recorded on the pull request's head and counts.
+  - A `pull_request` run of a workflow whose file, at the head and at the
+    pull request's merge ref, which GitHub runs it from, runs on
+    `pull_request` only for the `closed` type, such as one that deletes a
+    closed pull request's previews, says nothing about the change: closing and
+    reopening the pull request starts it on the head, and the reopened pull
+    request's own runs can cancel it. It is listed under `unboundRuns` with
+    `closeEvent`, decides nothing, and does not end the head's silence. A
+    workflow that also runs for other pull request activity, one whose file
+    cannot be read, and a `pull_request_target` run, which GitHub starts from
+    the base branch's file, count.
   - Some workflows cancel their own run by design and are started again,
     such as a build that cancels itself while an image it needs waits for a
     runner and is rerun once the image is pushed. A repository declares them
@@ -399,13 +409,22 @@ retries the same commit; it is never a reason to bypass a required check or
 merge protection. `stalled`, from
 `checks-terminal --all-workflows --pr`, means GitHub has started no workflow
 run for the head in ten minutes and has not computed the pull request's
-mergeability, so it has not sent the event the workflows start from. Close
-and reopen the pull request (`gh pr close N --repo REPO`, then
-`gh pr reopen N --repo REPO`), which sends that event, then wait again on the
-same head. A run dispatched with `gh workflow run FILE --repo REPO --ref BRANCH`
-is an early signal only: GitHub does not evaluate the checks of a
-`workflow_dispatch` run for a pull request's required status checks, so a
-dispatched run leaves a required check expected and the pull request blocked.
+mergeability, so it has not sent the event the workflows start from. Closing
+and reopening the pull request (`gh pr close N --repo REPO`, then
+`gh pr reopen N --repo REPO`) sends that event, but closing also starts every
+workflow that runs when a pull request closes. A `stalled` result names them
+in `noRuns.dispatch.onClose`, names in `onCloseUnknown` those whose types their
+files give in a form it does not read, and says when it read none, as for a
+fork. Read what each does first. When one undoes work the pull request still
+needs, such as deleting its previews, or the repository's instructions name
+another remedy, do not close it: push a new commit through the publication
+path, such as an empty commit through `/update-pr`, which sends
+`synchronize`, and wait on the new head. Otherwise close and reopen it, then
+wait again on the same head. A run dispatched with
+`gh workflow run FILE --repo REPO --ref BRANCH` is an early signal only:
+GitHub does not evaluate the checks of a `workflow_dispatch` run for a pull
+request's required status checks, so a dispatched run leaves a required check
+expected and the pull request blocked.
 Read what a workflow's
 `workflow_dispatch` does first, since a dispatch can do more than its pull
 request run, such as deploying, and a dispatched run whose jobs all skipped is
