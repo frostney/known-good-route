@@ -688,8 +688,11 @@ def checkout_top() -> Path:
         raise WaitError(f"cannot find the checkout's top for the default --state path: {error}") from error
     if found.returncode != 0:
         message = os.fsdecode(found.stderr).strip()
-        if any(marker in message for marker in NO_WORK_TREE):
-            return Path.cwd()
+        here = Path.cwd()
+        # Git also says so inside a checkout it cannot read, such as one whose object directory is missing.
+        if any(marker in message for marker in NO_WORK_TREE) and not any(
+                (directory / ".git").exists() for directory in (here, *here.parents)):
+            return here
         raise WaitError(f"cannot find the checkout's top for the default --state path: {message}")
     # Only Git's own newline ends the path: a directory name can end in whitespace or be no valid UTF-8.
     return Path(os.fsdecode(found.stdout[:-1] if found.stdout.endswith(b"\n") else found.stdout))
@@ -698,14 +701,16 @@ def checkout_top() -> Path:
 def default_state_path(kind: str, identity: dict[str, Any]) -> Path:
     """The state file for KIND and IDENTITY in .agent/waits/ at the top of the checkout, whatever the directory.
 
-    Earlier versions wrote it below the current directory. A file left there, with none at the top yet, is
-    still the one to use from that directory: it can hold a reply's posting receipt that keeps a retry from
-    posting it twice. From another directory, pass it with --state.
+    Earlier versions wrote it below the current directory. A file left there, or the lock an earlier version
+    holds there before it writes one, with no file at the top yet, is still the one to use from that
+    directory: it can hold a reply's posting receipt that keeps a retry from posting it twice. From another
+    directory, pass it with --state.
     """
     name = f"{kind}-{stable_digest(identity)[:12]}.json"
     current = checkout_top() / ".agent" / "waits" / name
     earlier = Path.cwd() / ".agent" / "waits" / name
-    return earlier if not current.exists() and earlier.exists() else current
+    left = earlier.exists() or Path(f"{earlier}.lock").exists()
+    return earlier if left and not current.exists() else current
 
 
 def load_state(path: Path | None) -> dict[str, Any] | None:

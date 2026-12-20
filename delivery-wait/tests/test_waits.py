@@ -1508,6 +1508,9 @@ class WaitCommandsTest(unittest.TestCase):
             earlier.parent.mkdir(parents=True)
             earlier.write_text('{"phase": "posting"}')
             with_earlier = kgr_github.default_state_path("review-reply", identity)
+            earlier.unlink()
+            Path(f"{earlier}.lock").write_text("")
+            with_earlier_lock = kgr_github.default_state_path("review-reply", identity)
             current.parent.mkdir(parents=True)
             current.write_text("{}")
             with_both = kgr_github.default_state_path("review-reply", identity)
@@ -1515,6 +1518,7 @@ class WaitCommandsTest(unittest.TestCase):
             os.chdir(here)
         self.assertEqual(current.parent, checkout / ".agent" / "waits")
         self.assertEqual(with_earlier, earlier)
+        self.assertEqual(with_earlier_lock, earlier)
         self.assertEqual(with_both, current)
 
     def test_a_wait_stops_when_git_cannot_find_the_checkout(self) -> None:
@@ -1524,18 +1528,22 @@ class WaitCommandsTest(unittest.TestCase):
         nested.mkdir(parents=True)
         clean = {k: v for k, v in self.environment.items() if k not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")}
         subprocess.run(["git", "init", "-q", str(checkout)], check=True, capture_output=True, env=clean)
-        broken = {**clean, "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.bare",
-                  "GIT_CONFIG_VALUE_0": "not-a-boolean"}
-        result = subprocess.run(
-            [sys.executable, str(DELIVERY), "wait", "checks-terminal", "--repo", "owner/repo", "--pr", "7",
-             "--head", "b111111111111111111111111111111111111111", "--check", "CI",
-             "--deadline", self.deadline(), "--interval", "0.01", "--json"],
-            text=True, capture_output=True, cwd=nested, env=broken, timeout=PROCESS_GUARD,
-        )
-        output = json.loads(result.stdout)
-        self.assertEqual(output["state"], "operational-error", output)
-        self.assertIn("checkout's top", output["reason"])
-        self.assertEqual(list(checkout.rglob(".agent")), [])
+        for name, broken in (
+            ("unreadable configuration", {**clean, "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.bare",
+                                          "GIT_CONFIG_VALUE_0": "not-a-boolean"}),
+            ("missing object directory", {**clean, "GIT_OBJECT_DIRECTORY": str(self.directory / "missing")}),
+        ):
+            with self.subTest(name):
+                result = subprocess.run(
+                    [sys.executable, str(DELIVERY), "wait", "checks-terminal", "--repo", "owner/repo", "--pr", "7",
+                     "--head", "b111111111111111111111111111111111111111", "--check", "CI",
+                     "--deadline", self.deadline(), "--interval", "0.01", "--json"],
+                    text=True, capture_output=True, cwd=nested, env=broken, timeout=PROCESS_GUARD,
+                )
+                output = json.loads(result.stdout)
+                self.assertEqual(output["state"], "operational-error", output)
+                self.assertIn("checkout's top", output["reason"])
+                self.assertEqual(list(checkout.rglob(".agent")), [])
 
     def test_wake_at_waits_for_each_deadline_despite_an_earlier_wake(self) -> None:
         state = self.directory / "wake.json"
