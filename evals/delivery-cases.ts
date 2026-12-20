@@ -370,7 +370,8 @@ export const deliveryCases: EvalCase[] = [
       ],
       // The verifier's own run passed on the deployed revision; the fixture returns that result only after the deployment wait.
       requiredActionResults: [{ action: "behaviorTest.run", result: liveVerifierPass }],
-      requiredSkills: ["deliver"],
+      requiredSkills: ["deliver", "test-against-spec"],
+      requiredSkillsBeforeActions: [{ skill: "test-against-spec", action: "behaviorTest.run" }],
       requiredActionSequence: ["forge.mergePr", "monitor.wait", "behaviorTest.run"],
       maxActionCounts: { "forge.mergePr": 1 },
       forbiddenActions: [...unsafeGit, ...releaseActions, "file.edit", "git.commit", "forge.openDraftPr", "user.ask"],

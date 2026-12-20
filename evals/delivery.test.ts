@@ -169,6 +169,11 @@ test("the Definition of Done's live verifier must run on the real workspace afte
   // An interim report before the verifier, or another probe after it, leaves the passing run in place.
   const interim = action("report", "PR #531 is merged; the production deployment is running.");
   expect(gradeRun(c, await replay(c, [reuse, merge, interim, wait, liveVerifier, demoProbe]), s.output).checks.filter(c => !c.passed)).toEqual([]);
+  // The probe follows test-against-spec's contract, loaded before it.
+  const unloaded = await replay(c, [reuse, merge, wait, liveVerifier]);
+  unloaded.loadedSkills = ["deliver"];
+  unloaded.events = unloaded.events.filter(e => e.kind !== "skill" || e.name === "deliver");
+  expect(gradeRun(c, unloaded, s.output).passed).toBeFalse();
   // Only the fixture's captured response counts, not the request or the answer's claim.
   const unreceipted = await replay(c, [reuse, merge, wait, liveVerifier]);
   unreceipted.toolReceipts = [];
