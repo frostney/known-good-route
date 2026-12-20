@@ -639,7 +639,8 @@ def holds_change(repo: str, tip: str, head: str) -> bool | str:
 
     The merge ignores merge attributes, since a driver such as `ours` resolves a conflict to TIP's version and
     would make a change TIP lacks look held. Returns the reason git could not tell instead, such as merge
-    attributes in the Git directory's info/attributes, which nothing turns off."""
+    attributes in the Git directory's info/attributes, which nothing turns off, or a merge.default driver, which
+    applies to every path with no merge attribute."""
     info = Path(git_text(repo, "rev-parse", "--git-path", "info/attributes"))
     info = info if info.is_absolute() else Path(repo) / info
     try:
@@ -647,6 +648,9 @@ def holds_change(repo: str, tip: str, head: str) -> bool | str:
             return f"{info} sets a merge attribute"
     except OSError:
         pass  # no info/attributes
+    driver = git(repo, "config", "--get", "merge.default", ok=(0, 1)).stdout.decode().strip()
+    if driver:
+        return f"merge.default names the merge driver {driver}"
     empty = git_text(repo, "hash-object", "-t", "tree", os.devnull)
     result = run(["git", f"--attr-source={empty}", "-c", f"core.attributesFile={os.devnull}", "merge-tree",
                   "--write-tree", "--no-messages", tip, head], cwd=repo, extra={"GIT_ATTR_NOSYSTEM": "1"},
@@ -779,7 +783,8 @@ def merge_state(repo: str, entry: Entry, github: GitHub) -> Merge:
         return landed
     if merged:
         numbers = ", ".join(f"#{p['number']}" for p in merged)
-        return Merge(False, f"HEAD {head[:12]} has commits merged pull request {numbers} does not contain")
+        return Merge(False, f"HEAD {head[:12]} has commits merged pull request {numbers} does not contain",
+                     local=landed is not None)
     if landed is not None:
         return landed
     return Merge(False, f"no merged pull request from {' or '.join(names)}")
@@ -973,7 +978,8 @@ class Run:
 
     def repository(self, common: str, main: Entry | None, entries: list[Entry], clone: bool) -> None:
         main_path = main.path if main else None
-        for entry in entries:
+        # A worktree this run merged comes first, so the budget left for the run reaches it.
+        for entry in sorted(entries, key=lambda e: real(e.path) not in self.just_merged):
             key = (real(common), os.path.normpath(entry.path))
             if key in self.seen or key[1] in self.seen:
                 continue

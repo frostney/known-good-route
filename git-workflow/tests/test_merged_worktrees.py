@@ -1186,6 +1186,19 @@ class LandedTests(Fixture):
                          [f"pull request #{number} was closed unmerged, and origin/main here does not hold its change"])
         self.assertTrue(path.exists())
 
+    def test_a_merge_default_driver_leaves_it_unknown(self):
+        # merge.default names the driver for every path with no merge attribute, which turning attributes off is.
+        path, _, number, squash = self.land("defaulted")
+        self.state["compare"][f"main...{squash}"] = "identical"
+        self.git(self.main, "config", "merge.default", "keep")
+        self.git(self.main, "config", "merge.keep.driver", "true")
+        self.age_all()
+        report = self.helper("--remove", str(self.main))
+        self.assertEqual(report["by"]["defaulted"]["outcome"], "kept")
+        self.assertRegex(report["by"]["defaulted"]["reasons"][0],
+                         rf"^pull request #{number} was closed unmerged, .*\(merge.default names the merge driver keep\)$")
+        self.assertTrue(path.exists())
+
     def test_merge_attributes_in_the_git_directory_leave_it_unknown(self):
         path, _, number, squash = self.land("informed")
         self.state["compare"][f"main...{squash}"] = "identical"
@@ -1417,10 +1430,22 @@ class BudgetTests(Fixture):
         github = helper.GitHub()
         github.note(1500, 5000, 4102444800)
         refused = subprocess.CompletedProcess(
-            [], 1, b"HTTP/2.0 429 Too Many Requests\r\nRetry-After: 60\r\n\r\n{}", b"gh: HTTP 429")
+            [], 1, b"HTTP/2.0 429 Too Many Requests\r\nRetry-After: 600\r\n\r\n{}", b"gh: HTTP 429")
         with mock.patch.object(helper, "run", return_value=refused):
             with self.assertRaisesRegex(helper.BudgetLow, r"refused .* for its rate limit \(429\) until "):
                 github.get("repos/example-org/app")
+        self.assertGreater(github.refused[1], time.time() + 500)
+
+    def test_the_worktree_this_run_merged_is_judged_first(self):
+        for index in range(6):
+            _, sha = self.worktree(f"open{index}", f"lane/open{index}")
+            self.pull(f"lane/open{index}", sha, state="open")
+        path, _, _ = self.merged("zz-merged")
+        self.state["core"] = {"remaining": 1012, "limit": 5000, "reset": 4102444800}  # a share of 3 requests
+        report = self.helper("--remove", "--just-merged", str(path), str(self.main))
+        self.assertEqual(report["exit"], 3, report)
+        self.assertEqual(report["by"]["zz-merged"]["outcome"], "removed", report)
+        self.assertFalse(path.exists())
 
     def test_a_smaller_budget_keeps_a_share_of_its_limit(self):
         self.merged("token")

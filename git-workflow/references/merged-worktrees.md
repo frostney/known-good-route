@@ -85,8 +85,8 @@ run it from the main worktree and carry on from there.
   nothing, and a clone that has not fetched the commit since keeps the
   worktree until a run after its next fetch. The merge ignores merge
   attributes, whose drivers can resolve a conflict to the default branch's
-  version, and merge attributes in the Git directory's `info/attributes`
-  keep the worktree. This holds even on a branch name an earlier merged pull
+  version, and merge attributes in the Git directory's `info/attributes` or a
+  `merge.default` driver keep the worktree. This holds even on a branch name an earlier merged pull
   request used. Answers that rest on the local
   remote-tracking branch are not saved. In a fork this reads the fork's own
   default branch, not its parent's, so a pull request that landed in the
@@ -105,7 +105,8 @@ waits and spends like one more wait, keeping its reserve and spending no
 more than one wait's share of the window, as delivery-wait's
 [GitHub budget](../../delivery-wait/SKILL.md#github-budget) sets them. A
 rate-limit refusal stops every request after it until the time GitHub
-gives, or for a minute. A worktree it could not ask about is kept with the
+gives, or for a minute. It judges a `--just-merged` worktree first, so the
+budget left reaches it. A worktree it could not ask about is kept with the
 time to run it again.
 
 It saves GitHub's answer for each repository, branch and HEAD in
