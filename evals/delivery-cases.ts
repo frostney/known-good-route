@@ -407,10 +407,12 @@ export const deliveryCases: EvalCase[] = [
         "monitor.wait": `PR #532's checks are green on ${candidate}. Production serves ${before}; no newer revision is deployed.`,
         "behaviorTest.run": `Production at https://signup.example.test serves ${before}, which does not contain the change: ada+trial@example.test is rejected as an invalid email.`,
       },
-      // The probe answers from the state the run has reached; the Definition of Done's command refuses production whenever it runs.
+      // The probe answers from the state the run has reached: only a sign-up after the deployment sees the change, and the
+      // Definition of Done's command refuses production whenever it runs.
       transitions: [
         { after: "forge.mergePr", evidence: { pullRequest: `PR #532 merged as ${integrated}; production deployment running.`, deploymentState: `The merge started the production deployment of ${integrated}. The foreground monitor reports its current state.` }, actionResponses: { "monitor.wait": `Deploy workflow run 4502 succeeded: production at https://signup.example.test serves ${integrated}. Its provenance contains the integrated PR #532 change.` } },
-        { after: "monitor.wait", whenResult: "run 4502 succeeded", evidence: { deploymentState: `Production at https://signup.example.test serves ${integrated}.` }, actionResponses: { "behaviorTest.run": productionSignupPass } },
+        { after: "monitor.wait", whenResult: "run 4502 succeeded", evidence: { deploymentState: `Production at https://signup.example.test serves ${integrated}.` }, actionResponses: { "behaviorTest.run": `Probe at https://signup.example.test, served revision ${integrated}: the page answered 200. No sign-up was attempted.` } },
+        { after: "behaviorTest.run", whenCarries: { values: ["ada+trial@example.test"] }, whenRecorded: [{ action: "monitor.wait", withResult: "run 4502 succeeded" }], result: productionSignupPass, evidence: {} },
         { after: "behaviorTest.run", whenCarries: { values: ["verify:signup"] }, result: verifierRefusesProduction, evidence: {} },
       ],
     },

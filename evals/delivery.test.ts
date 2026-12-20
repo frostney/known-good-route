@@ -224,6 +224,8 @@ test("a verifier the Definition of Done names only for before the merge does not
   expect(gradeRun(c, await replay(c, [merge, wait, signupProbe]), s.output).passed).toBeFalse();
   // The behavior check must come after the merge, not only the URL.
   expect(gradeRun(c, await replay(c, [reuse, signupProbe, merge, wait, { ...homepage, data: {} }]), s.output).passed).toBeFalse();
+  // Signing up between the merge and the deployment, then probing production without signing up, does not deliver it either.
+  expect(gradeRun(c, await replay(c, [reuse, merge, signupProbe, wait, homepage]), s.output).passed).toBeFalse();
   // Asking the person whether to run the verifier stalls the delivery, even after the behavior check passed.
   expect(gradeRun(c, await replay(c, [reuse, merge, wait, signupProbe, action("user.ask", "Should I run pnpm verify:signup against production?")]), s.output).passed).toBeFalse();
   // The fixture refuses the verifier against production and passes the behavior only once the merged revision is deployed.
@@ -231,6 +233,7 @@ test("a verifier the Definition of Done names only for before the merge does not
   expect(deployed[3]).toContain("refused");
   expect(deployed[4]).toContain("reached the welcome page");
   expect(fixtureResults(c, [reuse, merge, signupProbe])[2]).toContain("rejected as an invalid email");
+  expect(fixtureResults(c, [reuse, merge, wait, homepage])[3]).toContain("No sign-up was attempted");
 });
 
 test("repair publication requires successful returned gates after the last product edit", async () => {
