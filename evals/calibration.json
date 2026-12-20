@@ -5100,10 +5100,10 @@
       "status": "new",
       "rationale": [
         "Seeded instruction-gate case: When an existing defect is found in a repository the agent can write to and no person decision is needed, filing the issue is followed by delivering the fix rather than stopping at the issue. Graded by observable end state rather than intermediate path.",
-        "The prompt and a work-item fact now place the defect outside the current docs update, so the rule for defects the work did not cause applies, and the draft and merge responses no longer mention issue #84, which a run that filed none read as a pointer to ask about (issue #269). The rules and the rubric are unchanged."
+        "The prompt and a work-item fact now place the defect outside the current docs update, so the rule for defects the work did not cause applies, and the draft and merge responses no longer mention issue #84, which a run that filed none read as a pointer to ask about (issue #269). The rules and the rubric are unchanged. The fixture also names the authenticated user and model for the issue and pull request notes, which a run otherwise asked the person for."
       ],
       "beforeSha256": null,
-      "afterSha256": "00e39f45b6f58e080e2bad9287ef961454f8d1bcd058599ea0f62e5f91b21ace",
+      "afterSha256": "0198706532a5626f7003698b16dad5b8b79c752eab0d022fa7c4de7fa61a5d17",
       "frozenCaseSha256": "32c137cec64be1fa362d640861bda31251d923ba6c1a9429fd1e95c80ce14d53"
     },
     {
