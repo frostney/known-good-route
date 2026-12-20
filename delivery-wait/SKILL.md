@@ -130,16 +130,24 @@ Normal wait completions are also written under `terminalResult` in `--state`,
 except `operational-error`, a mismatched checkpoint identity, a wait blocked on
 another process's lock, and `wake-at`; after those, the file may still hold the
 previous run's `terminalResult`.
-Skills default state files beneath `.agent/waits/`, which the consuming
-repository must gitignore; another harness may supply any private state path
-through `--state`.
+Without `--state`, the state file goes in `.agent/waits/` at the top of the
+working tree that holds the current directory, so a wait run from any of its
+directories finds the same file; outside a working tree it goes in
+`.agent/waits/` below the current directory. When Git cannot tell which, the
+command stops with `operational-error` rather than pick another file. Earlier
+versions wrote the file below the current directory: while none exists at the
+top, a run from that directory still uses the one left there, and a run from
+elsewhere names it with `--state`. The consuming repository must gitignore
+`.agent/waits/`; another harness may supply any private state path through
+`--state`.
 
 ## Invocation
 
 The first argument is the operation, `wait` or `inspect`, and the kind follows
 it. A kind alone, such as `delivery_wait.py checks-terminal`, is rejected. The
-path is relative to this skill directory, and the helper runs the same with or
-without `python3 -I`:
+path is relative to this skill directory; run the script by that path from the
+checkout the wait is for, and the helper runs the same with or without
+`python3 -I`:
 
 ```sh
 python3 scripts/delivery_wait.py wait checks-terminal --repo <owner/repo> \

@@ -155,6 +155,23 @@ class Fixture(unittest.TestCase):
         number = self.pull(branch, sha)
         return path, sha, number
 
+    def declaring(self, name, config, ignores):
+        """A merged worktree whose own commit declares CONFIG in .github/merged-worktrees.json and ignores IGNORES."""
+        branch = f"lane/{name}"
+        path, _ = self.worktree(name, branch, commit=False)
+        (path / ".github").mkdir()
+        (path / ".github/merged-worktrees.json").write_text(json.dumps(config))
+        (path / ".gitignore").write_text((path / ".gitignore").read_text() + "".join(f"{i}\n" for i in ignores))
+        self.git(path, "add", ".")
+        self.git(path, "commit", "-q", "-m", "declare")
+        self.pull(branch, self.git(path, "rev-parse", "HEAD"))
+        return path
+
+    def write(self, root, *names):
+        for name in names:
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+            (root / name).write_text("x")
+
     def age_all(self):
         age(*[p for p in self.temp.iterdir() if p.name not in ("bin", "home")])
 
@@ -270,10 +287,8 @@ class RemovalTests(Fixture):
 
     def test_regenerable_ignored_files_and_delivery_wait_state_are_removed(self):
         path, _, _ = self.merged("built")
-        for name in ("node_modules/pkg/.env", "build/out.js", "app.tsbuildinfo",
-                     ".agent/waits/pr-merged-0123456789ab.json", ".agent/waits/pr-merged-0123456789ab.json.lock"):
-            (path / name).parent.mkdir(parents=True, exist_ok=True)
-            (path / name).write_text("x")
+        self.write(path, "node_modules/pkg/.env", "build/out.js", "app.tsbuildinfo",
+                   ".agent/waits/pr-merged-0123456789ab.json", ".agent/waits/pr-merged-0123456789ab.json.lock")
         self.age_all()
         report = self.helper("--remove", str(self.main))
         self.assertEqual(report["by"]["built"]["outcome"], "removed", report)
@@ -289,16 +304,8 @@ class RemovalTests(Fixture):
         self.assertFalse(path.exists())
 
     def test_a_repository_declares_what_else_it_regenerates(self):
-        path, _ = self.worktree("declared", "lane/declared", commit=False)
-        (path / ".github").mkdir()
-        (path / ".github/merged-worktrees.json").write_text('{"regenerable": [".pkg/", "pkg.cfg"]}')
-        (path / ".gitignore").write_text((path / ".gitignore").read_text() + ".pkg/\npkg.cfg\n")
-        self.git(path, "add", ".")
-        self.git(path, "commit", "-q", "-m", "declare")
-        self.pull("lane/declared", self.git(path, "rev-parse", "HEAD"))
-        (path / ".pkg/archives").mkdir(parents=True)
-        (path / ".pkg/archives/cli-1.0.tar.gz").write_text("x")
-        (path / "pkg.cfg").write_text("x")
+        path = self.declaring("declared", {"regenerable": [".pkg/", "pkg.cfg"]}, [".pkg/", "pkg.cfg"])
+        self.write(path, ".pkg/archives/cli-1.0.tar.gz", "pkg.cfg")
         self.age_all()
         self.assertEqual(self.helper(str(self.main))["by"]["declared"]["outcome"], "would-remove")
         (path / ".pkg/.env").write_text("TOKEN=1\n")
@@ -308,16 +315,47 @@ class RemovalTests(Fixture):
                          ["ignored .pkg/.env is not build output or a copy of the main worktree's file"])
 
     def test_an_unusable_declaration_keeps_the_worktree(self):
-        path, _ = self.worktree("misdeclared", "lane/misdeclared", commit=False)
-        (path / ".github").mkdir()
-        (path / ".github/merged-worktrees.json").write_text('{"regenerable": [".agent/"]}')
-        self.git(path, "add", ".")
-        self.git(path, "commit", "-q", "-m", "declare")
-        self.pull("lane/misdeclared", self.git(path, "rev-parse", "HEAD"))
+        self.declaring("misdeclared", {"regenerable": [".agent/"]}, [])
         self.age_all()
         report = self.helper("--remove", str(self.main))
         self.assertEqual(report["by"]["misdeclared"]["reasons"],
                          ["its .github/merged-worktrees.json names .agent/, which is not a relative path outside .agent/"])
+
+    def test_generated_code_named_after_a_secret_in_build_output_is_removed(self):
+        self.git(self.main, "config", "core.excludesFile", str(self.home / "ignore"))
+        (self.home / "ignore").write_text(".next/\ndist/\n")
+        path, _, _ = self.merged("chunks")
+        chunk = ".next/server/chunks/1q_modules_@aws-sdk_credential-provider-web-identity_dist-es_index_0p.js"
+        self.write(path, chunk, f"{chunk}.map", ".next/server/chunks/src_server_sharedSecret_ts_1e._.js",
+                   "build/secrets/client.mjs", "dist/credentials.d.ts", "dist/credentials.d.ts.map")
+        self.age_all()
+        report = self.helper("--remove", str(self.main))
+        self.assertEqual(report["by"]["chunks"]["outcome"], "removed", report)
+
+    def test_a_declared_path_clears_generated_code_named_after_a_secret(self):
+        path = self.declaring("declaredcode", {"regenerable": [".pkg/"]}, [".pkg/"])
+        self.write(path, ".pkg/secret-store.cjs", ".pkg/secret-store.cjs.map")
+        self.age_all()
+        report = self.helper("--remove", str(self.main))
+        self.assertEqual(report["by"]["declaredcode"]["outcome"], "removed", report)
+
+    def test_a_dependency_tree_counts_whole_built_in_or_declared(self):
+        dbt = "transform/dbt_packages/dbt_utils/integration_tests/.env/bigquery.env"
+        vendored = "transform/vendor_packages/utils/integration_tests/.env/postgres.env"
+        path = self.declaring("deps", {"dependencies": ["transform/vendor_packages/"]},
+                              ["transform/dbt_packages/", "transform/vendor_packages/"])
+        self.write(path, dbt, vendored, "transform/dbt_packages/dbt_utils/supported_adapters.env")
+        self.age_all()
+        report = self.helper("--remove", str(self.main))
+        self.assertEqual(report["by"]["deps"]["outcome"], "removed", report)
+
+    def test_delivery_wait_state_left_below_another_directory_is_removed(self):
+        path, _, _ = self.merged("strayed")
+        self.write(path, ".agents/skills/delivery-wait/.agent/waits/checks-terminal-0123456789ab.json",
+                   ".agents/skills/delivery-wait/scripts/.agent/waits/pr-merged-0123456789ab.json.lock")
+        self.age_all()
+        report = self.helper("--remove", str(self.main))
+        self.assertEqual(report["by"]["strayed"]["outcome"], "removed", report)
 
     def test_an_ignored_file_identical_to_the_main_worktrees_is_a_copy(self):
         path, _, _ = self.merged("copied")
@@ -586,6 +624,36 @@ class KeptTests(Fixture):
                 self.git(self.main, "config", "core.excludesFile", str(self.home / "ignore"))
                 (self.home / "ignore").write_text("dist/\nout/\n")
                 self.assert_kept(f"named{number}", rf"^ignored {name.replace('.', '[.]')} ")
+
+    def test_secret_files_and_names_keep_it_outside_generated_code(self):
+        self.git(self.main, "config", "core.excludesFile", str(self.home / "ignore"))
+        (self.home / "ignore").write_text(".next/\nscripts/\n")
+        for number, name in enumerate((".next/server/.env.js", "build/id_rsa.map", "build/secrets/client.mjs.txt",
+                                       "scripts/secret-loader.js")):
+            with self.subTest(name=name):
+                path, _, _ = self.merged(f"kind{number}")
+                self.write(path, name)
+                self.assert_kept(f"kind{number}", rf"^ignored {name.replace('.', '[.]')} ")
+
+    def test_a_declared_dependency_tree_needs_its_declaration(self):
+        name = "transform/vendor_packages/utils/integration_tests/.env/postgres.env"
+        path = self.declaring("undeclared", {"regenerable": []}, ["transform/vendor_packages/"])
+        self.write(path, name)
+        self.assert_kept("undeclared", rf"^ignored {name.replace('.', '[.]')} is not build output")
+
+    def test_a_dependency_entry_that_is_not_a_directory_keeps_it(self):
+        self.declaring("depfile", {"dependencies": ["vendor.lock"]}, [])
+        self.assert_kept("depfile", r"^its \.github/merged-worktrees\.json names vendor\.lock as dependencies without "
+                                    r"the / that marks a directory$")
+
+    def test_a_nested_repository_named_like_wait_state_keeps_it(self):
+        path, _, _ = self.merged("waitrepo")
+        nested = path / "sub/.agent/waits/wait.research.tmp"
+        self.git(self.temp, "init", "-q", str(nested))
+        self.write(nested, "notes.md")
+        self.git(nested, "add", ".")
+        self.git(nested, "commit", "-q", "-m", "unpushed")
+        self.assert_kept("waitrepo", r"^ignored sub/\.agent/waits/wait\.research\.tmp/ is an agent's note$")
 
     def test_an_agent_note_under_a_build_name_keeps_it(self):
         path, _, _ = self.merged("agentout")

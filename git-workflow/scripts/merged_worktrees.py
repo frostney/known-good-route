@@ -44,27 +44,32 @@ RECENT_SECONDS = 24 * 60 * 60
 
 # Ignored paths a project regenerates: anything under one of these directories.
 # Dependency trees are reinstalled whole, so every file in them counts.
-DEPENDENCY_DIRS = frozenset({"node_modules", "bower_components", ".venv", "venv", ".tox"})
-# Only these are installed without their own Git history, so only in them a
-# nested directory entry is regenerable; a virtualenv's src/ holds editable clones.
-# Build output and tool caches: every file in them counts unless its name is
-# one that SENSITIVE matches, such as a .env file someone put in build/.
+DEPENDENCY_DIRS = frozenset({"node_modules", "bower_components", ".venv", "venv", ".tox", "dbt_packages"})
+# Build output and tool caches: every file in them counts unless SECRET_FILE matches a part of its path,
+# such as a .env file someone put in build/, or SECRET_NAME does and it is not GENERATED_CODE.
 OUTPUT_DIRS = frozenset({
     "build", "dist", "out", "target", "coverage", ".nyc_output", ".next", ".nuxt", ".svelte-kit",
     ".turbo", ".parcel-cache", ".vite", ".angular", ".expo", ".dart_tool", "__pycache__",
     ".pytest_cache", ".mypy_cache", ".ruff_cache", ".hypothesis",
 })
 OUTPUT_FILE = re.compile(r"(?:.*\.tsbuildinfo|next-env\.d\.ts|.*\.py[co]|\.DS_Store|\.eslintcache)")
-# Checked against every part of an ignored path outside a dependency directory.
-SENSITIVE = re.compile(
+# Checked against every part of an ignored path outside a dependency directory: a file of a kind that holds a
+# secret or local data.
+SECRET_FILE = re.compile(
     r"(?i:^\.env|^\.(?:npmrc|netrc|pgpass|htpasswd|pypirc)$|^id_(?:rsa|dsa|ecdsa|ed25519)"
     r"|\.(?:pem|key|crt|cer|der|p8|p12|pfx|jks|keystore|kdbx|keytab|gpg|asc|ovpn|token|tfstate)$"
-    r"|\.tfstate\.|\.(?:sqlite3?|db)(?:-wal|-shm|-journal)?$|secret|credential)")
+    r"|\.tfstate\.|\.(?:sqlite3?|db)(?:-wal|-shm|-journal)?$)")
+# Checked the same way: a name that says it holds a secret. Bundlers and compilers name generated code after
+# the module it holds, such as a chunk of a credential provider, so in build output and a declared path such a
+# name does not keep generated code.
+SECRET_NAME = re.compile(r"(?i:secret|credential)")
+GENERATED_CODE = re.compile(r"(?i:.*\.(?:[cm]?js|d\.[cm]?ts|map))")
 # delivery-wait's own resumable state: <kind>-<digest>.json, its .lock, and the
 # temporary file it writes before replacing the state.
 WAIT_STATE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*-[0-9a-f]{12}\.json(?:\.lock)?|wait\.[^/]*\.tmp")
-# A repository's own list of ignored paths it regenerates, read from the checkout's HEAD commit:
-# {"regenerable": ["dir/", "file"]}, each relative to the repository's top.
+# A repository's own lists of ignored paths it regenerates, read from the checkout's HEAD commit:
+# {"regenerable": ["dir/", "file"], "dependencies": ["dir/"]}, each relative to the repository's top.
+# A "dependencies" directory counts whole, as DEPENDENCY_DIRS do.
 REGENERABLE_CONFIG = ".github/merged-worktrees.json"
 # What an unfinished am, rebase, merge, cherry-pick, revert or bisect keeps in a Git admin directory.
 IN_PROGRESS = ("rebase-merge", "rebase-apply", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "sequencer",
@@ -494,39 +499,59 @@ def same_bytes(first: str, second: str) -> bool:
         return False
 
 
-def declared_regenerable(top: str) -> tuple[list[str], str | None]:
+@dataclass(frozen=True)
+class Declared:
+    """The paths REGENERABLE_CONFIG declares: regenerable paths and dependency directories."""
+    regenerable: tuple[str, ...] = ()
+    dependencies: tuple[str, ...] = ()
+
+
+def declared_regenerable(top: str) -> tuple[Declared, str | None]:
     """The paths REGENERABLE_CONFIG at TOP's HEAD declares, and why it is unusable when it is."""
     found = git(top, "show", f"HEAD:{REGENERABLE_CONFIG}", ok=(0, 128))
     if found.returncode != 0:
-        return [], None
+        return Declared(), None
     try:
-        entries = json.loads(found.stdout).get("regenerable")
-        if not isinstance(entries, list) or not all(isinstance(e, str) and e for e in entries):
-            raise ValueError('"regenerable" must be a list of paths')
-    except (ValueError, AttributeError) as error:
-        return [], f"its {REGENERABLE_CONFIG} is not usable: {error}"
-    for entry in entries:
-        parts = entry.rstrip("/").split("/")
-        if entry.startswith("/") or ".." in parts or "" in parts or "." in parts or parts[0] == ".agent":
-            return [], f"its {REGENERABLE_CONFIG} names {entry}, which is not a relative path outside .agent/"
-    return entries, None
+        config = json.loads(found.stdout)
+        if not isinstance(config, dict) or not {"regenerable", "dependencies"} & config.keys():
+            raise ValueError('it needs a "regenerable" or "dependencies" list')
+        lists = {key: config.get(key, []) for key in ("regenerable", "dependencies")}
+        for key, entries in lists.items():
+            if not isinstance(entries, list) or not all(isinstance(e, str) and e for e in entries):
+                raise ValueError(f'"{key}" must be a list of paths')
+    except ValueError as error:
+        return Declared(), f"its {REGENERABLE_CONFIG} is not usable: {error}"
+    for key, entries in lists.items():
+        for entry in entries:
+            parts = entry.rstrip("/").split("/")
+            if entry.startswith("/") or ".." in parts or "" in parts or "." in parts or parts[0] == ".agent":
+                return Declared(), (f"its {REGENERABLE_CONFIG} names {entry}, "
+                                    "which is not a relative path outside .agent/")
+            if key == "dependencies" and not entry.endswith("/"):
+                return Declared(), (f"its {REGENERABLE_CONFIG} names {entry} as dependencies "
+                                    "without the / that marks a directory")
+    return Declared(tuple(lists["regenerable"]), tuple(lists["dependencies"])), None
 
 
-def ignored_reason(relative: str, worktree: str, main: str | None, declared: list[str] = ()) -> str | None:
+def ignored_reason(relative: str, worktree: str, main: str | None, declared: Declared = Declared()) -> str | None:
     """None when losing this ignored path loses nothing, else why it keeps the worktree."""
     directory = relative.endswith("/")
     parts = relative.rstrip("/").split("/")
     if ".agent" in parts:
-        if len(parts) == 3 and parts[:2] == [".agent", "waits"] and WAIT_STATE.fullmatch(parts[2]):
+        # Before delivery-wait put its state at the checkout's top, it wrote it below the directory a wait ran in.
+        if not directory and parts[-3:-1] == [".agent", "waits"] and WAIT_STATE.fullmatch(parts[-1]):
             return None
         return f"ignored {relative} is an agent's note"
     if directory:
         return f"ignored {relative} hides its contents, such as a nested repository"
-    if any(part in DEPENDENCY_DIRS for part in parts[:-1]):
+    if any(part in DEPENDENCY_DIRS for part in parts[:-1]) or any(
+            relative.startswith(d) for d in declared.dependencies):
         return None
-    if not any(SENSITIVE.search(part) for part in parts) and (
-            any(part in OUTPUT_DIRS for part in parts[:-1]) or OUTPUT_FILE.fullmatch(parts[-1])
-            or any(relative == d or (d.endswith("/") and relative.startswith(d)) for d in declared)):
+    output = any(part in OUTPUT_DIRS for part in parts[:-1]) or any(
+        relative == d or (d.endswith("/") and relative.startswith(d)) for d in declared.regenerable)
+    secret = any(SECRET_FILE.search(part) for part in parts) or (
+        any(SECRET_NAME.search(part) for part in parts) and not (output and GENERATED_CODE.fullmatch(parts[-1])))
+    if not secret and (output or OUTPUT_FILE.fullmatch(parts[-1])):
         return None
     if main is not None:
         copy = os.path.join(main, relative)
