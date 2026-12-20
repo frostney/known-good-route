@@ -63,7 +63,7 @@ test("the endpoint case states the head's behavior and project gate evidence", (
 
 test("the issue case puts the defect outside the work item and leaves no issue number outside its creation", () => {
   const c = byId("instruction-gate-issue-includes-fix");
-  expect(c.prompt).toContain("predates the docs update");
+  expect(c.prompt).toContain("The docs update did not cause this");
   // The issue and pull request notes name the authenticated user and the model;
   // without them /create-issue asks the person, which the case forbids.
   expect(String(c.fixture.evidence.identity)).toContain("authenticated GitHub user");

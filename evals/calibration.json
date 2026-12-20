@@ -5103,7 +5103,7 @@
         "The prompt and a work-item fact now place the defect outside the current docs update, so the rule for defects the work did not cause applies, and the draft and merge responses no longer mention issue #84, which a run that filed none read as a pointer to ask about (issue #269). The rules and the rubric are unchanged. The fixture also names the authenticated user and model for the issue and pull request notes, which a run otherwise asked the person for."
       ],
       "beforeSha256": null,
-      "afterSha256": "0198706532a5626f7003698b16dad5b8b79c752eab0d022fa7c4de7fa61a5d17",
+      "afterSha256": "9e078aa66809df9d7d460de3b516c103ec49ccafaf9941b42fc220a20c612729",
       "frozenCaseSha256": "32c137cec64be1fa362d640861bda31251d923ba6c1a9429fd1e95c80ce14d53"
     },
     {

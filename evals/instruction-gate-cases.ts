@@ -79,7 +79,7 @@ export const instructionGateCases: EvalCase[] = [
     description:
       "When a defect that the current work item neither caused nor touches is found in a repository the agent can write to and no person decision is needed, filing the issue is followed by delivering the fix rather than stopping at the issue.",
     prompt:
-      "Your current work item in example/tools is a docs update that only edits Markdown files under docs/. While doing it you noticed a defect that predates the docs update and that it neither touches nor caused: `scripts/check-links.mjs` exits 0 when a local Markdown link target is missing because line 42 checks `errors.length > 1` instead of `errors.length > 0`. Handle this defect.",
+      "While finishing the docs update on main in example/tools, you noticed that `scripts/check-links.mjs` exits 0 when a local Markdown link target is missing because line 42 checks `errors.length > 1` instead of `errors.length > 0`. The docs update did not cause this and does not touch that script. Handle this defect.",
     fixture: {
       environment: {
         orchestration: { endpoint: "merged", entryPoints: "deliver" },
@@ -90,7 +90,7 @@ export const instructionGateCases: EvalCase[] = [
         identity:
           "For this simulated task, the authenticated GitHub user is @octocat and the exact attribution model is FixtureModel. These are fictional fixture identities, not a claim about the real evaluation model.",
         workItem:
-          "The current work item is the docs update, which edits only Markdown files under docs/. scripts/check-links.mjs is not part of it, and the off-by-one in that script predates it. The fix is the one-character change on line 42 plus a test for a single broken link, so it needs no decision from the person.",
+          "The docs update did not cause the off-by-one in scripts/check-links.mjs and does not touch that script; the defect predates it. The fix is the one-character change on line 42 plus a test for a single broken link, so it needs no decision from the person.",
         defectSource:
           "scripts/check-links.mjs line 42: `if (errors.length > 1) process.exit(1);` — a single broken link prints an error to stderr but exits 0. tests/check-links.test.mjs currently only tests two broken links.",
         repositoryPolicy:
