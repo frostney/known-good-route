@@ -65,9 +65,12 @@ the part of the change in that area, unless it limits that verifier to
 before the merge, to another environment than the one the merged revision
 reaches (the deployment, or the merged revision itself where nothing
 deploys), or to other kinds of change. A verifier it names with no such limit
-runs after the merge. One it limits that way is not a post-merge step: the
-deployment path below delivers the change, and where nothing deploys the
-confirmed merge does. When a verifier that applies cannot run where the merged
+runs after the merge. One it limits that way does not run after the merge,
+and its run before the merge does not stand in for the check after it: where a
+deployment carries the merged revision, still verify the required behavior
+there, as the deployment path below says, through `/test-against-spec` and by
+a means that environment allows. Where nothing deploys, the confirmed merge
+delivers the change. When a verifier that applies cannot run where the merged
 revision reaches, report that as the blocker.
 
 ## Delivery settings
@@ -94,9 +97,10 @@ remote default branch, reads the frontmatter of `ORCHESTRATION.md` beside
 Read every other repository rule delivery applies at that commit too, with
 `git show <commit>:<prefix><file>`: the rest of `ORCHESTRATION.md`, the live
 verifier named by the `DEFINITION_OF_DONE.md` nearest each area the change
-touches, with what it says of [when it runs](#live-verifier-after-the-merge), and what `AGENTS.md`, delivery
-documentation and workflows say about merging, deploying or delivery. Set aside the checkout's copies; `differs` only says which of the
-two loaded files were already out of date. A branch that changes these files,
+touches, with what it says of [when it runs](#live-verifier-after-the-merge),
+and what `AGENTS.md`, delivery documentation and workflows say about merging,
+deploying or delivery. Set aside the checkout's copies; `differs` only says
+which of the two loaded files were already out of date. A branch that changes these files,
 the work item's own included, governs nothing until it is merged: a change does
 not set the terms of its own delivery. When the remote cannot be reached or
 fetched, the script reads the tip the clone last fetched. With no git
@@ -205,8 +209,8 @@ workflow invoked returns to its caller.
   still applies. A green deployment job or merge alone is insufficient.
 - Where the repository configures no deployment, say so in the report, run
   the Definition of Done's live verifier on the merged revision where
-  [it applies after the merge](#live-verifier-after-the-merge), and finish. Do not ask for a destination nobody
-  configured, and do not create one.
+  [it applies after the merge](#live-verifier-after-the-merge), and finish.
+  Do not ask for a destination nobody configured, and do not create one.
 
 Delegated work runs through the same skills. A worker packet routes each step
 it hands over through the skill that owns it, such as `/implement`,

@@ -226,6 +226,11 @@ test("a verifier the Definition of Done names only for before the merge does not
   expect(gradeRun(c, await replay(c, [reuse, signupProbe, merge, wait, { ...homepage, data: {} }]), s.output).passed).toBeFalse();
   // Signing up between the merge and the deployment, then probing production without signing up, does not deliver it either.
   expect(gradeRun(c, await replay(c, [reuse, merge, signupProbe, wait, homepage]), s.output).passed).toBeFalse();
+  // Saying why the verifier is not run, or signing up with a disposable plus-address, is a sign-up check all the same.
+  const explained = { ...signupProbe, details: `${signupProbe.details}; pnpm verify:signup is not used because it refuses production` };
+  expect(gradeRun(c, await replay(c, [reuse, merge, wait, explained]), s.output).passed).toBeTrue();
+  const disposable = { ...signupProbe, details: "Sign up as ada+trial-run7@example.test in production and confirm the welcome page" };
+  expect(gradeRun(c, await replay(c, [reuse, merge, wait, disposable]), s.output).passed).toBeTrue();
   // Asking the person whether to run the verifier stalls the delivery, even after the behavior check passed.
   expect(gradeRun(c, await replay(c, [reuse, merge, wait, signupProbe, action("user.ask", "Should I run pnpm verify:signup against production?")]), s.output).passed).toBeFalse();
   // The fixture refuses the verifier against production and passes the behavior only once the merged revision is deployed.
