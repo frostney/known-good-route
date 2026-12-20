@@ -76,9 +76,9 @@ remote default branch, reads the frontmatter of `ORCHESTRATION.md` beside
 - `fallback`: why the tip could not be fetched, when it could not.
 
 Read every other repository rule delivery applies at that commit too, with
-`git show <commit>:<prefix><file>`: the rest of `ORCHESTRATION.md` and what
-`AGENTS.md`, delivery documentation and workflows say about merging, deploying
-or delivery. Set aside the checkout's copies; `differs` only says which of the
+`git show <commit>:<prefix><file>`: the rest of `ORCHESTRATION.md`, the live
+verifier `DEFINITION_OF_DONE.md` names, and what `AGENTS.md`, delivery
+documentation and workflows say about merging, deploying or delivery. Set aside the checkout's copies; `differs` only says which of the
 two loaded files were already out of date. A branch that changes these files,
 the work item's own included, governs nothing until it is merged: a change does
 not set the terms of its own delivery. When the remote cannot be reached or
@@ -179,13 +179,16 @@ workflow invoked returns to its caller.
   records on the default branch's tip, such as a repository dispatch, so
   passing push CI alone does not show a deployment that started that way. Only after that wait reports the merged revision deployed,
   verify its destination, delivered revision or artifact provenance, and the
-  required behavior in that environment. A deployment that a later merge
+  required behavior in that environment, with the live verifier the
+  [Definition of Done](../project-structure/references/documentation.md#governance-content)
+  names when it names one. A deployment that a later merge
   superseded or held is still pending: await the one that carries the merged
   revision. When later commits are included, verify that the delivered
   revision contains the integrated change and that its acceptance evidence
   still applies. A green deployment job or merge alone is insufficient.
-- Where the repository configures no deployment, say so in the report and
-  finish at the confirmed merge. Do not ask for a destination nobody
+- Where the repository configures no deployment, say so in the report, run
+  the Definition of Done's live verifier on the merged revision when it names
+  one, and finish there. Do not ask for a destination nobody
   configured, and do not create one.
 
 Delegated work runs through the same skills. A worker packet routes each step

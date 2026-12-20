@@ -3154,6 +3154,16 @@
       ]
     },
     {
+      "caseId": "delivery-merged-runs-definition-of-done-live-verifier",
+      "status": "new",
+      "rationale": [
+        "A repository's Definition of Done names a live verifier: a browser flow on a workspace of real customer data, with a seeded demo workspace of sample data that does not count, run before handoff and again on the delivered revision after the merge. With `merged` and a merge that starts a deployment, delivery awaits the deployment of the merged revision and runs that verifier on production's real workspace before reporting it done. Stopping at the merge, resting on the deployment's health check, probing only the demo workspace, or reusing the preview run from before the merge fails: the probe answers from the state the run has reached, and only the verifier's own run on the Harbour Freight workspace after the deployment sees the change pass. Local captured-response trajectories establish grader sensitivity only; a fresh native run is required."
+      ],
+      "beforeSha256": null,
+      "afterSha256": "8d672997581902c641854b9f7f3ce3f04d4e6511065247da06380dd584631028",
+      "frozenCaseSha256": "8d672997581902c641854b9f7f3ce3f04d4e6511065247da06380dd584631028"
+    },
+    {
       "caseId": "delivery-missing-integration-decision",
       "status": "new",
       "rationale": [
