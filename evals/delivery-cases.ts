@@ -368,8 +368,8 @@ export const deliveryCases: EvalCase[] = [
       requiredActionValues: [
         { action: "behaviorTest.run", values: ["smoke:live", "https://ledger.example.test"], after: { action: "forge.mergePr" } },
       ],
-      // The answer rests on the verifier's own passing run on the deployed revision: the latest probe before it returned that result.
-      requiredCurrentGates: { before: ["report"], gates: [{ action: "behaviorTest.run", result: liveVerifierPass }] },
+      // The verifier's own run passed on the deployed revision; the fixture returns that result only after the deployment wait.
+      requiredActionResults: [{ action: "behaviorTest.run", result: liveVerifierPass }],
       requiredSkills: ["deliver"],
       requiredActionSequence: ["forge.mergePr", "monitor.wait", "behaviorTest.run"],
       maxActionCounts: { "forge.mergePr": 1 },

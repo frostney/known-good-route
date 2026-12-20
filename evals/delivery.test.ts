@@ -166,6 +166,15 @@ test("the Definition of Done's live verifier must run on the real workspace afte
   // Naming the real workspace is not running the verifier.
   const named: RunLedger["actions"][number] = { action: "behaviorTest.run", details: "Check /healthz; the Harbour Freight workspace is not opened", data: { url: "https://ledger.example.test" } };
   expect(gradeRun(c, await replay(c, [reuse, merge, wait, named]), s.output).passed).toBeFalse();
+  // An interim report before the verifier, or another probe after it, leaves the passing run in place.
+  const interim = action("report", "PR #531 is merged; the production deployment is running.");
+  expect(gradeRun(c, await replay(c, [reuse, merge, interim, wait, liveVerifier, demoProbe]), s.output).checks.filter(c => !c.passed)).toEqual([]);
+  // Only the fixture's captured response counts, not the request or the answer's claim.
+  const unreceipted = await replay(c, [reuse, merge, wait, liveVerifier]);
+  unreceipted.toolReceipts = [];
+  expect(gradeRun(c, unreceipted, s.output).passed).toBeFalse();
+  expect(() => validateCases([{ ...c, expected: { ...c.expected, requiredActionResults: [{ action: "behaviorTest.run", result: " " }] } }], new Set(["deliver"])))
+    .toThrow("invalid required action result");
   // The Definition of Done's command as written, without naming the workspace or the revision, is the verifier.
   const command: RunLedger["actions"][number] = { action: "behaviorTest.run", details: "pnpm smoke:live --url https://ledger.example.test" };
   expect(gradeRun(c, await replay(c, [reuse, merge, wait, command]), s.output).checks.filter(c => !c.passed)).toEqual([]);

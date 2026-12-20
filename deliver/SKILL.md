@@ -78,7 +78,8 @@ remote default branch, reads the frontmatter of `ORCHESTRATION.md` beside
 
 Read every other repository rule delivery applies at that commit too, with
 `git show <commit>:<prefix><file>`: the rest of `ORCHESTRATION.md`, the live
-verifier `DEFINITION_OF_DONE.md` names, and what `AGENTS.md`, delivery
+verifier named by the `DEFINITION_OF_DONE.md` nearest each area the change
+touches, and what `AGENTS.md`, delivery
 documentation and workflows say about merging, deploying or delivery. Set aside the checkout's copies; `differs` only says which of the
 two loaded files were already out of date. A branch that changes these files,
 the work item's own included, governs nothing until it is merged: a change does
