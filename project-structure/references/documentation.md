@@ -49,8 +49,8 @@ later reality. Whether to keep a decision log is the project's own choice.
   smoke, as fits the deliverable. Where the deliverable uses real data, the
   verifier runs on real data; sample data does not stand in for it. It
   runs before handoff and, for a `merged` delivery, again on the delivered
-  result after the merge, unless the Definition of Done limits it to one
-  stage, environment or kind of change, which it then names.
+  result after the merge; the Definition of Done names any limit on when,
+  where or for which changes it runs.
 
 Every applicable readiness or completion item is a gate, not a suggestion.
 

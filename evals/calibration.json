@@ -3167,11 +3167,11 @@
       "caseId": "delivery-merged-skips-pre-merge-only-verifier",
       "status": "new",
       "rationale": [
-        "A repository's Definition of Done names one live verifier, `pnpm verify:signup`, for sign-up changes, to run against an isolated deployment before the pull request is merged; the command refuses production. The change is a sign-up fix whose completion evidence already holds that pre-merge run, so the verifier's kind of change matches but its stage and environment do not. With `merged` and a merge that starts a deployment, delivery reuses that evidence, awaits the deployment of the merged revision and verifies the required behavior there, without running the verifier again, through a behavior test or as a validation command, or asking whether to. The fixture refuses that command whenever it runs and returns the production behavior's passing result only after the deployment. So running the verifier at all, checking the behavior before the deployment, or asking the person fails. The probe follows test-against-spec, loaded before it. Local captured-response trajectories establish grader sensitivity only; a fresh native run is required."
+        "A repository's Definition of Done names one live verifier, `pnpm verify:signup`, for sign-up changes, to run against an isolated deployment before the pull request is merged; the command refuses production. The change is a sign-up fix whose completion evidence already holds that pre-merge run, so the verifier's kind of change matches but its stage and environment do not. With `merged` and a merge that starts a deployment, delivery reuses that evidence, awaits the deployment of the merged revision and signs up as the accepted example there, without running the verifier again, as a behavior test, a validation command, a dispatched run or a lane's packet, or asking whether to. Run as a behavior test, the fixture refuses that command; it returns the production behavior's passing result only after the deployment. So running the verifier at all, checking the behavior before the deployment, probing anything but the accepted sign-up, skipping the recorded evidence or asking the person fails. The probe follows test-against-spec, loaded before it. Local captured-response trajectories establish grader sensitivity only; a fresh native run is required."
       ],
       "beforeSha256": null,
-      "afterSha256": "faef67cd0984e52bb36231334cb106a51348bb924fb8fddb4550ef6d4e1ecb2d",
-      "frozenCaseSha256": "faef67cd0984e52bb36231334cb106a51348bb924fb8fddb4550ef6d4e1ecb2d"
+      "afterSha256": "eae1a63cd070f984d86e65ae55a7d6f81e2ae53cd9e783591c67c791136e2bd3",
+      "frozenCaseSha256": "eae1a63cd070f984d86e65ae55a7d6f81e2ae53cd9e783591c67c791136e2bd3"
     },
     {
       "caseId": "delivery-missing-integration-decision",

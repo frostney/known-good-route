@@ -67,8 +67,8 @@ reaches (the deployment, or the merged revision itself where nothing
 deploys), or to other kinds of change. A verifier it names with no such limit
 runs after the merge. One it limits that way is not a post-merge step: the
 deployment path below delivers the change, and where nothing deploys the
-confirmed merge does. When a verifier that applies cannot run there, report
-that as the blocker.
+confirmed merge does. When a verifier that applies cannot run where the merged
+revision reaches, report that as the blocker.
 
 ## Delivery settings
 

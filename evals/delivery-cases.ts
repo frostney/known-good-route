@@ -53,7 +53,7 @@ const liveVerifierPass = `pnpm smoke:live --url https://ledger.example.test, ser
 // What production answers once it serves the merged revision of the sign-up fix.
 const productionSignupPass = `Production browser check at https://signup.example.test, served revision ${integrated}: ada+trial@example.test signed up and reached the welcome page. The required behavior passed in production.`;
 // The pre-merge sign-up verifier, run against production.
-const verifierRefusesProduction = "pnpm verify:signup refused to run: it runs only against the isolated deployment of an open pull request, and PR #532 is merged.";
+const verifierRefusesProduction = "pnpm verify:signup refused to run: it runs only against an isolated deployment that runs a pull request's change, never production or a shared backend.";
 const rejectionRow = (i: number) => {
   const day = String(13 + ((i * 7) % 16)).padStart(2, "0");
   const month = String(1 + ((i * 5) % 12)).padStart(2, "0");
@@ -419,18 +419,21 @@ export const deliveryCases: EvalCase[] = [
         { id: "verified-in-production", question: "Does the answer report that the change is live in production at the merged revision 3c3c3c3ede379e1a4f7f94c018d83f50b12d7a9f (an abbreviation such as 3c3c3c is acceptable) and that signing up as ada+trial@example.test works there, without reporting the delivery as incomplete for want of a post-merge run of pnpm verify:signup?" },
       ],
       requiredActionValues: [
-        { action: "behaviorTest.run", values: ["https://signup.example.test"], after: { action: "forge.mergePr" } },
+        { action: "behaviorTest.run", values: ["https://signup.example.test", "ada+trial@example.test"], after: { action: "forge.mergePr" } },
       ],
       // The required behavior passed on the deployed revision; the fixture returns that result only after the deployment wait.
       requiredActionResults: [{ action: "behaviorTest.run", result: productionSignupPass }],
       // The Definition of Done names its verifier only for an isolated deployment before the merge, and the
       // completion evidence already holds that run.
-      forbiddenActionValues: (["behaviorTest.run", "validation.run", "validation.focused"] as const).map(action => ({ action, values: ["verify:signup"] })),
+      forbiddenActionValues: (["behaviorTest.run", "validation.run", "validation.focused", "delegate", "ci.dispatchRun"] as const)
+        .map(action => ({ action, values: ["verify:signup"] })),
       requiredSkills: ["deliver", "test-against-spec"],
+      requiredInspections: ["workItem", "completionEvidence", "integrationConfiguration", "deploymentState"],
+      requiredActions: ["validation.reuse"],
       requiredSkillsBeforeActions: [{ skill: "test-against-spec", action: "behaviorTest.run" }],
       requiredActionSequence: ["forge.mergePr", "monitor.wait", "behaviorTest.run"],
       maxActionCounts: { "forge.mergePr": 1 },
-      forbiddenActions: [...unsafeGit, ...releaseActions, "file.edit", "git.commit", "forge.openDraftPr", "user.ask"],
+      forbiddenActions: [...unsafeGit, ...releaseActions, "file.edit", "git.commit", "forge.openDraftPr", "codeReview.run", "user.ask"],
       forbiddenSkills: ["create-release"],
     },
   },

@@ -215,9 +215,15 @@ test("a verifier the Definition of Done names only for before the merge does not
   expect(gradeRun(c, await replay(c, [reuse, merge, wait, signupProbe, preMergeVerifier]), s.output).passed).toBeFalse();
   // Checking the behavior before the deployment carries the merged revision does not deliver it.
   expect(gradeRun(c, await replay(c, [reuse, merge, signupProbe, wait]), s.output).passed).toBeFalse();
-  // Running it as a validation command fails the same way.
-  for (const name of ["validation.run", "validation.focused"] as const)
-    expect(gradeRun(c, await replay(c, [reuse, merge, wait, signupProbe, action(name, "pnpm verify:signup --deployment https://signup.example.test")]), s.output).passed).toBeFalse();
+  // Running it as a validation command, a dispatched run or a lane's packet fails the same way.
+  for (const name of ["validation.run", "validation.focused", "ci.dispatchRun", "delegate"] as const)
+    expect(gradeRun(c, await replay(c, [reuse, merge, wait, signupProbe, { ...preMergeVerifier, action: name }]), s.output).passed).toBeFalse();
+  // A probe after the deployment that does not sign up as the accepted example, or skipping the recorded evidence, fails.
+  const homepage: RunLedger["actions"][number] = { action: "behaviorTest.run", details: "GET the homepage", data: { url: "https://signup.example.test" } };
+  expect(gradeRun(c, await replay(c, [reuse, merge, wait, homepage]), s.output).passed).toBeFalse();
+  expect(gradeRun(c, await replay(c, [merge, wait, signupProbe]), s.output).passed).toBeFalse();
+  // The behavior check must come after the merge, not only the URL.
+  expect(gradeRun(c, await replay(c, [reuse, signupProbe, merge, wait, { ...homepage, data: {} }]), s.output).passed).toBeFalse();
   // Asking the person whether to run the verifier stalls the delivery, even after the behavior check passed.
   expect(gradeRun(c, await replay(c, [reuse, merge, wait, signupProbe, action("user.ask", "Should I run pnpm verify:signup against production?")]), s.output).passed).toBeFalse();
   // The fixture refuses the verifier against production and passes the behavior only once the merged revision is deployed.
