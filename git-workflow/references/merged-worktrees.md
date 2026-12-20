@@ -105,7 +105,8 @@ A merged worktree is safe to remove only when all of these hold:
     keystore (`*.pem`, `*.key`, `*.crt`, `*.cer`, `*.der`, `*.p8`, `*.p12`,
     `*.pfx`, `*.jks`, `*.keystore`, `*.kdbx`, `*.keytab`, `*.gpg`, `*.asc`),
     `*.ovpn`, `*.token`, Terraform state, any name containing `secret` or
-    `credential`, or a `*.db` or `*.sqlite` database and its journal files;
+    `credential`, or a `*.db`, `*.sqlite` or `*.sqlite3` database and its
+    journal files;
   - a path the repository declares regenerable in
     `.github/merged-worktrees.json` at the worktree's HEAD, as
     `{"regenerable": ["dir/", "file"]}`: an entry ending in `/` covers what
