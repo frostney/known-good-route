@@ -648,7 +648,9 @@ class Run:
         self.github = GitHub()
         self.outcomes: list[Outcome] = []
         self.errors: list[str] = []
-        self.seen: set[str] = set()
+        # Paths kept whole, and linked entries by repository and path: two repositories can each register a
+        # missing worktree at one path.
+        self.seen: set[str | tuple[str, str]] = set()
         self.here = real(os.getcwd())
         self._processes: list[tuple[int, str, str]] | None = None
 
@@ -728,8 +730,8 @@ class Run:
     def repository(self, common: str, main: Entry | None, entries: list[Entry], clone: bool) -> None:
         main_path = main.path if main else None
         for entry in entries:
-            key = os.path.normpath(entry.path)
-            if key in self.seen:
+            key = (real(common), os.path.normpath(entry.path))
+            if key in self.seen or key[1] in self.seen:
                 continue
             self.seen.add(key)
             outcome = Outcome(entry.path, common, "linked", entry.branch, entry.head)
@@ -881,11 +883,18 @@ class Run:
         self.deleted_seen.update(chosen + unclear)
         if chosen:
             self.deleted_checkout(common, entry, outcome)
+            # Kept, with its checkout still missing: it stays locked like any other missing entry.
+            if outcome.outcome not in ("removed", "would-remove") and missing(entry):
+                self.lock_missing(common, entry, outcome)
             return
         if unclear:
             outcome.reasons.append(f"another missing worktree matches {unclear[0]} too, so it does not say "
                                    "which checkout was deleted")
         outcome.reasons.append("its checkout is missing, with no evidence that it was deleted")
+        self.lock_missing(common, entry, outcome)
+
+    def lock_missing(self, common: str, entry: Entry, outcome: Outcome) -> None:
+        """Lock a kept missing entry under --remove, so git gc cannot prune it and its saved index."""
         if entry.locked is not None:
             outcome.lock = f"locked{f' ({entry.locked})' if entry.locked else ''}"
         elif self.remove:

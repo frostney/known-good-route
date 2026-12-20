@@ -443,6 +443,26 @@ class RemovalTests(Fixture):
             self.assertIn("another missing worktree matches", report["by"][name]["reasons"][0])
         self.assertIn("one", self.registered())
 
+    def test_missing_worktrees_of_two_repositories_at_one_path_are_each_judged(self):
+        shared, _, _ = self.merged("shared")
+        shutil.rmtree(shared)
+        other = self.temp / "other"
+        self.git(self.temp, "init", "-q", "-b", "main", str(other))
+        (other / "o.txt").write_text("o\n")
+        self.git(other, "add", ".")
+        self.git(other, "commit", "-q", "-m", "other")
+        self.git(other, "worktree", "add", "-q", "-b", "lane/shared", str(shared))
+        shutil.rmtree(shared)
+        self.age_all()
+        report = self.helper("--remove", "--checkout-deleted", str(shared), str(self.main), str(other))
+        self.assertEqual(report["errors"], [], report)
+        judged = [w for w in report["worktrees"] if w["path"] == str(shared)]
+        self.assertEqual(len(judged), 2, report)
+        for outcome in judged:
+            self.assertEqual(outcome["outcome"], "kept", report)
+            self.assertIn("another missing worktree matches", outcome["reasons"][0])
+            self.assertEqual(outcome["lock"], "locked it so git gc cannot prune it", report)
+
     def test_both_spellings_of_a_deleted_checkout_name_it(self):
         deleted, _, _ = self.merged("spelled")
         shutil.rmtree(deleted)
@@ -724,6 +744,9 @@ class KeptTests(Fixture):
                              str(self.main))
         self.assertEqual(report["by"]["deleted"]["outcome"], "removed", report)
         self.assertEqual(report["by"]["staged"]["reasons"], ["its saved index holds staged changes"])
+        # Kept with its checkout missing, it is locked so git gc cannot prune it and its staged work.
+        self.assertEqual(report["by"]["staged"]["lock"], "locked it so git gc cannot prune it", report)
+        self.assertIn(f"locked {helper.LOCK_REASON}", self.git(self.main, "worktree", "list", "--porcelain"))
         self.assertEqual(self.registered(), ["app", "staged"])
 
     def test_a_copy_of_a_worktree_is_kept_and_its_entry_left_alone(self):
