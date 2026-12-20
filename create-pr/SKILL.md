@@ -185,9 +185,9 @@ readiness. Recording a walkthrough does not replace behavior testing.
     time. A `stalled` result means GitHub started no workflow for the head
     and never computed the PR's mergeability: retrigger it as
     `delivery-wait`'s [results](../delivery-wait/SKILL.md#results) say, by
-    closing and reopening the PR unless a workflow that runs on its closing
-    makes a new commit the remedy, and wait again on the head that gives.
-    Handle a `no-checks` result as
+    closing and reopening the PR unless a workflow that runs on its closing,
+    or the repository's instructions, make a new commit the remedy, and wait
+    again on the head that gives. Handle a `no-checks` result as
     [pr-readiness](../address-feedback/references/pr-readiness.md) says.
     A workflow run dispatched with `workflow_dispatch` is an early signal
     only, since GitHub does not evaluate its checks for a required status

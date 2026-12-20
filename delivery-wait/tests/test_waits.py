@@ -3763,7 +3763,7 @@ class WaitCommandsTest(unittest.TestCase):
         self.assertEqual(output["state"], "stalled", output["reason"])
         self.assertEqual(output["observation"]["noRuns"]["dispatch"], {
             "branch": "layer-4", "candidates": ["ci.yml", "runtime.yml"], "notDispatchable": ["bench.yml", "docs.yml"], "unread": [], "fork": False,
-            "onClose": [],
+            "onClose": [], "onCloseUnknown": [],
         })
         self.assertIn("no workflow runs when it closes", output["reason"])
         self.assertIn("has not computed the pull request's mergeability", output["reason"])
@@ -3793,7 +3793,7 @@ class WaitCommandsTest(unittest.TestCase):
             workflowFiles={
                 ".github/workflows/ci.yml": "on:\n  pull_request:\n  workflow_dispatch:\n",
                 ".github/workflows/preview-cleanup.yml": "on:\n  pull_request:\n    types: [closed]\n",
-                # pull_request_target runs on a close too, on the base's commit.
+                # pull_request_target runs on a close too, from the base branch's file.
                 ".github/workflows/label.yml": "on:\n  pull_request_target:\n    types:\n      - opened\n      - closed\n",
             },
         )
@@ -3806,8 +3806,8 @@ class WaitCommandsTest(unittest.TestCase):
         self.assertEqual(dispatch["onClose"], ["preview-cleanup.yml", "label.yml"])
         self.assertEqual(dispatch["notDispatchable"], ["preview-cleanup.yml"])
         self.assertIn("closing the pull request would also start preview-cleanup.yml, label.yml", output["reason"])
-        self.assertIn("prefer a remedy that sends no closed event", output["reason"])
-        self.assertIn("pushed through the publication path, which sends synchronize", output["reason"])
+        self.assertIn("push a new commit through the publication path instead", output["reason"])
+        self.assertIn("which sends synchronize", output["reason"])
         self.assertNotIn("no workflow runs when it closes", output["reason"])
 
     def test_a_close_only_workflow_run_the_reopen_cancelled_is_not_counted(self) -> None:
@@ -3831,6 +3831,80 @@ class WaitCommandsTest(unittest.TestCase):
         _, output = self.census_wait()
         self.assertEqual(output["state"], "changed", output["reason"])
         self.assertIn("Preview cleanup", output["reason"])
+
+    def test_a_close_only_workflow_run_counts_for_nothing_whatever_its_state(self) -> None:
+        ci = workflow_run(101, matrix_jobs(2), path=".github/workflows/ci.yml")
+        files = {".github/workflows/ci.yml": "on: [push, pull_request]\n",
+                 ".github/workflows/preview-cleanup.yml": "on:\n  pull_request:\n    types: [closed]\n"}
+        for status, conclusion in (("completed", "success"), ("in_progress", None)):
+            self.reset_census()
+            cleanup = workflow_run(102, [workflow_job(1021, "delete previews", status=status, conclusion=conclusion,
+                                                      run_id=102)],
+                                   status=status, conclusion=conclusion, name="Preview cleanup", workflow_id=12,
+                                   check_suite_id=1202, path=".github/workflows/preview-cleanup.yml")
+            self.write_scenario(workflowFiles=files, census=[census(ci, cleanup)])
+            _, output = self.census_wait()
+            self.assertEqual(output["state"], "satisfied", (status, output["reason"]))
+            self.assertEqual([run["id"] for run in output["observation"]["unboundRuns"]], [102])
+
+    def test_a_pull_request_target_run_counts_since_the_base_branch_file_ran(self) -> None:
+        # GitHub runs pull_request_target from the base branch's file, which the head cannot narrow to closed.
+        ci = workflow_run(101, matrix_jobs(2), path=".github/workflows/ci.yml")
+        label = workflow_run(103, [workflow_job(1031, "label", conclusion="cancelled", run_id=103)],
+                             conclusion="cancelled", name="Label", workflow_id=13, check_suite_id=1303,
+                             event="pull_request_target", path=".github/workflows/label.yml")
+        files = {".github/workflows/ci.yml": "on: [push, pull_request]\n",
+                 ".github/workflows/label.yml": "on:\n  pull_request_target:\n    types: [closed]\n"}
+        self.write_scenario(workflowFiles=files, census=[census(ci, label)])
+        _, output = self.census_wait()
+        self.assertEqual(output["state"], "changed", output["reason"])
+        self.assertIn("Label", output["reason"])
+
+    def test_event_types_reads_only_the_forms_it_can_tell_apart(self) -> None:
+        sys.path.insert(0, str(DELIVERY.parent))
+        from delivery_wait import DEFAULT_PULL_REQUEST_TYPES, event_types
+        default = set(DEFAULT_PULL_REQUEST_TYPES)
+        cases = {
+            "on: pull_request\n": default,
+            "on: [push, pull_request]\n": default,
+            "on:\n  - push\n  - pull_request\n": default,
+            "on:\n  push:\n": set(),
+            "on:\n  pull_request:\n": default,
+            "on:\n  pull_request:\n    branches: [main]\n": default,
+            "on:\n  pull_request:\n    types: [closed]\n": {"closed"},
+            "on:\n  pull_request:\n    types: ['closed']  # cleanup\n": {"closed"},
+            "on:\n  pull_request:\n    types:\n      - closed\n": {"closed"},
+            "on:\n  pull_request:\n    types:\n      - opened\n      - closed\n": {"opened", "closed"},
+            "on:\n  pull_request: {types: [closed]}\n": {"closed"},
+            "on:\n  pull_request_target:\n    types: [closed]\n": set(),
+            # A flow collection continued on the next line is not read: it could hold any type.
+            "on:\n  pull_request: {types: [closed,\n    opened]}\n": None,
+            "on:\n  pull_request: {branches: [main],\n    types: [closed]}\n": None,
+            "on:\n  pull_request:\n    types: [closed,\n      opened]\n": None,
+            "on: {pull_request: {types: [closed]}}\n": None,
+        }
+        for text, expected in cases.items():
+            self.assertEqual(event_types(text, "pull_request"), expected, text)
+        self.assertEqual(event_types("on:\n  pull_request_target:\n    types: [closed]\n", "pull_request_target"),
+                         {"closed"})
+
+    def test_a_close_only_run_leaves_the_head_silent(self) -> None:
+        # After a close and reopen that again started no CI, the cleanup run alone does not end the silence.
+        cleanup = workflow_run(102, [workflow_job(1021, "delete previews", run_id=102)], name="Preview cleanup",
+                               workflow_id=12, check_suite_id=1202, path=".github/workflows/preview-cleanup.yml")
+        workflow = lambda id, name: {"id": id, "name": name, "path": f".github/workflows/{name}", "state": "active"}
+        self.silent_pull(
+            census=[census(cleanup)],
+            workflows=[workflow(1, "ci.yml"), workflow(2, "preview-cleanup.yml")],
+            workflowFiles={".github/workflows/ci.yml": "on:\n  pull_request:\n  workflow_dispatch:\n",
+                           ".github/workflows/preview-cleanup.yml": "on:\n  pull_request:\n    types: [closed]\n"},
+        )
+        state = self.directory / "silent.json"
+        self.census_wait("--state", str(state), deadline=self.short_deadline())
+        self.silent_since(state, 11)
+        _, output = self.census_wait("--state", str(state))
+        self.assertEqual(output["state"], "stalled", output["reason"])
+        self.assertEqual(output["observation"]["noRuns"]["dispatch"]["onClose"], ["preview-cleanup.yml"])
 
     def test_a_wait_resumed_right_after_a_stall_gives_the_dispatched_runs_time(self) -> None:
         self.silent_pull()
@@ -3877,6 +3951,8 @@ class WaitCommandsTest(unittest.TestCase):
         self.assertEqual(output["state"], "stalled", output["reason"])
         self.assertEqual(output["observation"]["noRuns"]["dispatch"]["unread"], ["runtime.yml", "bench.yml"])
         self.assertIn("could not be read, so whether they run for pull requests is unknown: runtime.yml, bench.yml", output["reason"])
+        self.assertIn("a workflow file that could not be read, named below, may also run when it closes", output["reason"])
+        self.assertNotIn("no workflow runs when it closes", output["reason"])
 
     def test_a_failed_read_of_a_workflow_file_retries_instead_of_shortening_the_list(self) -> None:
         # runtime.yml is read only for the stall's dispatch candidates.
@@ -3938,6 +4014,9 @@ class WaitCommandsTest(unittest.TestCase):
         self.assertEqual(output["state"], "stalled", output["reason"])
         self.assertIn("in a fork", output["reason"])
         self.assertIn("close and reopen the pull request", output["reason"])
+        # A fork's workflow files are not read, so nothing is claimed about what its closing starts.
+        self.assertIn("which workflows run when it closes was not read", output["reason"])
+        self.assertNotIn("no workflow runs when it closes", output["reason"])
         self.assertNotIn("gh workflow run", output["reason"])
         self.assertEqual(output["observation"]["noRuns"]["dispatch"]["fork"], True)
 

@@ -167,10 +167,10 @@ requires its own identity flags, which `--help` also lists:
   deadline (or `stalled` with `--all-workflows` when no run appears although a
   workflow can run for the head), naming the retrigger [Results](#results)
   describe once its runs have passed. Merged and closed pull requests are not
-  blocked by mergeability. Without `--pr` it waits on the commit itself, such as a merge
-  commit on the default branch after a merge: `--head` is then the commit SHA,
-  which `pr-merged` reports as `mergeCommit`, and `--check` reads that commit's
-  own checks and statuses. A commit has no head to move, so the head-lag rules
+  blocked by mergeability. Without `--pr` it waits on the commit itself, such
+  as a merge commit on the default branch after a merge: `--head` is then the
+  commit SHA, which `pr-merged` reports as `mergeCommit`, and `--check` reads
+  that commit's own checks and statuses. A commit has no head to move, so the head-lag rules
   below do not apply.
   - `--all-workflows` needs no check names. It finds every GitHub Actions
     workflow run for the exact head and every job in each run's latest attempt.
@@ -229,14 +229,15 @@ requires its own identity flags, which `--help` also lists:
     record and wait on it with `workflow-terminal`, or name the commit status
     it posts on your commit with `--check`. A `pull_request_target` run is
     recorded on the pull request's head and counts.
-  - A `pull_request` or `pull_request_target` run of a workflow whose file at
-    the head runs on that event only for the `closed` type, such as one that
-    deletes a closed pull request's previews, says nothing about the change:
-    closing and reopening the pull request starts it on the head, and the
-    reopened pull request's own runs can cancel it. One that has not passed
-    is listed under `unboundRuns` with `closeEvent` and decides nothing. A
-    workflow that also runs for other pull request activity, or whose file
-    cannot be read, counts.
+  - A `pull_request` run of a workflow whose file at the head runs on
+    `pull_request` only for the `closed` type, such as one that deletes a
+    closed pull request's previews, says nothing about the change: closing and
+    reopening the pull request starts it on the head, and the reopened pull
+    request's own runs can cancel it. It is listed under `unboundRuns` with
+    `closeEvent`, decides nothing, and does not end the head's silence. A
+    workflow that also runs for other pull request activity, one whose file
+    cannot be read, and a `pull_request_target` run, which GitHub starts from
+    the base branch's file, count.
   - Some workflows cancel their own run by design and are started again,
     such as a build that cancels itself while an image it needs waits for a
     runner and is rerun once the image is pushed. A repository declares them
@@ -410,16 +411,19 @@ run for the head in ten minutes and has not computed the pull request's
 mergeability, so it has not sent the event the workflows start from. Closing
 and reopening the pull request (`gh pr close N --repo REPO`, then
 `gh pr reopen N --repo REPO`) sends that event, but closing also starts every
-workflow that runs when a pull request closes, which the result names in
-`noRuns.dispatch.onClose`. Read what each does first. When one does work the
-pull request still needs undone, such as deleting its previews, or the
-repository's instructions name another remedy, do not close it: push a new
-commit through the publication path, such as an empty commit through
-`/update-pr`, which sends `synchronize`, and wait on the new head. Otherwise
-close and reopen it, then wait again on the same head. A run dispatched with
-`gh workflow run FILE --repo REPO --ref BRANCH` is an early signal only: GitHub does not evaluate the checks of a
-`workflow_dispatch` run for a pull request's required status checks, so a
-dispatched run leaves a required check expected and the pull request blocked.
+workflow that runs when a pull request closes. The result names them in
+`noRuns.dispatch.onClose`, names in `onCloseUnknown` those whose types their
+files give in a form it does not read, and says when it read none, as for a
+fork. Read what each does first. When one undoes work the pull request still
+needs, such as deleting its previews, or the repository's instructions name
+another remedy, do not close it: push a new commit through the publication
+path, such as an empty commit through `/update-pr`, which sends
+`synchronize`, and wait on the new head. Otherwise close and reopen it, then
+wait again on the same head. A run dispatched with
+`gh workflow run FILE --repo REPO --ref BRANCH` is an early signal only:
+GitHub does not evaluate the checks of a `workflow_dispatch` run for a pull
+request's required status checks, so a dispatched run leaves a required check
+expected and the pull request blocked.
 Read what a workflow's
 `workflow_dispatch` does first, since a dispatch can do more than its pull
 request run, such as deploying, and a dispatched run whose jobs all skipped is
