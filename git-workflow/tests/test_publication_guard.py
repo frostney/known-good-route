@@ -539,6 +539,26 @@ class PublicationGuardTests(unittest.TestCase):
         self.assertEqual(self.staged("lines.jsonl"), '{"cwd": "~/w"}\n{"note": "a b", "repo": '
                                                      '"example-org/example-repo-1", "pr": 1}\nnot json ~/z\n')
 
+    def test_a_rewritten_url_leaves_the_string_escapes_that_follow_it(self):
+        url = f"https://github.com/{PRIVATE}"
+        self.stage({"fixture.py": (f'A = "closes {url}/issues/8\\n\\n"\n'
+                                   f'B = "see \\"{url}/pull/7\\" and `{url}/commit/{SHA}\\`"\n'
+                                   f"C = 'a\\t{url}/commits/main\\tb \\'{url}/issues/9\\' c\\r'\n"
+                                   f'D = "{url}/blob/main/a\\\\n.md {url}/blob/main/a\\_b.md"\n')})
+        body = self.write("body", f'The fixture is `"closes {url}/issues/8\\n\\n"`.\n')
+        self.guard("staged")
+        self.guard("pr", "--body-file", str(body))
+        self.assertEqual(self.staged("fixture.py"), (
+            'A = "closes an issue in a private repository\\n\\n"\n'
+            'B = "see \\"a pull request in a private repository\\" and `a commit in a private repository\\`"\n'
+            "C = 'a\\ta commit in a private repository\\tb \\'an issue in a private repository\\' c\\r'\n"
+            'D = "a private repository a private repository"\n'))
+        self.assertEqual(body.read_text(), 'The fixture is `"closes an issue in a private repository\\n\\n"`.\n')
+        self.stage({"late.py": f'E = "closes {url}/issues/8\\n\\n"\n'})
+        self.git("commit", "-m", "unguarded")
+        self.guard("outgoing", "--base", "HEAD~1")
+        self.assertEqual(self.staged("late.py"), 'E = "closes an issue in a private repository\\n\\n"\n')
+
     def test_every_github_reference_spelling_is_recognised(self):
         self.stage({"notes.md": textwrap.dedent(f"""\
             Clone git@github.com:{PRIVATE}.git or ssh://git@github.com/{PRIVATE}.git.

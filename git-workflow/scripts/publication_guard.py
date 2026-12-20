@@ -68,7 +68,9 @@ REPO = r"[A-Za-z0-9._-]*[A-Za-z0-9_-]"
 AFTER_ESCAPE = r"(?<=\\[ntr])"
 URL_START = rf"(?:(?<![\w.@\\-])|{AFTER_ESCAPE})"
 WORD_START = rf"(?:(?<![\w./@:#\\-])|{AFTER_ESCAPE})"
-URL_TAIL = r"/[^\s)\]>\"'`]*"
+# A tail ends before a string escape of a line end, a tab or a quote, so the
+# rewrite leaves the escape in place; an escaped backslash stays in the tail.
+URL_TAIL = r"/(?:[^\s)\]>\"'`\\]|\\\\|\\(?![ntr\"'`\\]))*"
 # Every host spelling that names a repository: web, SSH, the REST API and raw files.
 REPOSITORY_HOST = r"(?i:(?:www\.|ssh\.)?github\.com|api\.github\.com/repos|raw\.githubusercontent\.com)"
 # Bounded, so a long unbroken line cannot make every position scan to its end.
