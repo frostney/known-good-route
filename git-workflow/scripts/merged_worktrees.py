@@ -273,15 +273,27 @@ def foreign_entry(common: str, top: str) -> str | None:
     return None
 
 
+def named_checkout(admin: str | Path) -> str | None:
+    """The checkout path a worktree entry's gitdir file names, as written there, without resolving symlinks."""
+    try:
+        gitdir = Path(admin, "gitdir").read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    return os.path.normpath(os.path.dirname(os.path.join(admin, gitdir))) if gitdir else None
+
+
 def admin_dir_of_missing(common: str, entry: Entry) -> str | None:
-    """The admin directory whose gitdir file names this entry's checkout."""
+    """The admin directory whose gitdir file names this entry's checkout, or None when none or several do.
+
+    The path as written decides first; the resolved path only when one entry alone resolves to it."""
     base = Path(common, "worktrees")
     if not base.is_dir():
         return None
-    for candidate in sorted(base.iterdir()):
-        if backlink(candidate) == real(entry.path):
-            return str(candidate)
-    return None
+    candidates = sorted(base.iterdir())
+    found = [str(c) for c in candidates if named_checkout(c) == os.path.normpath(entry.path)]
+    if not found:
+        found = [str(c) for c in candidates if backlink(c) == real(entry.path)]
+    return found[0] if len(found) == 1 else None
 
 
 def missing(entry: Entry) -> bool:
@@ -628,10 +640,12 @@ class Run:
     def __init__(self, remove: bool, include_clone: bool, just_merged: list[str], deleted: list[str]) -> None:
         self.remove, self.include_clone = remove, include_clone
         self.just_merged = {real(p) for p in just_merged}
-        # Keyed by the resolved path, as git records a worktree's: a path given through a symlink, such as
-        # /tmp or /var on macOS, names the same checkout. The value is the spelling given, for messages.
-        self.deleted = {real(p): p for p in deleted}
+        # Each path given, with its absolute and its resolved form. A worktree matches the absolute form as git
+        # registered it, or else the resolved form when no other missing worktree there resolves to the same
+        # path: a path given through a symlink, such as /tmp or /var on macOS, names the same checkout.
+        self.deleted = {p: (os.path.normpath(os.path.abspath(p)), real(p)) for p in deleted}
         self.deleted_seen: set[str] = set()
+        self.shared: set[str] = set()
         self.github = GitHub()
         self.outcomes: list[Outcome] = []
         self.errors: list[str] = []
@@ -694,6 +708,8 @@ class Run:
 
     def repository(self, common: str, main: Entry | None, entries: list[Entry], clone: bool) -> None:
         main_path = main.path if main else None
+        resolved = [real(entry.path) for entry in entries if missing(entry)]
+        self.shared = {path for path in resolved if resolved.count(path) > 1}
         for entry in entries:
             key = os.path.normpath(entry.path)
             if key in self.seen:
@@ -841,11 +857,16 @@ class Run:
             outcome.branch_outcome = delete_branch_if_unmoved(common, entry.branch, snapshot.head)
 
     def missing(self, common: str, entry: Entry, outcome: Outcome) -> None:
-        key = real(entry.path)
-        if key in self.deleted:
-            self.deleted_seen.add(key)
+        exact = [given for given, (path, _) in self.deleted.items() if path == os.path.normpath(entry.path)]
+        resolved = [given for given, (_, path) in self.deleted.items() if path == real(entry.path)]
+        if exact or (resolved and real(entry.path) not in self.shared):
+            self.deleted_seen.update(exact or resolved)
             self.deleted_checkout(common, entry, outcome)
             return
+        if resolved:
+            self.deleted_seen.update(resolved)
+            outcome.reasons.append(f"another missing worktree resolves to the same path, so {resolved[0]} "
+                                   "does not say which checkout was deleted")
         outcome.reasons.append("its checkout is missing, with no evidence that it was deleted")
         if entry.locked is not None:
             outcome.lock = f"locked{f' ({entry.locked})' if entry.locked else ''}"
@@ -1055,8 +1076,8 @@ def main(argv: list[str] | None = None) -> int:
             job.path(given)
         except Exception as error:  # report it and judge the other paths
             job.errors.append(f"{given}: {error if isinstance(error, HelperError) else f'{type(error).__name__}: {error}'}")
-    for key in sorted(job.deleted.keys() - job.deleted_seen):
-        job.errors.append(f"--checkout-deleted {job.deleted[key]}: no registered worktree with a missing checkout there")
+    for given in sorted(job.deleted.keys() - job.deleted_seen):
+        job.errors.append(f"--checkout-deleted {given}: no registered worktree with a missing checkout there")
     if args.json:
         print(json.dumps({"dryRun": not args.remove, "worktrees": [o.as_json() for o in job.outcomes],
                           "errors": job.errors}, indent=2))

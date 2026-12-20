@@ -398,6 +398,28 @@ class RemovalTests(Fixture):
         self.assertEqual(report["by"]["linked"]["outcome"], "removed", report)
         self.assertEqual(self.registered(), ["app"])
 
+    def test_a_path_that_resolves_to_two_missing_worktrees_names_neither(self):
+        # After deletion, two is a symlink to one: both registered paths resolve to the same place.
+        one, _, _ = self.merged("one")
+        two, _, _ = self.merged("two")
+        shutil.rmtree(one)
+        shutil.rmtree(two)
+        two.symlink_to(one, target_is_directory=True)
+        alias = self.temp / "alias"
+        alias.symlink_to(self.temp, target_is_directory=True)
+        self.age_all()
+        report = self.helper("--remove", "--checkout-deleted", str(alias / "one"), str(self.main))
+        self.assertEqual(report["errors"], [], report)
+        for name in ("one", "two"):
+            self.assertEqual(report["by"][name]["outcome"], "kept", report)
+            self.assertIn("another missing worktree resolves to the same path", report["by"][name]["reasons"][0])
+        # The path as git registered it names that worktree alone. A dry run: git refuses to remove a
+        # registered path that is now a symlink, so only the selection is under test here.
+        report = self.helper("--checkout-deleted", str(two), str(self.main))
+        self.assertEqual(report["errors"], [], report)
+        self.assertEqual(report["by"]["two"]["outcome"], "would-remove", report)
+        self.assertEqual(report["by"]["one"]["outcome"], "kept", report)
+
     def test_a_branch_is_deleted_only_while_it_points_at_the_proven_head(self):
         _, first, _ = self.merged("moved")
         self.git(self.main, "worktree", "remove", str(self.temp / "moved"))
