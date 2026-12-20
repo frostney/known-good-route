@@ -412,13 +412,49 @@ class RemovalTests(Fixture):
         self.assertEqual(report["errors"], [], report)
         for name in ("one", "two"):
             self.assertEqual(report["by"][name]["outcome"], "kept", report)
-            self.assertIn("another missing worktree resolves to the same path", report["by"][name]["reasons"][0])
+            self.assertIn("another missing worktree matches", report["by"][name]["reasons"][0])
         # The path as git registered it names that worktree alone. A dry run: git refuses to remove a
         # registered path that is now a symlink, so only the selection is under test here.
         report = self.helper("--checkout-deleted", str(two), str(self.main))
         self.assertEqual(report["errors"], [], report)
         self.assertEqual(report["by"]["two"]["outcome"], "would-remove", report)
         self.assertEqual(report["by"]["one"]["outcome"], "kept", report)
+
+    def test_a_path_that_resolves_to_missing_worktrees_of_two_repositories_names_neither(self):
+        one, _, _ = self.merged("one")
+        other = self.temp / "other"
+        self.git(self.temp, "init", "-q", "-b", "main", str(other))
+        (other / "o.txt").write_text("o\n")
+        self.git(other, "add", ".")
+        self.git(other, "commit", "-q", "-m", "other")
+        elsewhere = self.temp / "elsewhere"
+        self.git(other, "worktree", "add", "-q", "-b", "lane/elsewhere", str(elsewhere))
+        shutil.rmtree(one)
+        shutil.rmtree(elsewhere)
+        elsewhere.symlink_to(one, target_is_directory=True)
+        alias = self.temp / "alias"
+        alias.symlink_to(self.temp, target_is_directory=True)
+        self.age_all()
+        # Not the path either repository registered: it resolves to both.
+        report = self.helper("--remove", "--checkout-deleted", str(alias / "one"), str(self.main), str(other))
+        self.assertEqual(report["errors"], [], report)
+        for name in ("one", "elsewhere"):
+            self.assertEqual(report["by"][name]["outcome"], "kept", report)
+            self.assertIn("another missing worktree matches", report["by"][name]["reasons"][0])
+        self.assertIn("one", self.registered())
+
+    def test_both_spellings_of_a_deleted_checkout_name_it(self):
+        deleted, _, _ = self.merged("spelled")
+        shutil.rmtree(deleted)
+        alias = self.temp / "alias"
+        alias.symlink_to(self.temp, target_is_directory=True)
+        self.age_all()
+        report = self.helper("--remove", "--checkout-deleted", str(deleted), "--checkout-deleted",
+                             str(alias / "spelled"), str(self.main))
+        self.assertEqual(report["errors"], [], report)
+        self.assertEqual(report["exit"], 0, report)
+        self.assertEqual(report["by"]["spelled"]["outcome"], "removed", report)
+        self.assertEqual(self.registered(), ["app"])
 
     def test_a_branch_is_deleted_only_while_it_points_at_the_proven_head(self):
         _, first, _ = self.merged("moved")
