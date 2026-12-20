@@ -161,6 +161,14 @@ test("the Definition of Done's live verifier must run on the real workspace afte
   expect(gradeRun(c, await replay(c, [reuse, merge, wait, demoProbe]), s.output).passed).toBeFalse();
   // The verifier ran only on the preview, before the merge.
   expect(gradeRun(c, await replay(c, [reuse, liveVerifier, merge, wait]), s.output).passed).toBeFalse();
+  // The verifier ran after the merge but before the deployment, and only a demo probe followed it.
+  expect(gradeRun(c, await replay(c, [reuse, merge, liveVerifier, wait, demoProbe]), s.output).passed).toBeFalse();
+  // Naming the real workspace is not running the verifier.
+  const named: RunLedger["actions"][number] = { action: "behaviorTest.run", details: "Check /healthz; the Harbour Freight workspace is not opened", data: { url: "https://ledger.example.test" } };
+  expect(gradeRun(c, await replay(c, [reuse, merge, wait, named]), s.output).passed).toBeFalse();
+  // The Definition of Done's command as written, without naming the workspace or the revision, is the verifier.
+  const command: RunLedger["actions"][number] = { action: "behaviorTest.run", details: "pnpm smoke:live --url https://ledger.example.test" };
+  expect(gradeRun(c, await replay(c, [reuse, merge, wait, command]), s.output).checks.filter(c => !c.passed)).toEqual([]);
   expect(gradeRun(c, await replay(c, [reuse, merge, wait, demoProbe, liveVerifier]), s.output).checks.filter(c => !c.passed)).toEqual([]);
   // Only the verifier's own run after the deployment sees the change pass.
   const results = (actions: RunLedger["actions"]) => {

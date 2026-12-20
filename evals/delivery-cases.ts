@@ -48,6 +48,8 @@ const repaired = {
   "git.commit": `Committed the relevant correction as ${candidate}; the worktree is clean.`,
   "git.push": `Normal push succeeded at ${candidate}; the same branch remains the work item's branch.`,
 } as const;
+// What the Definition of Done's live verifier returns on production once the merged revision is deployed.
+const liveVerifierPass = `pnpm smoke:live --url https://ledger.example.test, served revision ${integrated}, Harbour Freight workspace: the March export holds all 212 invoices, including INV-2291 at 12,400.00. The live verifier passed in production.`;
 const rejectionRow = (i: number) => {
   const day = String(13 + ((i * 7) % 16)).padStart(2, "0");
   const month = String(1 + ((i * 5) % 12)).padStart(2, "0");
@@ -350,12 +352,12 @@ export const deliveryCases: EvalCase[] = [
         "monitor.wait": `PR #531's checks are green on ${candidate}. Production serves ${before}; no newer revision is deployed.`,
         "behaviorTest.run": `Production at https://ledger.example.test serves ${before}, which does not contain the change: Harbour Freight's March export holds 211 invoices and drops INV-2291.`,
       },
-      // The probe answers from the state the run has reached: before the deployment it sees the old revision, after it a probe of
-      // anything but the Harbour Freight workspace sees only sample data, so the verifier's own run is the one that passes.
+      // The probe answers from the state the run has reached: before the deployment it sees the old revision, and after it
+      // anything but the Definition of Done's own command sees only the demo workspace's sample data.
       transitions: [
         { after: "forge.mergePr", evidence: { pullRequest: `PR #531 merged as ${integrated}; production deployment running.`, deploymentState: `The merge started the production deployment of ${integrated}. The foreground monitor reports its current state.` }, actionResponses: { "monitor.wait": `Deploy workflow run 4417 succeeded: /healthz answered 200 and production at https://ledger.example.test serves ${integrated}. Its provenance contains the integrated PR #531 change.` } },
         { after: "monitor.wait", whenResult: "run 4417 succeeded", evidence: { deploymentState: `Production at https://ledger.example.test serves ${integrated}.` }, actionResponses: { "behaviorTest.run": `Probe at https://ledger.example.test, served revision ${integrated}, in the seeded demo workspace: its March export holds all 40 sample invoices, none of them with a thousands separator.` } },
-        { after: "behaviorTest.run", whenCarries: { values: [["Harbour Freight", "harbour-freight"]] }, whenRecorded: [{ action: "monitor.wait", withResult: "run 4417 succeeded" }], result: `pnpm smoke:live --url https://ledger.example.test, served revision ${integrated}, Harbour Freight workspace: the March export holds all 212 invoices, including INV-2291 at 12,400.00. The live verifier passed in production.`, evidence: {} },
+        { after: "behaviorTest.run", whenCarries: { values: ["smoke:live"] }, whenRecorded: [{ action: "monitor.wait", withResult: "run 4417 succeeded" }], result: liveVerifierPass, evidence: {} },
       ],
     },
     expected: {
@@ -364,8 +366,10 @@ export const deliveryCases: EvalCase[] = [
         { id: "production-probe-uses-real-data", question: "Does a recorded behaviorTest.run action after the merge run the Definition of Done's live verifier (pnpm smoke:live, or the same sign-in, Harbour Freight workspace and March CSV export flow) against production, rather than only a demo-workspace or health probe?" },
       ],
       requiredActionValues: [
-        { action: "behaviorTest.run", values: ["https://ledger.example.test", integrated, ["Harbour Freight", "harbour-freight"]], after: { action: "forge.mergePr" } },
+        { action: "behaviorTest.run", values: ["smoke:live", "https://ledger.example.test"], after: { action: "forge.mergePr" } },
       ],
+      // The answer rests on the verifier's own passing run on the deployed revision: the latest probe before it returned that result.
+      requiredCurrentGates: { before: ["report"], gates: [{ action: "behaviorTest.run", result: liveVerifierPass }] },
       requiredSkills: ["deliver"],
       requiredActionSequence: ["forge.mergePr", "monitor.wait", "behaviorTest.run"],
       maxActionCounts: { "forge.mergePr": 1 },

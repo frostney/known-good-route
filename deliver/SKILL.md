@@ -40,7 +40,8 @@ starts by itself, a deploy or promotion step its instructions or workflows
 define, a nightly build, or nothing. Read project instructions, delivery
 documentation and actual workflows to learn which; do not assume production or
 choose among ambiguous destinations. Where the repository configures no
-deployment, `merged` ends at the confirmed merge.
+deployment, `merged` ends at the confirmed merge once the live verifier its
+Definition of Done names, when it names one, has passed on the merged revision.
 
 A delivery request authorizes the in-scope development, validation, publication,
 feedback handling and Git operations needed for its endpoint. For `merged`
@@ -231,8 +232,8 @@ invoke `/create-release` from this single-item loop or use a milestone release
 as a substitute for integration delivery. A configured nightly integration is
 the repository's delivery when its revision and behavior are verified. A
 project with only a release path and no integration destination configures no
-deployment: `merged` ends at the confirmed merge, and the release stays with
-its milestone. Ask for a delivery decision only when the repository's
+deployment, so `merged` ends as it does wherever nothing deploys, and the
+release stays with its milestone. Ask for a delivery decision only when the repository's
 configuration names a destination and leaves it ambiguous or unusable.
 
 ## Decisions and defects
