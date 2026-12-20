@@ -69,15 +69,18 @@ A `recoverable` result names a cancelled duplicate run that GitHub
 counts in place of an older run that passed: rerun it with the command the
 result gives and await `checks-terminal` again on the same head, one rerun
 at a time when it names several. A `stalled` result means GitHub started no
-workflow for the head and never computed the PR's mergeability: close and
-reopen the PR, which sends the event its workflows start from, and await
-`checks-terminal` again on the same head. A workflow run dispatched with
-`workflow_dispatch` is an early signal only, since GitHub does not evaluate
-its checks for a required status check, and a run held as `action_required`
-(a PR opened or updated with `GITHUB_TOKEN`) is approved with the command the
-wait names. Report the stall when the PR still has no run. The PR
-stays pending until that wait reports `satisfied` or `no-checks`. A `recoverable` rerun needs
-no decision from the person, and the cancelled run never justifies bypassing a
+workflow for the head and never computed the PR's mergeability: retrigger it
+as `delivery-wait`'s [results](../../delivery-wait/SKILL.md#results) say, by
+closing and reopening the PR unless a workflow that runs on its closing, or
+the repository's instructions, make a new commit the remedy, and await
+`checks-terminal` again on the head that gives. A workflow run dispatched
+with `workflow_dispatch` is an early signal only, since GitHub does not
+evaluate its checks for a required status check, and a run held as
+`action_required` (a PR opened or updated with `GITHUB_TOKEN`) is approved
+with the command the wait names. Report the stall when the PR still has no
+run. The PR stays pending until that wait
+reports `satisfied` or `no-checks`. A `recoverable` rerun needs no decision
+from the person, and the cancelled run never justifies bypassing a
 required check.
 
 Resolving without replying does not satisfy the gate. An automation's reply to
