@@ -79,6 +79,20 @@ The command writes:
 - `.eval-results/compare-<timestamp>.json`: full base and head run records, deltas, judge plan, and digest.
 - `.eval-results/compare-<timestamp>.pr.md` (replacing `.json` with `.pr.md`): a base-vs-head comparison table and a collapsed `<!-- known-good-route:eval-record:begin -->` JSON block to paste into the pull request body (for example under `## Visual walkthrough`).
 
+## How a comparison decides a regression
+
+Each case runs `--repeat` times per side (default 3). A side's verdict for a case is `pass` only when every repeat passed, so the per-side counts in the record (`base` and `head`) stay strict. The comparison does not call a case regressed on that verdict alone, because one flaky repeat would then fail the gate for a change that did not cause it.
+
+A repeat is failing when its row failed or errored, or when it never ran. A case is `regressed` only when the head has at least `ceil(repeat / 2)` more failing repeats than the base:
+
+| `--repeat` | Head must fail more repeats than the base by |
+| ---: | ---: |
+| 1 | 1 (a single run is decisive) |
+| 3 | 2 |
+| 6 | 3 |
+
+A case whose base passed every repeat and whose head did not, by fewer failing repeats than that, is `tolerated`: it stays visible in the table and in the record's `tolerated` count but is not a regression. Rows that await human review (an untrusted judge's failure) are not failing repeats; `require-all-pass` is what rejects them. Use `--repeat 3` or more for a verdict you want to trust: at `--repeat 1` one unlucky run on the head still fails the gate, and a base run that was unlucky hides a real regression.
+
 ## Wire the reusable CI check in a consumer repository
 
 Pin the reusable workflow `.github/workflows/check-instruction-eval.yml` to a full commit SHA of `frostney/known-good-route` and list the repository's agent-facing paths. Include `edited` in `pull_request.types` so pasting or updating the PR body re-runs the check without a new commit. The `paths` input supports repository-relative `*`, `**`, `?` wildcards and `#` comment lines; leading or trailing slashes and unsupported glob characters (`!`, `{`, `}`, `[`, `]`) fail closed. Set `comparison-mode` (`skills-tree` or `instruction-overlay`) so CI requires the mode matching your paths, and pass `required-cases` to pin the minimum case coverage.
@@ -187,5 +201,5 @@ The PR eval record is self-attested: CI runs offline without model credentials, 
    - `baseSha` matches the pull request base or merge-base, or is an ancestor of the merge-base with no matched instruction file changed between them;
    - `headSha` equals the pull request head, or is an ancestor of head with no later changes to any matched instruction file;
    - `base.total` equals `head.total`, is greater than `0`, and does not exceed `cases x models x efforts`;
-   - `regressions` is `0`, `base.pass - head.pass` does not exceed `regressions`, `base.error` is `0`, and `head.error` is `0` (and when `require-all-pass: true`, `head.fail` and `head.review` are `0`);
+   - `regressions` is `0`, `base.pass - head.pass` does not exceed `regressions` plus the record's `tolerated` count (absent in records made before that field, which read as `0`), `base.error` is `0`, and `head.error` is `0` (and when `require-all-pass: true`, `head.fail` and `head.review` are `0`);
    - every case ID listed in optional `required-cases` is present in `record.cases`.

@@ -218,6 +218,9 @@ export function computeRecordDigest(record) {
     base: record.base,
     head: record.head,
     regressions: record.regressions,
+    // Absent from records made before the field existed; JSON.stringify then
+    // leaves it out and their digests stay valid.
+    tolerated: record.tolerated,
   };
   return createHash("sha256").update(JSON.stringify(canonical)).digest("hex");
 }
@@ -445,6 +448,8 @@ export function checkInstructionEval({
     errors.push("record.repeat must be a positive integer.");
   if (!isNonNegativeInt(record.regressions))
     errors.push("record.regressions must be a non-negative integer.");
+  if (record.tolerated !== undefined && !isNonNegativeInt(record.tolerated))
+    errors.push("record.tolerated must be a non-negative integer when present.");
 
   const baseOk = validateCounts(record.base, "base", errors);
   const headOk = validateCounts(record.head, "head", errors);
@@ -469,10 +474,11 @@ export function checkInstructionEval({
     }
     if (
       isNonNegativeInt(record.regressions) &&
-      record.base.pass - record.head.pass > record.regressions
+      record.base.pass - record.head.pass >
+        record.regressions + (isNonNegativeInt(record.tolerated) ? record.tolerated : 0)
     ) {
       errors.push(
-        `Contradictory counts: base.pass (${record.base.pass}) minus head.pass (${record.head.pass}) exceeds recorded regressions (${record.regressions}).`,
+        `Contradictory counts: base.pass (${record.base.pass}) minus head.pass (${record.head.pass}) exceeds recorded regressions (${record.regressions}) plus tolerated cases (${isNonNegativeInt(record.tolerated) ? record.tolerated : 0}).`,
       );
     }
   }

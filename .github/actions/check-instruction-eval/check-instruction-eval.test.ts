@@ -343,6 +343,33 @@ describe("check-instruction-eval", () => {
     expect(nonAncestor.errors.some((e) => e.includes("not an ancestor"))).toBe(true);
   });
 
+  test("accepts pass drops that the record counts as tolerated, and still reads records without the field", async () => {
+    const { dir, baseSha } = await createRepo();
+    await writeFile(join(dir, "my-skill/SKILL.md"), "# Updated skill\n");
+    git(dir, ["add", "my-skill/SKILL.md"]);
+    git(dir, ["commit", "-m", "feat: update skill"]);
+    const headSha = git(dir, ["rev-parse", "HEAD"]);
+    const drop = {
+      baseSha,
+      headSha,
+      cases: ["c1", "c2"],
+      repeat: 3,
+      base: { pass: 2, fail: 0, review: 0, error: 0, total: 2 },
+      head: { pass: 1, fail: 1, review: 0, error: 0, total: 2 },
+      regressions: 0,
+    };
+    for (const [tolerated, ok] of [[1, true], [undefined, false]] as const) {
+      const result = checkInstructionEval({
+        repositoryRoot: dir,
+        baseSha,
+        headSha,
+        prBody: makePrBody({ ...drop, tolerated }),
+        patterns: ["**/SKILL.md"],
+      });
+      expect(result.ok, result.errors.join("; ")).toBe(ok);
+    }
+  });
+
   test("rejects every invalid, contradictory, dirty, tampered, or failing record variant", async () => {
     const { dir, baseSha } = await createRepo();
     await writeFile(join(dir, "my-skill/SKILL.md"), "# Updated skill\n");
@@ -360,6 +387,8 @@ describe("check-instruction-eval", () => {
       ["does not match required comparison-mode", { baseSha, headSha, comparisonMode: "instruction-overlay", evaluatedPaths: ["my-skill/SKILL.md"] }, false, { expectedComparisonMode: "skills-tree" }],
       ["regression", { baseSha, headSha, base: { pass: 1, fail: 0, review: 0, error: 0, total: 1 }, head: { pass: 0, fail: 1, review: 0, error: 0, total: 1 }, regressions: 1 }],
       ["Contradictory counts", { baseSha, headSha, cases: ["c1", "c2", "c3", "c4"], base: { pass: 4, fail: 0, review: 0, error: 0, total: 4 }, head: { pass: 0, fail: 4, review: 0, error: 0, total: 4 }, regressions: 0 }],
+      ["Contradictory counts", { baseSha, headSha, cases: ["c1", "c2", "c3", "c4"], base: { pass: 4, fail: 0, review: 0, error: 0, total: 4 }, head: { pass: 0, fail: 4, review: 0, error: 0, total: 4 }, regressions: 1, tolerated: 2 }],
+      ["record.tolerated must be a non-negative integer", { baseSha, headSha, tolerated: -1 }],
       ["must equal head.total", { baseSha, headSha, cases: ["c1", "c2"], base: { pass: 2, fail: 0, review: 0, error: 0, total: 2 }, head: { pass: 1, fail: 0, review: 0, error: 0, total: 1 }, regressions: 1 }],
       ["base.total must be greater than 0", { baseSha, headSha, base: { pass: 0, fail: 0, review: 0, error: 0, total: 0 }, head: { pass: 0, fail: 0, review: 0, error: 0, total: 0 } }],
       ["exceeds cases x models x efforts", { baseSha, headSha, base: { pass: 7, fail: 0, review: 0, error: 0, total: 7 }, head: { pass: 7, fail: 0, review: 0, error: 0, total: 7 } }],
