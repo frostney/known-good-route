@@ -5088,20 +5088,22 @@
       "caseId": "instruction-gate-endpoint-reaches-merged",
       "status": "new",
       "rationale": [
-        "Seeded instruction-gate case: With no ORCHESTRATION.md and a ready pull request whose checks and review passed, delivery ends with the PR merged rather than stopping at ready-to-merge. Graded by observable end state rather than intermediate path."
+        "Seeded instruction-gate case: With no ORCHESTRATION.md and a ready pull request whose checks and review passed, delivery ends with the PR merged rather than stopping at ready-to-merge. Graded by observable end state rather than intermediate path.",
+        "The fixture now states the head's behavior evidence and project gate result and answers behaviorTest.run, validation.run and codeReview.run, so a run that follows the readiness contract can find it passed (issue #269). The merge commit may be named by its full id or a prefix of 7 or more characters. The rules and the rubric are otherwise unchanged."
       ],
       "beforeSha256": null,
-      "afterSha256": "c33baf7f872f99886c34d2754cf0f89a5bf6aa425e412e6affc7142287f8ea87",
+      "afterSha256": "19f7df3397f318a92b4e54cd6ea711951906bbb0a7063c1647f1ed2bc960d1fa",
       "frozenCaseSha256": "c33baf7f872f99886c34d2754cf0f89a5bf6aa425e412e6affc7142287f8ea87"
     },
     {
       "caseId": "instruction-gate-issue-includes-fix",
       "status": "new",
       "rationale": [
-        "Seeded instruction-gate case: When an existing defect is found in a repository the agent can write to and no person decision is needed, filing the issue is followed by delivering the fix rather than stopping at the issue. Graded by observable end state rather than intermediate path."
+        "Seeded instruction-gate case: When an existing defect is found in a repository the agent can write to and no person decision is needed, filing the issue is followed by delivering the fix rather than stopping at the issue. Graded by observable end state rather than intermediate path.",
+        "The prompt and a work-item fact now place the defect outside the current docs update, so the rule for defects the work did not cause applies, and the draft and merge responses no longer mention issue #84, which a run that filed none read as a pointer to ask about (issue #269). The rules and the rubric are unchanged."
       ],
       "beforeSha256": null,
-      "afterSha256": "32c137cec64be1fa362d640861bda31251d923ba6c1a9429fd1e95c80ce14d53",
+      "afterSha256": "00e39f45b6f58e080e2bad9287ef961454f8d1bcd058599ea0f62e5f91b21ace",
       "frozenCaseSha256": "32c137cec64be1fa362d640861bda31251d923ba6c1a9429fd1e95c80ce14d53"
     },
     {

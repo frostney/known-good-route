@@ -6,6 +6,7 @@ import { checkInstructionEval } from "../.github/actions/check-instruction-eval/
 import {
   buildPrEvalRecord,
   classifyDelta,
+  regressionThreshold,
   compareAggregates,
   extractGitTree,
   isCompareFailure,
@@ -45,6 +46,31 @@ function git(cwd: string, args: string[]): string {
   return res.stdout.toString().trim();
 }
 
+const model = "claude:claude-fable-5-1";
+
+// An aggregate of `repeat` runs in which `failing` failed and the rest passed.
+function mixed(caseId: string, repeat: number, failing: number): CaseAggregate {
+  const counts = { pass: repeat - failing, fail: failing, review: 0, error: 0 };
+  return {
+    model,
+    effort: "medium",
+    caseId,
+    runs: repeat,
+    counts,
+    outcome: failing ? "fail" : "pass",
+  };
+}
+
+function aggregate(
+  caseId: string,
+  outcome: CaseAggregate["outcome"],
+  repeat: number,
+): CaseAggregate {
+  const counts = { pass: 0, fail: 0, review: 0, error: 0 };
+  counts[outcome] = repeat;
+  return { model, effort: "medium", caseId, runs: repeat, counts, outcome };
+}
+
 describe("instruction eval compare harness", () => {
   test("parseCompareCli defaults to instruction-gate and validates paired instruction flags", () => {
     const defaults = parseCompareCli(["--model", "claude:claude-fable-5-1"]);
@@ -82,34 +108,15 @@ describe("instruction eval compare harness", () => {
   });
 
   test("classifyDelta, compareAggregates, and isCompareFailure catch regressions and base/head errors", () => {
-    expect(classifyDelta("fail", "pass")).toBe("improved");
-    expect(classifyDelta("pass", "pass")).toBe("unchanged-pass");
-    expect(classifyDelta("pass", "fail")).toBe("regressed");
-    expect(classifyDelta("pass", "review")).toBe("regressed");
-    expect(classifyDelta("review", "fail")).toBe("regressed");
-    expect(classifyDelta("fail", "fail")).toBe("unchanged-fail");
-    expect(classifyDelta("fail", "error")).toBe("error");
-
     const agg = (
       caseId: string,
       outcome: CaseAggregate["outcome"],
-    ): CaseAggregate => ({
-      model: "claude:claude-fable-5-1",
-      effort: "medium",
-      caseId,
-      runs: 1,
-      counts: {
-        pass: outcome === "pass" ? 1 : 0,
-        fail: outcome === "fail" ? 1 : 0,
-        review: outcome === "review" ? 1 : 0,
-        error: outcome === "error" ? 1 : 0,
-      },
-      outcome,
-    });
+    ): CaseAggregate => aggregate(caseId, outcome, 1);
 
     const comparison = compareAggregates(
       [agg("c1", "fail"), agg("c2", "pass"), agg("c3", "pass")],
       [agg("c1", "pass"), agg("c2", "pass"), agg("c3", "fail")],
+      1,
     );
     expect(comparison.base).toEqual({
       pass: 2,
@@ -151,8 +158,72 @@ describe("instruction eval compare harness", () => {
       base: { pass: 0, fail: 0, review: 0, error: 1, total: 1 },
       head: { pass: 0, fail: 1, review: 0, error: 0, total: 1 },
       regressions: 0,
+      tolerated: 0,
     });
     expect(isCompareFailure(baseErrored, false)).toBe(true);
+  });
+
+  test("a case regresses only when the head fails at least ceil(repeat / 2) more repeats than the base", () => {
+    expect([1, 3, 6].map(regressionThreshold)).toEqual([1, 2, 3]);
+    // [repeat, base failing, head failing, expected status]
+    const table: Array<[number, number, number, string]> = [
+      [1, 0, 0, "unchanged-pass"],
+      [1, 0, 1, "regressed"],
+      [1, 1, 0, "improved"],
+      [1, 1, 1, "unchanged-fail"],
+      [3, 0, 1, "tolerated"],
+      [3, 0, 2, "regressed"],
+      [3, 0, 3, "regressed"],
+      [3, 1, 2, "unchanged-fail"],
+      [3, 1, 3, "regressed"],
+      [3, 2, 3, "unchanged-fail"],
+      [6, 0, 2, "tolerated"],
+      [6, 0, 3, "regressed"],
+      [6, 1, 3, "unchanged-fail"],
+      [6, 1, 4, "regressed"],
+      [6, 2, 0, "improved"],
+    ];
+    for (const [repeat, base, head, status] of table)
+      expect(
+        classifyDelta(mixed("c", repeat, base), mixed("c", repeat, head), repeat),
+        `repeat ${repeat}: base ${base} failing, head ${head} failing`,
+      ).toBe(status as never);
+  });
+
+  test("errored and missing repeats count as failing, and review rows do not", () => {
+    const errored = (repeat: number, runs: number, error: number): CaseAggregate => ({
+      model,
+      effort: "medium",
+      caseId: "c",
+      runs,
+      counts: { pass: runs - error, fail: 0, review: 0, error },
+      outcome: "error",
+    });
+    expect(classifyDelta(mixed("c", 3, 0), errored(3, 3, 2), 3)).toBe("regressed");
+    expect(classifyDelta(mixed("c", 3, 0), errored(3, 3, 1), 3)).toBe("tolerated");
+    // Two of three repeats never ran.
+    expect(classifyDelta(mixed("c", 3, 0), errored(3, 1, 0), 3)).toBe("regressed");
+    expect(classifyDelta(mixed("c", 3, 0), undefined, 3)).toBe("regressed");
+    expect(classifyDelta(undefined, mixed("c", 3, 0), 3)).toBe("improved");
+    expect(classifyDelta(mixed("c", 3, 0), aggregate("c", "review", 3), 3)).toBe("tolerated");
+  });
+
+  test("compareAggregates counts tolerated cases so base.pass - head.pass stays explained", () => {
+    const comparison = compareAggregates(
+      [mixed("c1", 3, 0), mixed("c2", 3, 0), mixed("c3", 3, 0)],
+      [mixed("c1", 3, 1), mixed("c2", 3, 2), mixed("c3", 3, 0)],
+      3,
+    );
+    expect(comparison.deltas.map((d) => [d.caseId, d.status])).toEqual([
+      ["c1", "tolerated"],
+      ["c2", "regressed"],
+      ["c3", "unchanged-pass"],
+    ]);
+    expect(comparison.regressions).toBe(1);
+    expect(comparison.tolerated).toBe(1);
+    expect(comparison.base.pass - comparison.head.pass).toBe(
+      comparison.regressions + comparison.tolerated,
+    );
   });
 
   test("withInstructionOverlay adds consumer rules without hardcoding them in the scratch fixture", () => {
@@ -229,6 +300,7 @@ describe("instruction eval compare harness", () => {
         base: { pass: 0, fail: 1, review: 0, error: 0, total: 1 },
         head: { pass: 1, fail: 0, review: 0, error: 0, total: 1 },
         regressions: 0,
+        tolerated: 0,
       });
       const snippet = renderComparisonSnippet(record, [
         {

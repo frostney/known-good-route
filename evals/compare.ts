@@ -52,6 +52,7 @@ export type DeltaStatus =
   | "unchanged-pass"
   | "unchanged-fail"
   | "regressed"
+  | "tolerated"
   | "review"
   | "error";
 
@@ -87,6 +88,10 @@ export interface PrEvalRecord {
   base: OutcomeCounts;
   head: OutcomeCounts;
   regressions: number;
+  // Cases whose base passed every repeat and whose head did not, by fewer
+  // failing repeats than the regression threshold. Optional for records made
+  // before the field existed, which read as 0.
+  tolerated?: number;
   recordDigest: string;
 }
 
@@ -228,28 +233,59 @@ export function countAggregates(aggregates: CaseAggregate[]): OutcomeCounts {
   return counts;
 }
 
+// A repeat that did not pass for a reason the change could cause: a failed
+// row, an errored row, or a repeat that never ran. Rows awaiting human review
+// are not counted; `require-all-pass` is what rejects them.
+export function failingRepeats(
+  aggregate: CaseAggregate | undefined,
+  repeat: number,
+): number {
+  if (!aggregate) return repeat;
+  return (
+    aggregate.counts.fail +
+    aggregate.counts.error +
+    Math.max(0, repeat - aggregate.runs)
+  );
+}
+
+// One failing repeat is noise at three repeats or more. A case regresses only
+// when the head fails at least half the repeats more often than the base
+// (rounded up), so `--repeat 1` still treats a single run as decisive.
+export function regressionThreshold(repeat: number): number {
+  return Math.max(1, Math.ceil(repeat / 2));
+}
+
 export function classifyDelta(
-  base: RowOutcome,
-  head: RowOutcome,
+  base: CaseAggregate | undefined,
+  head: CaseAggregate | undefined,
+  repeat: number,
 ): DeltaStatus {
-  if (base === "pass" && head !== "pass") return "regressed";
-  if (base === "review" && (head === "fail" || head === "error"))
+  if (
+    failingRepeats(head, repeat) - failingRepeats(base, repeat) >=
+    regressionThreshold(repeat)
+  )
     return "regressed";
-  if (head === "pass" && base !== "pass") return "improved";
-  if (head === "pass" && base === "pass") return "unchanged-pass";
-  if (head === "error") return "error";
-  if (head === "review") return "review";
+  const baseOutcome = base?.outcome ?? "error";
+  const headOutcome = head?.outcome ?? "error";
+  if (headOutcome === "pass")
+    return baseOutcome === "pass" ? "unchanged-pass" : "improved";
+  // The base passed every repeat and the head did not, by less than the threshold.
+  if (baseOutcome === "pass") return "tolerated";
+  if (headOutcome === "error") return "error";
+  if (headOutcome === "review") return "review";
   return "unchanged-fail";
 }
 
 export function compareAggregates(
   baseAggregates: CaseAggregate[],
   headAggregates: CaseAggregate[],
+  repeat: number,
 ): {
   base: OutcomeCounts;
   head: OutcomeCounts;
   deltas: CaseDelta[];
   regressions: number;
+  tolerated: number;
 } {
   const keyOf = (a: Pick<CaseAggregate, "model" | "effort" | "caseId">) =>
     JSON.stringify([a.model, a.effort, a.caseId]);
@@ -258,15 +294,15 @@ export function compareAggregates(
   const allKeys = [...new Set([...baseByKey.keys(), ...headByKey.keys()])];
   const deltas: CaseDelta[] = allKeys.map((key) => {
     const [model, effort, caseId] = JSON.parse(key) as [string, string, string];
-    const baseOutcome = baseByKey.get(key)?.outcome ?? "error";
-    const headOutcome = headByKey.get(key)?.outcome ?? "error";
+    const base = baseByKey.get(key);
+    const head = headByKey.get(key);
     return {
       model,
       effort,
       caseId,
-      base: baseOutcome,
-      head: headOutcome,
-      status: classifyDelta(baseOutcome, headOutcome),
+      base: base?.outcome ?? "error",
+      head: head?.outcome ?? "error",
+      status: classifyDelta(base, head, repeat),
     };
   });
   return {
@@ -274,6 +310,7 @@ export function compareAggregates(
     head: countAggregates(headAggregates),
     deltas,
     regressions: deltas.filter((d) => d.status === "regressed").length,
+    tolerated: deltas.filter((d) => d.status === "tolerated").length,
   };
 }
 
@@ -296,6 +333,7 @@ export function buildPrEvalRecord(input: {
   base: OutcomeCounts;
   head: OutcomeCounts;
   regressions: number;
+  tolerated: number;
 }): PrEvalRecord {
   const payload: Omit<PrEvalRecord, "recordDigest"> = {
     schemaVersion: 1,
@@ -328,7 +366,7 @@ export function renderComparisonSnippet(
   }
   lines.push(
     "",
-    `Summary: base ${record.base.pass}/${record.base.total} pass (${record.base.fail} fail, ${record.base.review} review, ${record.base.error} error); head ${record.head.pass}/${record.head.total} pass (${record.head.fail} fail, ${record.head.review} review, ${record.head.error} error); regressions: ${record.regressions}.`,
+    `Summary: base ${record.base.pass}/${record.base.total} pass (${record.base.fail} fail, ${record.base.review} review, ${record.base.error} error); head ${record.head.pass}/${record.head.total} pass (${record.head.fail} fail, ${record.head.review} review, ${record.head.error} error); regressions: ${record.regressions}, tolerated: ${record.tolerated ?? 0}.`,
     "",
     "<details>",
     "<summary>Instruction eval gate record</summary>",
@@ -707,7 +745,11 @@ export async function runCompare(argv = Bun.argv.slice(2)) {
     const save = async () => {
       const baseAggregates = aggregateRepeats(baseRecords, options.repeat);
       const headAggregates = aggregateRepeats(headRecords, options.repeat);
-      const comparison = compareAggregates(baseAggregates, headAggregates);
+      const comparison = compareAggregates(
+        baseAggregates,
+        headAggregates,
+        options.repeat,
+      );
       const prRecord = buildPrEvalRecord({
         generatedAt: new Date().toISOString(),
         baseSha,
@@ -727,6 +769,7 @@ export async function runCompare(argv = Bun.argv.slice(2)) {
         base: comparison.base,
         head: comparison.head,
         regressions: comparison.regressions,
+        tolerated: comparison.tolerated,
       });
       await Bun.write(
         options.output,
@@ -800,7 +843,7 @@ export async function runCompare(argv = Bun.argv.slice(2)) {
     const snippetPath = options.output.replace(/\.json$/, "") + ".pr.md";
     await Bun.write(snippetPath, renderComparisonSnippet(prRecord, deltas));
     console.log(
-      `Comparison results: ${options.output}\nPR snippet: ${snippetPath}\nBase: ${prRecord.base.pass}/${prRecord.base.total} pass (${prRecord.base.error} error); Head: ${prRecord.head.pass}/${prRecord.head.total} pass (${prRecord.head.error} error); Regressions: ${prRecord.regressions}`,
+      `Comparison results: ${options.output}\nPR snippet: ${snippetPath}\nBase: ${prRecord.base.pass}/${prRecord.base.total} pass (${prRecord.base.error} error); Head: ${prRecord.head.pass}/${prRecord.head.total} pass (${prRecord.head.error} error); Regressions: ${prRecord.regressions}; Tolerated: ${prRecord.tolerated ?? 0}`,
     );
     if (isCompareFailure(prRecord, options.requireAllPass)) {
       process.exitCode = 1;
