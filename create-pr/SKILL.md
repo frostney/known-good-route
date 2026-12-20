@@ -136,10 +136,9 @@ readiness. Recording a walkthrough does not replace behavior testing.
    `Closes #N` after the change summary, and only on the layer that completes
    that issue. Run
    [`template-check`](../template-check/SKILL.md#running-a-check) on the draft
-   with `--kind pr --body FILE` and fix every heading problem it reports
-   before publishing. Count the same draft with
-   `../agent-writing/scripts/check_pr_body.py --body FILE`, as the PR
-   description reference describes, and fix every problem it reports.
+   with `--kind pr --body FILE` and fix every problem it reports before
+   publishing: the template's headings, and the two character counts and the
+   structure of the PR description reference, which it checks too.
 9. After the publication checks pass, or under the preview-only draft rule
    above, push an ordinary branch normally and set its upstream when needed,
    then open one draft PR against the remote default or the named base. Its
@@ -155,10 +154,9 @@ readiness. Recording a walkthrough does not replace behavior testing.
    force-with-lease. Preserve bottom-to-top topology and keep each layer draft.
 10. Run the PR-specific phase. Compare the actual PR diff, body, links, metadata,
     committed tests and documentation, supplied completion evidence, and facts
-    that exist only after publication. Run `template-check` and
-    `check_pr_body.py` on the live body with `--pr N`; a problem either
-    reports is a metadata-only gap. Correct metadata-only gaps without a
-    commit.
+    that exist only after publication. Run `template-check` on the live body
+    with `--pr N`; a problem it reports, a heading or a description limit,
+    is a metadata-only gap. Correct metadata-only gaps without a commit.
 11. If the PR-specific phase or CI exposes an in-scope repository, behavior,
     fidelity, test, documentation or compatibility gap, repair it through the
     development loop. Revalidate affected requirements, then use `/update-pr`
