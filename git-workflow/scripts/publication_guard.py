@@ -85,8 +85,12 @@ ESCAPES_IN_A_PATH = rf"(?:{ESCAPE})++(?![\s)\]>\"'`]|\Z|\\[\"'`])"
 FREE_TAIL = rf"/(?:[^\s)\]>\"'`\\]|\\\\|{ESCAPES_IN_A_PATH}|\\(?![ntr\"'`]))*"
 # The other kind is a line end or tab right after an issue, a pull request or
 # a commit on the web or in the REST API, whose pages have no file paths under
-# them. The same words on a host that serves files, or after a gist, are a path.
-WEB_PAGE = r"(?P<web>(?=(?i:https?://)?(?i:(?:www\.)?github\.com|api\.github\.com/repos)/))?"
+# them. That holds only for a URL written with its scheme that stands on its
+# own: at the start of the text, or after white space, a quote or a string
+# escape. The same words on a host that serves files, after a gist, without a
+# scheme, or inside another address or path, are a path.
+ON_ITS_OWN = rf"(?:(?<![^\s\"'`])|{AFTER_ESCAPE})"
+WEB_PAGE = rf"(?P<web>{ON_ITS_OWN}(?=(?i:https?://(?:(?:www\.)?github\.com|api\.github\.com/repos)/)))?"
 PAGE_TAIL = rf"(?:/(?:pulls?|issues)/\d+|/commit/[0-9a-fA-F]{{7,64}})(?={ESCAPE})"
 URL_TAIL = rf"(?:(?(web){PAGE_TAIL}|(?!))|{FREE_TAIL})"
 

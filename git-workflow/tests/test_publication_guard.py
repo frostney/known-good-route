@@ -575,14 +575,20 @@ class PublicationGuardTests(unittest.TestCase):
                                    f'B = "{url}/pull/7\\tand {url}/commit/{SHA}\\rnext"\n'
                                    f'C = "{url}/issues/8\\n{url}/issues/9\\nlast"\n'
                                    f'D = "https://api.github.com/repos/{PRIVATE}/pulls/7\\nMore"\n'
-                                   f'E = "www.github.com/{PRIVATE}/issues/8\\nMore"\n')})
+                                   f"E = 'https://www.github.com/{PRIVATE}/issues/8\\nMore'\n"
+                                   f'F = `HTTPS://GITHUB.COM/{PRIVATE}/pull/7\\tnext`\n'
+                                   f'G = "http://github.com/{PRIVATE}/commit/{SHA}\\rnext"\n'),
+                    "start.txt": f"{url}/pull/7\\tnext\n"})
         self.guard("staged")
         self.assertEqual(self.staged("fixture.py"), (
             'A = "closes an issue in a private repository\\nMore text"\n'
             'B = "a pull request in a private repository\\tand a commit in a private repository\\rnext"\n'
             'C = "an issue in a private repository\\nan issue in a private repository\\nlast"\n'
             'D = "a pull request in a private repository\\nMore"\n'
-            'E = "an issue in a private repository\\nMore"\n'))
+            "E = 'an issue in a private repository\\nMore'\n"
+            'F = `a pull request in a private repository\\tnext`\n'
+            'G = "a commit in a private repository\\rnext"\n'))
+        self.assertEqual(self.staged("start.txt"), "a pull request in a private repository\\tnext\n")
 
     def test_a_path_that_holds_a_backslash_is_replaced_whole(self):
         url = f"https://github.com/{PRIVATE}"
@@ -595,7 +601,13 @@ class PublicationGuardTests(unittest.TestCase):
                                  f"Bare: <{url}\\n> and <{url}\\>.\n"
                                  f"Files: {raw}/issues/8\\notes.md, {gist}/issues/8\\notes.md, "
                                  f"ssh://git@github.com/{PRIVATE}/issues/8\\notes.md\n"
-                                 f"Port: https://github.com:443/{PRIVATE}/issues/8\\notes.md\n"
+                                 f"Port: https://github.com:443/{PRIVATE}/issues/8\\notes.md, "
+                                 f"https://user@github.com/{PRIVATE}/issues/8\\notes.md\n"
+                                 f"Inside: file:///github.com/{PRIVATE}/issues/8\\notes.md, "
+                                 f"abcdefghijklmnopq://github.com/{PRIVATE}/issues/8\\notes.md, "
+                                 f"https://example.com/?u={url}/issues/8\\notes.md\n"
+                                 f"Bare host: github.com/{PRIVATE}/issues/8\\notes.md, www.github.com/{PRIVATE}/pull/7\\notes.md\n"
+                                 f"Joined: x={url}/issues/8\\notes.md ({url}/issues/8\\notes.md [{url}/pull/7\\notes.md /{url}/issues/8\\notes.md\n"
                                  f"A [Private launch name]({url}/issues/8\\nMore) link.\n"),
                     "fixture.py": (f'A = "{url}/blob/main/a\\\\n.md {url}/blob/main/a\\_b.md"\n'
                                    f'B = "{url}/blob/main/a.md\\nMore"\n'
@@ -611,7 +623,15 @@ class PublicationGuardTests(unittest.TestCase):
                                                    "Bare: <a private repository\\n> and <a private repository\\>.\n"
                                                    "Files: an issue in a private repository, a private gist, "
                                                    "an issue in a private repository\n"
-                                                   "Port: an issue in a private repository\n"
+                                                   "Port: an issue in a private repository, an issue in a private repository\n"
+                                                   "Inside: file:///an issue in a private repository, "
+                                                   "abcdefghijklmnopq://an issue in a private repository, "
+                                                   "https://example.com/?u=an issue in a private repository\n"
+                                                   "Bare host: an issue in a private repository, "
+                                                   "a pull request in a private repository\n"
+                                                   "Joined: x=an issue in a private repository "
+                                                   "(an issue in a private repository "
+                                                   "[a pull request in a private repository /an issue in a private repository\n"
                                                    "A an issue in a private repository link.\n"))
         self.assertEqual(self.staged("fixture.py"), ('A = "a private repository a private repository"\n'
                                                      'B = "a private repository"\n'
