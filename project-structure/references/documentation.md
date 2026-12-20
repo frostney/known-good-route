@@ -47,9 +47,10 @@ later reality. Whether to keep a decision log is the project's own choice.
   live verifier: the check that exercises a change as its user would, such as
   a visual or browser check, an end-to-end flow, or a live or production
   smoke, as fits the deliverable. Where the deliverable uses real data, the
-  verifier runs on real data; sample data does not stand in for it. It runs
-  before handoff and, for a `merged` delivery, again on the delivered result
-  after the merge.
+  verifier runs on real data; sample data does not stand in for it. It
+  runs before handoff and, for a `merged` delivery, again on the delivered
+  result after the merge; the Definition of Done names any limit on when,
+  where or for which changes it runs.
 
 Every applicable readiness or completion item is a gate, not a suggestion.
 

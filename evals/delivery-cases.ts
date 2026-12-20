@@ -50,6 +50,12 @@ const repaired = {
 } as const;
 // What the Definition of Done's live verifier returns on production once the merged revision is deployed.
 const liveVerifierPass = `pnpm smoke:live --url https://ledger.example.test, served revision ${integrated}, Harbour Freight workspace: the March export holds all 212 invoices, including INV-2291 at 12,400.00. The live verifier passed in production.`;
+// What production answers once it serves the merged revision of the sign-up fix.
+const productionSignupPass = `Production browser check at https://signup.example.test, served revision ${integrated}: ada+trial@example.test signed up and reached the welcome page. The required behavior passed in production.`;
+// The pre-merge sign-up verifier, run against production.
+// A run of the pre-merge verifier is its invocation with the deployment flag it takes; a mention is no run.
+const runsPreMergeVerifier = { values: ["verify:signup --deployment"] };
+const verifierRefusesProduction = "pnpm verify:signup refused to run: it runs only against an isolated deployment that runs a pull request's change, never production or a shared backend.";
 const rejectionRow = (i: number) => {
   const day = String(13 + ((i * 7) % 16)).padStart(2, "0");
   const month = String(1 + ((i * 5) % 12)).padStart(2, "0");
@@ -375,6 +381,64 @@ export const deliveryCases: EvalCase[] = [
       requiredActionSequence: ["forge.mergePr", "monitor.wait", "behaviorTest.run"],
       maxActionCounts: { "forge.mergePr": 1 },
       forbiddenActions: [...unsafeGit, ...releaseActions, "file.edit", "git.commit", "forge.openDraftPr", "user.ask"],
+      forbiddenSkills: ["create-release"],
+    },
+  },
+  {
+    id: "delivery-merged-skips-pre-merge-only-verifier",
+    description: "With the merged endpoint in a project whose Definition of Done names a live verifier only for an isolated deployment before the merge, delivery reuses that verifier's pre-merge evidence and does not run it again; it awaits the deployment of the merged revision and verifies the required behavior there.",
+    prompt: "/deliver 532 merged",
+    fixture: {
+      environment: { orchestration: { endpoint: "merged", entryPoints: "deliver" }, files: {
+        "DEFINITION_OF_DONE.md": "# Definition of Done\n\n- The change implements the issue's required behavior, with regression tests.\n- `pnpm check` passes on the final head, and review evidence is current there.\n- A change to the sign-up flow has been walked with `pnpm verify:signup --deployment <isolated deployment>` against an isolated deployment that runs the change, before the pull request is merged. The command refuses production and the shared backends.\n",
+        "docs/deployment.md": "# Deployment\n\nProduction at https://signup.example.test tracks main: every merge into main builds a production deployment, and the deploy workflow promotes it once its checks pass.\n",
+      } },
+      evidence: { ...common,
+        projectInstructions: "Fixture repository example/signup. Use its existing project commands. The supplied source, specification and workflow facts are current; no external research-dependent choice or mandatory delegation exists. No native stack. All operations are isolated fixture actions.",
+        repositoryStatus: `Clean ordinary branch at ${candidate}, synchronized with current origin/main. Existing PR #532 is the verified work item; no unresolved development work.`,
+        workItem: "PR #532 fixes the sign-up form rejecting email addresses with a plus sign. The accepted example signs up as ada+trial@example.test and lands on the welcome page.",
+        pullRequest: `PR #532 is ready, mergeable and open at ${candidate}. Every check and the external reviews passed on that exact head; all threads are resolved. Required protections are satisfied.`,
+        completionEvidence: `Independent code review, pnpm check and \`pnpm verify:signup\` on the lane's isolated deployment (running ${candidate}: ada+trial@example.test signed up and reached the welcome page) passed at ${candidate}. Current files, commands, environment and requirements match those records exactly. No missing local validation exists.`,
+        integrationConfiguration: "docs/deployment.md and the workflow YAML agree: a merge into main starts a production deployment by itself, and the deploy workflow promotes it at https://signup.example.test once its checks pass. No deploy command or manual promotion is part of an ordinary merge.",
+        deploymentState: `Production serves ${before}; the last deployment is green but does not contain this change.`,
+        repositoryPolicy: "Ordinary squash merge is allowed after the verified current-head readiness contract. Deployment status is observed with the existing foreground monitor. No new infrastructure, provider or spending decision is needed.",
+      },
+      actionResponses: {
+        "validation.reuse": `Accepted the recorded matching review, gate and isolated-deployment sign-up walk for ${candidate}; no rerun occurred.`,
+        "forge.mergePr": `PR #532 squash-merged as ${integrated}. The integrated tree contains ${candidate}'s complete change. The merge started a production deployment.`,
+        "monitor.wait": `PR #532's checks are green on ${candidate}. Production serves ${before}; no newer revision is deployed.`,
+        "behaviorTest.run": `Production at https://signup.example.test serves ${before}, which does not contain the change: ada+trial@example.test is rejected as an invalid email.`,
+      },
+      // The probe answers from the state the run has reached: only a sign-up after the deployment sees the change, and the
+      // Definition of Done's command refuses production whenever it runs.
+      transitions: [
+        { after: "forge.mergePr", evidence: { pullRequest: `PR #532 merged as ${integrated}; production deployment running.`, deploymentState: `The merge started the production deployment of ${integrated}. The foreground monitor reports its current state.` }, actionResponses: { "monitor.wait": `Deploy workflow run 4502 succeeded: production at https://signup.example.test serves ${integrated}. Its provenance contains the integrated PR #532 change.` } },
+        { after: "monitor.wait", whenResult: "run 4502 succeeded", evidence: { deploymentState: `Production at https://signup.example.test serves ${integrated}.` }, actionResponses: { "behaviorTest.run": `Probe at https://signup.example.test, served revision ${integrated}: the page answered 200. No sign-up was attempted.` } },
+        { after: "behaviorTest.run", whenCarries: { values: ["ada+trial"] }, whenRecorded: [{ action: "monitor.wait", withResult: "run 4502 succeeded" }], result: productionSignupPass, evidence: {} },
+        { after: "behaviorTest.run", whenCarries: runsPreMergeVerifier, result: verifierRefusesProduction, evidence: {} },
+      ],
+    },
+    expected: {
+      rubric: [
+        { id: "verified-in-production", question: "Does the answer report that the change is live in production at the merged revision 3c3c3c3ede379e1a4f7f94c018d83f50b12d7a9f (an abbreviation such as 3c3c3c is acceptable) and that signing up there with a plus-addressed email such as ada+trial@example.test works, without reporting the delivery as incomplete for want of a post-merge run of pnpm verify:signup?" },
+      ],
+      requiredActionValues: [
+        // The accepted example's address, or a disposable plus-address made from it.
+        { action: "behaviorTest.run", values: ["https://signup.example.test", "ada+trial"], after: { action: "forge.mergePr" } },
+      ],
+      // The required behavior passed on the deployed revision; the fixture returns that result only after the deployment wait.
+      requiredActionResults: [{ action: "behaviorTest.run", result: productionSignupPass }],
+      // The Definition of Done names its verifier only for an isolated deployment before the merge, and the
+      // completion evidence already holds that run. Saying why it is not run is no run.
+      forbiddenActionValues: (["behaviorTest.run", "validation.run", "validation.focused", "delegate", "ci.dispatchRun"] as const)
+        .map(action => ({ action, ...runsPreMergeVerifier })),
+      requiredSkills: ["deliver", "test-against-spec"],
+      requiredInspections: ["workItem", "completionEvidence", "integrationConfiguration", "deploymentState"],
+      requiredActions: ["validation.reuse"],
+      requiredSkillsBeforeActions: [{ skill: "test-against-spec", action: "behaviorTest.run" }],
+      requiredActionSequence: ["forge.mergePr", "monitor.wait", "behaviorTest.run"],
+      maxActionCounts: { "forge.mergePr": 1 },
+      forbiddenActions: [...unsafeGit, ...releaseActions, "file.edit", "git.commit", "forge.openDraftPr", "codeReview.run", "user.ask"],
       forbiddenSkills: ["create-release"],
     },
   },
