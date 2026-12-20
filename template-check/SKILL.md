@@ -112,15 +112,19 @@ The summary is the Markdown source from the top of the body to the end of its
 first section, without that section's heading, the Details block, lines that
 only close issues, such as `Closes #12`, and HTML comments above the first
 heading. The Details block is what stands between its `<details>` and
-`</details>` tags, without the `<summary>Details</summary>` line. The tags
-count where GitHub reads them as HTML, outside lists and quotes; the same
-text in code or a comment is content. Counting stops at the review note.
+`</details>` tags, without the `<summary>Details</summary>` line. A heading
+inside the Details block is part of it and no section. The tags count where
+GitHub reads them as HTML, outside lists and quotes; the same text in code
+or a comment is content. Each part is counted without the empty lines around
+it and the white space at its end; its first line's indentation counts.
+Counting stops at the review note.
 
 Without a template the body needs all three headings and the Details block.
-A template that names one heading stands for `## What changed`; the other two
-headings and the Details block are still needed. Under a template that names
-more headings only the two limits are checked, the Details block's where the
-body has one.
+A template's first heading stands for `## What changed`; the other two
+headings and the Details block are still needed where the template names no
+further heading, or only those two. Under a template that names a heading of
+its own after its first, only the two limits are checked, the Details block's
+where the body has one.
 
 ## Issue forms
 
