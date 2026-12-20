@@ -104,7 +104,8 @@ class Fixture(unittest.TestCase):
         self.home = self.temp / "home"
         self.home.mkdir()
         self.env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}", "HOME": str(self.home),
-                    "XDG_CONFIG_HOME": str(self.home / ".config"), "GIT_CONFIG_NOSYSTEM": "1",
+                    "XDG_CONFIG_HOME": str(self.home / ".config"), "XDG_CACHE_HOME": str(self.home / ".cache"),
+                    "GIT_CONFIG_NOSYSTEM": "1",
                     "GIT_AUTHOR_NAME": "Test", "GIT_AUTHOR_EMAIL": "test@example.com",
                     "GIT_COMMITTER_NAME": "Test", "GIT_COMMITTER_EMAIL": "test@example.com",
                     "FAKE_GH_STATE": str(self.state_file), "FAKE_GH_LOG": str(self.log)}
@@ -1112,7 +1113,38 @@ class LandedTests(Fixture):
         report = self.helper("--remove", str(self.main))
         self.assertEqual(report["by"]["rewritten"]["outcome"], "kept")
         self.assertEqual(report["by"]["rewritten"]["reasons"],
+                         [f"pull request #{number} was closed unmerged, and origin/main here holds its change, but "
+                          f"GitHub's main does not contain that tip {squash[:12]}"])
+
+    def test_a_closed_pull_request_whose_change_never_landed_keeps_it_in_a_clone_github_agrees_with(self):
+        path, sha = self.worktree("unlanded", "lane/unlanded")
+        number = self.pull("lane/unlanded", sha, state="closed")
+        tip = self.git(self.main, "rev-parse", "refs/remotes/origin/main")
+        self.state["compare"][f"main...{tip}"] = "identical"
+        self.age_all()
+        report = self.helper("--remove", str(self.main))
+        found = report["by"]["unlanded"]
+        self.assertEqual((found["outcome"], found["merged"], found["landed"]), ("kept", False, False), report)
+        self.assertEqual(found["reasons"],
                          [f"pull request #{number} was closed unmerged, and origin/main here does not hold its change"])
+        self.assertTrue(path.exists())
+        self.assertTrue(self.branch_exists("lane/unlanded"))
+
+    def test_a_run_after_the_fetch_removes_a_landed_worktree_the_merge_turn_kept(self):
+        # The merge turn runs before the sync, when origin/main here does not hold the squash yet; that answer
+        # rests on the local branch, so it is not saved, and the run after the fetch removes the worktree.
+        path, sha = self.worktree("synced", "lane/synced")
+        number = self.pull("lane/synced", sha, state="closed")
+        before = self.helper("--remove", "--just-merged", str(path), str(self.main))
+        self.assertEqual(before["by"]["synced"]["reasons"],
+                         [f"pull request #{number} was closed unmerged, and origin/main here does not hold its change"])
+        squash = self.git(self.main, "commit-tree", f"{sha}^{{tree}}", "-p", "main", "-m", f"synced (#{number})")
+        self.git(self.main, "update-ref", "refs/remotes/origin/main", squash)
+        self.state["compare"][f"main...{squash}"] = "identical"
+        self.age_all()
+        after = self.helper("--remove", str(self.main))
+        self.assertEqual((after["by"]["synced"]["outcome"], after["by"]["synced"]["landed"]), ("removed", True), after)
+        self.assertFalse(path.exists())
 
     def test_a_head_past_the_closed_pull_request_keeps_it(self):
         path, _, _, squash = self.land("further")
@@ -1211,6 +1243,90 @@ class BudgetTests(Fixture):
         unasked = [w for w in report["worktrees"] if w["reasons"][0].startswith("not checked on GitHub")]
         self.assertGreater(len(unasked), 0)
         self.assertEqual({w["outcome"] for w in report["worktrees"]}, {"kept"})
+
+    def cached(self):
+        return json.loads((self.home / ".cache/known-good-route/merged-worktrees.json").read_text())["answers"]
+
+    def test_a_dry_run_saves_its_answers(self):
+        _, sha = self.worktree("open", "lane/open")
+        self.pull("lane/open", sha, state="open")
+        self.age_all()
+        self.assertEqual(self.helper(str(self.main))["by"]["open"]["outcome"], "kept")
+        [answer] = self.cached().values()
+        self.assertEqual((answer["merged"], answer["reason"]), (False, "open pull request #1 from lane/open"))
+
+    def test_an_answer_that_keeps_a_worktree_expires_after_an_hour(self):
+        path, sha = self.worktree("later", "lane/later")
+        self.pull("lane/later", sha, state="open")
+        self.age_all()
+        self.assertEqual(self.helper("--remove", str(self.main))["by"]["later"]["outcome"], "kept")
+        self.state["pulls"][0].update(state="closed", merged_at="2026-12-01T00:00:00Z")
+        self.assertEqual(self.helper("--remove", str(self.main))["by"]["later"]["outcome"], "kept")
+        cache = self.home / ".cache/known-good-route/merged-worktrees.json"
+        found = json.loads(cache.read_text())
+        for answer in found["answers"].values():
+            answer["at"] -= helper.KEEP_ANSWER_SECONDS + 1
+        cache.write_text(json.dumps(found))
+        self.assertEqual(self.helper("--remove", str(self.main))["by"]["later"]["outcome"], "removed")
+        self.assertFalse(path.exists())
+
+    def test_a_deleted_checkout_is_asked_about_afresh(self):
+        path, sha = self.worktree("gone", "lane/gone")
+        self.pull("lane/gone", sha, state="open")
+        self.age_all()
+        self.assertEqual(self.helper("--remove", str(self.main))["by"]["gone"]["outcome"], "kept")
+        self.state["pulls"][0].update(state="closed", merged_at="2026-12-01T00:00:00Z")
+        shutil.rmtree(path)
+        report = self.helper("--remove", "--checkout-deleted", str(path), str(self.main))
+        self.assertEqual(report["by"]["gone"]["outcome"], "removed", report)
+        self.assertEqual(self.registered(), ["app"])
+
+    def test_saving_keeps_the_answers_another_run_saved_meanwhile(self):
+        with mock.patch.dict(os.environ, {"XDG_CACHE_HOME": str(self.home / ".cache")}):
+            one, two = helper.Answers(), helper.Answers()
+            one.put("/repo", helper.Entry("/repo/one", "a" * 40, "lane/one"), helper.Merge(False, "open"))
+            two.put("/repo", helper.Entry("/repo/two", "b" * 40, "lane/two"), helper.Merge(True, pull_request=2))
+            one.save()
+            two.save()
+            three = helper.Answers()
+        self.assertEqual(three.get("/repo", helper.Entry("/repo/one", "a" * 40, "lane/one")).reason, "open")
+        self.assertEqual(three.get("/repo", helper.Entry("/repo/two", "b" * 40, "lane/two")).pull_request, 2)
+
+    def test_an_error_outranks_a_low_budget_in_the_exit_status(self):
+        self.merged("waiting")
+        self.state["core"] = {"remaining": 999, "limit": 5000, "reset": 4102444800}
+        plain = self.temp / "plain"
+        plain.mkdir()
+        self.age_all()
+        report = self.helper("--remove", str(self.main), str(plain))
+        self.assertTrue(report["budgetLow"], report)
+        self.assertNotEqual(report["errors"], [])
+        self.assertEqual(report["exit"], 2)
+
+    def test_the_budget_matches_delivery_waits(self):
+        sys.path.insert(0, str(SKILL.parent / "delivery-wait/scripts"))
+        try:
+            import kgr_github
+        finally:
+            sys.path.pop(0)
+        self.assertEqual((helper.CORE_RESERVE, helper.RESERVE_SHARE, helper.CORE_SHARE),
+                         (kgr_github.CORE_RESERVE, kgr_github.RESERVE_SHARE, kgr_github.CORE_SHARE))
+
+    def test_a_new_budget_window_starts_a_new_share(self):
+        github = helper.GitHub()
+        github.note(1100, 5000, 1000.0, spent=1)
+        self.assertEqual((github.allowance, github.spent), (25.25, 1))
+        github.note(4999, 5000, 2000.0, spent=1)
+        self.assertEqual((github.allowance, github.spent), (1000.0, 1))
+
+    def test_github_refusing_with_429_waits_out_its_retry_after(self):
+        github = helper.GitHub()
+        github.note(1500, 5000, 4102444800)
+        refused = subprocess.CompletedProcess(
+            [], 1, b"HTTP/2.0 429 Too Many Requests\r\nRetry-After: 60\r\n\r\n{}", b"gh: HTTP 429")
+        with mock.patch.object(helper, "run", return_value=refused):
+            with self.assertRaisesRegex(helper.BudgetLow, r"refused .* for its rate limit \(429\) until "):
+                github.get("repos/example-org/app")
 
     def test_a_smaller_budget_keeps_a_share_of_its_limit(self):
         self.merged("token")

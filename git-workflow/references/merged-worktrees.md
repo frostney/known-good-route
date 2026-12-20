@@ -45,7 +45,8 @@ python3 /path/to/git-workflow/scripts/merged_worktrees.py --remove [--just-merge
   alternate.
 - `--json` prints one document: `worktrees`, one object per worktree with its
   `path`, `outcome` (`removed`, `would-remove` or `kept`), `reasons`,
-  `merged` (`null` when a local reason kept it before GitHub was asked),
+  `merged` (`null` when it was kept before GitHub answered: for a local
+  reason, for a low budget, or as a checkout or clone it cannot judge),
   `pullRequest`, `landed`, `branchOutcome` and `lock`; `errors`; and
   `budgetLow`, why GitHub was not asked about some worktrees, or `null`.
 
@@ -55,11 +56,11 @@ still judges every other worktree and keeps each one it could not judge. Fix
 the cause each error names and run it again. It exits 3, with no error, when
 [GitHub's budget](#githubs-budget) ran low before it checked every worktree:
 each one it did not check is kept with that reason. Nothing needs fixing;
-carry on, and a later run, after the time the reason names, removes them. Report every worktree it kept
-with its reasons, and every branch it kept. It keeps the worktree it runs in
-and any a running process uses, such as one a host was started in; a worktree
-a session only changed into is removed, so run it from the main worktree and
-carry on from there.
+carry on, and a later run, after the time the reason names, removes them.
+Report every worktree it kept with its reasons, and every branch it kept. It
+keeps the worktree it runs in and any a running process uses, such as one a
+host was started in; a worktree a session only changed into is removed, so
+run it from the main worktree and carry on from there.
 
 ## Merged
 
@@ -73,14 +74,18 @@ carry on from there.
   default-branch containment alone does not make a branch merged. The helper
   looks for pull requests from the branch's own name, then, when there are
   none, from the upstream it pushes to unless that is the default branch, and
-  then for a merged pull request whose head contains the worktree's HEAD.
+  then for a pull request whose head contains the worktree's HEAD, merged or
+  closed.
 - A worktree on a branch whose pull request was closed without a merge,
   whose head contains the worktree's HEAD, is merged when its change is
   already on the default branch, as after a `landed` result: merging HEAD
   into the local remote-tracking default branch changes nothing, and GitHub's
   default branch contains that tip. A fetch from before a force-push proves
   nothing, and a clone that has not fetched the commit since keeps the
-  worktree until a run after its next fetch.
+  worktree until a run after its next fetch. Answers that rest on the local
+  remote-tracking branch are not saved. In a fork this reads the fork's own
+  default branch, not its parent's, so a pull request that landed in the
+  parent keeps the worktree until the fork's default branch carries it.
 - A worktree on the remote default branch, or on any branch with an open pull
   request, is never merged.
 
@@ -88,7 +93,9 @@ carry on from there.
 
 The helper asks GitHub only about a worktree that no local reason below
 keeps, such as changes, untracked or unrecognised ignored files, a lock or a
-process using it. It shares the account's REST core budget with
+process using it. The no-change-in-a-day rule and a standalone clone's checks
+apply once GitHub calls a worktree merged, so such a worktree costs its
+requests. It shares the account's REST core budget with
 `delivery-wait`'s waits and spends like one more wait: it asks nothing while
 fewer than 1,000 requests are left (a fifth of a smaller limit), and in one
 run spends at most a quarter of what is left above that before the budget

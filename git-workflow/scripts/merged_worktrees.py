@@ -96,7 +96,7 @@ class BudgetLow(HelperError):
 
 def environment() -> dict[str, str]:
     env = dict(os.environ)
-    # A dry run writes nothing: no index refresh by git status, no prompts.
+    # A dry run changes no worktree: no index refresh by git status, no prompts.
     env.update(GIT_OPTIONAL_LOCKS="0", GIT_TERMINAL_PROMPT="0", LC_ALL="C")
     env.pop("GIT_DIR", None)
     env.pop("GIT_WORK_TREE", None)
@@ -196,12 +196,15 @@ class GitHub:
         limit = self.core[1] if self.core else None
         return CORE_RESERVE if limit is None else min(CORE_RESERVE, int(limit * RESERVE_SHARE))
 
-    def note(self, remaining: int, limit: int | None, reset: float) -> None:
+    def note(self, remaining: int, limit: int | None, reset: float, spent: int = 0) -> None:
+        """The core budget GitHub reports; SPENT counts the request that reported it against the window."""
         if self.core is not None and self.core[2] != reset:
             self.allowance, self.spent = None, 0  # a new window
         self.core = (remaining, limit, reset)
         if self.allowance is None:
-            self.allowance = max(0, remaining - self.kept()) * CORE_SHARE
+            # Counts the request that reported the window, so the allowance is what was left before it.
+            self.allowance = max(0, remaining + spent - self.kept()) * CORE_SHARE
+        self.spent += spent
 
     def budget(self) -> None:
         """Raise BudgetLow before a request that would take the budget under the reserve or past this run's share."""
@@ -227,17 +230,25 @@ class GitHub:
             self.budget()
             result = run(["gh", "api", "--include", path], ok=(0, 1))
             status, headers, body = parse_included(result.stdout.decode(errors="replace"))
-            if status is not None:
-                self.spent += 1
+            noted = False
+            if status is not None and headers.get("x-ratelimit-resource", "core") == "core":
                 try:
                     self.note(int(headers["x-ratelimit-remaining"]), int(headers.get("x-ratelimit-limit") or 0)
-                              or None, float(headers["x-ratelimit-reset"]))
+                              or None, float(headers["x-ratelimit-reset"]), spent=1)
+                    noted = True
                 except (KeyError, ValueError):
                     pass
+            if status is not None and not noted:
+                self.spent += 1
             detail = result.stderr.decode(errors="replace").strip() or body.strip()
-            if status in (403, 429) and (headers.get("x-ratelimit-remaining") == "0" or "rate limit" in detail.lower()):
+            if status == 429 or (status == 403 and (headers.get("x-ratelimit-remaining") == "0"
+                                                    or "rate limit" in detail.lower())):
+                try:
+                    until = time.time() + float(headers["retry-after"])
+                except (KeyError, ValueError):
+                    until = self.core[2] if self.core and headers.get("x-ratelimit-remaining") == "0" else None
                 raise BudgetLow(f"GitHub refused `gh api {path}` for its rate limit ({status})"
-                                + (f" until {clock(self.core[2])}" if self.core else ""))
+                                + (f" until {clock(until)}" if until else ", for a minute or more"))
             if result.returncode != 0 or status is None or not 200 <= status < 300:
                 raise HelperError(f"`gh api {path}` failed ({result.returncode}): {detail}")
             try:
@@ -602,13 +613,18 @@ class Merge:
     pull_request: int | None = None
     landed: bool = False  # its pull request was closed unmerged, and the default branch holds its change
     cached: bool = False  # from an earlier run's answer
+    local: bool = False  # rests on a local remote-tracking branch, which a fetch can change: never saved
 
 
-def holds_change(repo: str, tip: str, head: str) -> bool:
-    """Whether merging HEAD into TIP changes nothing, so TIP holds every change HEAD makes."""
-    result = git(repo, "merge-tree", "--write-tree", "--no-messages", tip, head, ok=(0, 1, 128))
-    if result.returncode != 0:  # a conflict, or a git too old to merge without a worktree
+def holds_change(repo: str, tip: str, head: str) -> bool | None:
+    """Whether merging HEAD into TIP changes nothing, so TIP holds every change HEAD makes.
+
+    None when git could not tell: a git before 2.38, which cannot merge without a worktree, or another failure."""
+    result = git(repo, "merge-tree", "--write-tree", "--no-messages", tip, head, ok=(0, 1, 128, 129))
+    if result.returncode == 1:  # a conflict: TIP does not hold the change
         return False
+    if result.returncode != 0:
+        return None
     return result.stdout.decode().split("\n", 1)[0].strip() == git_text(repo, "rev-parse", f"{tip}^{{tree}}")
 
 
@@ -648,7 +664,7 @@ def merge_state(repo: str, entry: Entry, github: GitHub) -> Merge:
             return Merge(True)
         if github.contains(full_name, default, head):
             return Merge(True)
-        return Merge(False, f"it is detached at {head[:12]}, which {remote}/{default} does not contain")
+        return Merge(False, f"it is detached at {head[:12]}, which {remote}/{default} does not contain", local=True)
     if branch == default:
         return Merge(False, "it is on the default branch")
     # A pull request's head is the branch's own name, or the upstream it pushes to; a branch
@@ -705,11 +721,20 @@ def merge_state(repo: str, entry: Entry, github: GitHub) -> Merge:
             continue
         ref = f"refs/remotes/{remote}/{default}"
         tip = git(repo, "rev-parse", "--verify", "-q", f"{ref}^{{commit}}", ok=(0, 1)).stdout.decode().strip()
+        closed_unmerged = f"pull request #{pull['number']} was closed unmerged, and {remote}/{default} here"
+        if not tip:
+            return Merge(False, f"{closed_unmerged} is missing", local=True)
+        holds = holds_change(repo, tip, head)
+        if holds is None:
+            return Merge(False, f"{closed_unmerged} could not be merged with HEAD to see whether it holds its change "
+                                "(git merge-tree --write-tree needs git 2.38 or newer)", local=True)
+        if not holds:
+            return Merge(False, f"{closed_unmerged} does not hold its change", local=True)
         # The tip here must be one GitHub's default branch has: a fetch from before a force-push says nothing.
-        if tip and holds_change(repo, tip, head) and github.contains(full_name, default, tip):
-            return Merge(True, pull_request=pull["number"], landed=True)
-        return Merge(False, f"pull request #{pull['number']} was closed unmerged, and {remote}/{default} here "
-                            f"does not hold its change")
+        if not github.contains(full_name, default, tip):
+            return Merge(False, f"{closed_unmerged} holds its change, but GitHub's {default} does not contain "
+                                f"that tip {tip[:12]}", local=True)
+        return Merge(True, pull_request=pull["number"], landed=True, local=True)
     return Merge(False, f"no merged pull request from {' or '.join(names)}")
 
 
@@ -740,7 +765,8 @@ class Outcome:
     def line(self) -> str:
         detail = "; ".join(self.reasons)
         if self.outcome != "kept":
-            detail = f"{'landed' if self.landed else 'merged'}{f' in #{self.pull_request}' if self.pull_request else ''}"
+            how = "landed" if self.landed else "merged"
+            detail = f"{how}{f' in #{self.pull_request}' if self.pull_request else ''}"
         extra = "; ".join(x for x in (self.lock, self.branch_outcome) if x)
         return f"{self.outcome.replace('-', ' ')}: {self.path} ({detail}{'; ' + extra if extra else ''})"
 
@@ -954,7 +980,8 @@ class Run:
             if found is not None:
                 return found
         found = merge_state(common, entry, self.github)
-        self.answers.put(common, entry, found)
+        if not found.local:
+            self.answers.put(common, entry, found)
         return found
 
     def judge(self, top: str, entry: Entry, common: str, main: str | None, admin: str | None,
@@ -1078,10 +1105,13 @@ class Run:
                    (os.path.normpath(os.path.abspath(given)) == me[1] or real(given) == real(entry.path))]
         self.deleted_seen.update(chosen + unclear)
         if chosen:
-            self.deleted_checkout(common, entry, outcome)
-            # Kept, with its checkout still missing: it stays locked like any other missing entry.
-            if outcome.outcome not in ("removed", "would-remove") and missing(entry):
-                self.lock_missing(common, entry, outcome)
+            try:
+                self.deleted_checkout(common, entry, outcome)
+            finally:
+                # Kept, with its checkout still missing, whatever stopped its check: it stays locked like any
+                # other missing entry.
+                if outcome.outcome not in ("removed", "would-remove") and missing(entry):
+                    self.lock_missing(common, entry, outcome)
             return
         if unclear:
             outcome.reasons.append(f"another missing worktree matches {unclear[0]} too, so it does not say "

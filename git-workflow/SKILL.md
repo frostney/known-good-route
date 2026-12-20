@@ -336,9 +336,9 @@ result decides, and everything that became ready meanwhile merges.
   [remove merged worktrees](#remove-merged-worktrees), passing the merged
   worktree, if there is one, as `--just-merged`, then sync the local base.
   After a `landed` result, when it kept that worktree because the local base
-  does not hold its change yet, run it again once the sync has fetched it. A
-  host can close the session soon after its last linked pull request merges,
-  so a later turn may never come. Run it from the main worktree and carry on
+  does not hold its change yet, run it again, with the same `--just-merged`,
+  once the sync has fetched it. A host can close the session soon after its
+  last linked pull request merges, so a later turn may never come. Run it from the main worktree and carry on
   from there: the merged worktree is removed even when the session changed
   into it, and kept only while a running process uses it, such as a host
   started inside it.
