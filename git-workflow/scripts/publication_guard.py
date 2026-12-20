@@ -68,32 +68,45 @@ REPO = r"[A-Za-z0-9._-]*[A-Za-z0-9_-]"
 AFTER_ESCAPE = r"(?<=\\[ntr])"
 URL_START = rf"(?:(?<![\w.@\\-])|{AFTER_ESCAPE})"
 WORD_START = rf"(?:(?<![\w./@:#\\-])|{AFTER_ESCAPE})"
-# In source text a string escape can follow a URL, and a rewrite leaves it in
-# place where it cannot be part of a private name: the escapes that end a tail
-# (line ends and tabs up to where the tail stops, and the backslash of an
-# escaped quote), and a line end or tab right after an issue, a pull request
-# or a commit, whose pages have no file paths under them. Every other
-# backslash, an escaped one included, belongs to the path, so a path written
-# with backslashes is still replaced whole.
-TAIL_STOP = r"(?=[\s)\]>\"'`]|\Z)"
-ESCAPE = r"\\[ntr]"
-ENDING_ESCAPES = rf"(?:{ESCAPE})+{TAIL_STOP}|(?:{ESCAPE})*\\[\"'`]"
-PAGE_TAIL = rf"/(?:pulls?|issues)/\d+(?={ESCAPE})|/commit/[0-9a-fA-F]{{7,64}}(?={ESCAPE})"
-URL_TAIL = rf"(?:{PAGE_TAIL}|/(?:[^\s)\]>\"'`\\]|\\\\|(?!{ENDING_ESCAPES})\\)*)"
-# What may follow a tail in a link's target that is still that reference alone.
-ONLY_ESCAPES = re.compile(rf"(?:{ESCAPE})+")
 # Every host spelling that names a repository: web, SSH, the REST API and raw files.
 REPOSITORY_HOST = r"(?i:(?:www\.|ssh\.)?github\.com|api\.github\.com/repos|raw\.githubusercontent\.com)"
 # Bounded, so a long unbroken line cannot make every position scan to its end.
 URL_PREFIX = r"(?:(?i:[a-z][a-z0-9+.-]{0,15})://)?(?:[^\s@/:\"'`<>()\[\]]{1,100}(?::[^\s@/\"'`<>()\[\]]{0,200})?@)?"
-REFERENCE = re.compile(
-    rf"(?P<gist>{URL_START}(?P<gprefix>(?i:https?://)?)(?P<ghost>(?i:gist\.github(?:usercontent)?\.com))/"
-    rf"(?:(?P<go>{OWNER})/)?(?P<gid>[0-9a-fA-F]{{20,32}}|\d+)(?![\w-])(?P<gtail>{URL_TAIL})?)"
-    rf"|(?P<url>{URL_START}(?P<prefix>{URL_PREFIX})(?P<host>{REPOSITORY_HOST})(?P<sep>(?::\d+)?/|:(?!\d+/))"
-    rf"(?P<uo>{OWNER})/(?P<ur>{REPO})(?P<tail>{URL_TAIL})?)"
-    rf"|(?P<hash>{WORD_START}(?P<ho>{OWNER})/(?P<hr>{REPO})#(?P<hn>\d+)\b)"
-    rf"|(?P<bare>{WORD_START}(?P<bo>{OWNER})/(?P<br>{REPO})(?![\w/#-]|\.\w))"
-)
+# A tail runs to white space, a closing bracket or a quote.
+WHOLE_TAIL = r"/[^\s)\]>\"'`]*"
+# In source text a string escape can follow a URL, and a rewrite leaves it in
+# place where it cannot be part of a private name. One kind ends a tail: line
+# ends and tabs up to where the tail stops, and the backslash of an escaped
+# quote. A run of escapes is read in one step, so a long one is scanned once.
+# Every other backslash, an escaped one included, belongs to the path, so a
+# path written with backslashes is still replaced whole.
+ESCAPE = r"\\[ntr]"
+ESCAPES_IN_A_PATH = rf"(?:{ESCAPE})++(?![\s)\]>\"'`]|\Z|\\[\"'`])"
+FREE_TAIL = rf"/(?:[^\s)\]>\"'`\\]|\\\\|{ESCAPES_IN_A_PATH}|\\(?![ntr\"'`]))*"
+# The other kind is a line end or tab right after an issue, a pull request or
+# a commit on the web or in the REST API, whose pages have no file paths under
+# them. The same words on a host that serves files, or after a gist, are a path.
+WEB_PAGE = r"(?P<web>(?=(?i:https?://)?(?i:(?:www\.)?github\.com|api\.github\.com/repos)/))?"
+PAGE_TAIL = rf"(?:/(?:pulls?|issues)/\d+|/commit/[0-9a-fA-F]{{7,64}})(?={ESCAPE})"
+URL_TAIL = rf"(?:(?(web){PAGE_TAIL}|(?!))|{FREE_TAIL})"
+
+
+def references(tail, gist_tail):
+    """The pattern for every spelling of a reference, with the tails a repository's and a gist's URL may carry."""
+    return re.compile(
+        rf"(?P<gist>{URL_START}(?P<gprefix>(?i:https?://)?)(?P<ghost>(?i:gist\.github(?:usercontent)?\.com))/"
+        rf"(?:(?P<go>{OWNER})/)?(?P<gid>[0-9a-fA-F]{{20,32}}|\d+)(?![\w-])(?P<gtail>{gist_tail})?)"
+        rf"|(?P<url>{URL_START}{WEB_PAGE}(?P<prefix>{URL_PREFIX})(?P<host>{REPOSITORY_HOST})(?P<sep>(?::\d+)?/|:(?!\d+/))"
+        rf"(?P<uo>{OWNER})/(?P<ur>{REPO})(?P<tail>{tail})?)"
+        rf"|(?P<hash>{WORD_START}(?P<ho>{OWNER})/(?P<hr>{REPO})#(?P<hn>\d+)\b)"
+        rf"|(?P<bare>{WORD_START}(?P<bo>{OWNER})/(?P<br>{REPO})(?![\w/#-]|\.\w))"
+    )
+
+
+REFERENCE = references(URL_TAIL, FREE_TAIL)
+# A link's target is one reference only when everything in its brackets is,
+# escapes and what follows them included.
+LINK_TARGET = references(WHOLE_TAIL, WHOLE_TAIL)
 MARKDOWN_LINK = re.compile(r"\[[^\]\n]*\]\(\s*<?([^\s)<>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
 AUTOLINK = re.compile(r"<([^\s<>]+)>")
 TAIL_NUMBER = re.compile(r"^/(pull|pulls|issues)/(\d+)")
@@ -649,12 +662,8 @@ class Sanitiser:
         def whole(match):
             # A link or <autolink> whose target is a private reference becomes
             # the neutral phrase, brackets included, so no broken markup is left.
-            # Escapes that end the target's tail go with the brackets.
-            target = match.group(1)
-            inner = REFERENCE.match(target)
-            alone = inner and (inner.end() == len(target) or (
-                (inner.group("tail") or inner.group("gtail")) and ONLY_ESCAPES.fullmatch(target, inner.end())))
-            if alone and self.private_slug(inner):
+            inner = LINK_TARGET.match(match.group(1))
+            if inner and inner.end() == len(match.group(1)) and self.private_slug(inner):
                 self.bump("references")
                 return self.neutral(inner)
             return match.group(0)

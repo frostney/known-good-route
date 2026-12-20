@@ -545,7 +545,10 @@ class PublicationGuardTests(unittest.TestCase):
                                    f'B = "see \\"{url}/pull/7\\" and `{url}/blob/main/a.md\\`"\n'
                                    f"C = '{url}/blob/main/a.md\\t\\r\\n {url}/tree/main\\r\\'{url}\\' c'\n"
                                    f'D = "{url}/issues/8.\\n"\n'
-                                   f'E = "({url}/tree/main\\n) [{url}/tree/main\\t] {url}/tree/main\\r>"\n')})
+                                   f'E = "({url}/tree/main\\n) [{url}/tree/main\\t] {url}/tree/main\\r>"\n'
+                                   f"F = '{url}/tree/main\\n' + `{url}/tree/main\\t` + 'it\\'s {url}/tree/main\\' here'\n"
+                                   f'G = "say \\"{url}/tree/main\\n\\" and {url}/tree/main\\r\\` twice"\n'
+                                   f'H = "https://gist.github.com/{SECRET_GIST}/raw/a.py\\n"\n')})
         body = self.write("body", f'The fixture is `"closes {url}/issues/8\\n\\n"`.\n')
         title = self.write("title", f"docs: describe {url}/blob/main/a.md\\n")
         self.guard("staged")
@@ -555,7 +558,10 @@ class PublicationGuardTests(unittest.TestCase):
             'B = "see \\"a pull request in a private repository\\" and `a private repository\\`"\n'
             "C = 'a private repository\\t\\r\\n a private repository\\r\\'a private repository\\' c'\n"
             'D = "an issue in a private repository.\\n"\n'
-            'E = "(a private repository\\n) [a private repository\\t] a private repository\\r>"\n'))
+            'E = "(a private repository\\n) [a private repository\\t] a private repository\\r>"\n'
+            "F = 'a private repository\\n' + `a private repository\\t` + 'it\\'s a private repository\\' here'\n"
+            'G = "say \\"a private repository\\n\\" and a private repository\\r\\` twice"\n'
+            'H = "a private gist\\n"\n'))
         self.assertEqual(body.read_text(), 'The fixture is `"closes an issue in a private repository\\n\\n"`.\n')
         self.assertEqual(title.read_text(), "docs: describe a private repository\\n")
         self.stage({"late.py": f'E = "closes {url}/issues/8\\n\\n"\n'})
@@ -568,13 +574,15 @@ class PublicationGuardTests(unittest.TestCase):
         self.stage({"fixture.py": (f'A = "closes {url}/issues/8\\nMore text"\n'
                                    f'B = "{url}/pull/7\\tand {url}/commit/{SHA}\\rnext"\n'
                                    f'C = "{url}/issues/8\\n{url}/issues/9\\nlast"\n'
-                                   f'D = "https://api.github.com/repos/{PRIVATE}/pulls/7\\nMore"\n')})
+                                   f'D = "https://api.github.com/repos/{PRIVATE}/pulls/7\\nMore"\n'
+                                   f'E = "www.github.com/{PRIVATE}/issues/8\\nMore"\n')})
         self.guard("staged")
         self.assertEqual(self.staged("fixture.py"), (
             'A = "closes an issue in a private repository\\nMore text"\n'
             'B = "a pull request in a private repository\\tand a commit in a private repository\\rnext"\n'
             'C = "an issue in a private repository\\nan issue in a private repository\\nlast"\n'
-            'D = "a pull request in a private repository\\nMore"\n'))
+            'D = "a pull request in a private repository\\nMore"\n'
+            'E = "an issue in a private repository\\nMore"\n'))
 
     def test_a_path_that_holds_a_backslash_is_replaced_whole(self):
         url = f"https://github.com/{PRIVATE}"
@@ -584,7 +592,11 @@ class PublicationGuardTests(unittest.TestCase):
                                  f"History: {url}/commits/{SHA}\\roadmap-private.md, {url}/tree/main\\topics.\n"
                                  f"Gist: {gist}/raw\\notes.md and <{gist}/raw\\t>\n"
                                  f"A [label]({url}/blob/main/a.md\\n) link, <{url}/tree/main\\r> too.\n"
-                                 f"Bare: <{url}\\n> and <{url}\\>.\n"),
+                                 f"Bare: <{url}\\n> and <{url}\\>.\n"
+                                 f"Files: {raw}/issues/8\\notes.md, {gist}/issues/8\\notes.md, "
+                                 f"ssh://git@github.com/{PRIVATE}/issues/8\\notes.md\n"
+                                 f"Port: https://github.com:443/{PRIVATE}/issues/8\\notes.md\n"
+                                 f"A [Private launch name]({url}/issues/8\\nMore) link.\n"),
                     "fixture.py": (f'A = "{url}/blob/main/a\\\\n.md {url}/blob/main/a\\_b.md"\n'
                                    f'B = "{url}/blob/main/a.md\\nMore"\n'
                                    f'C = "{url}/blob/main/dir\\\\"\n'
@@ -596,7 +608,11 @@ class PublicationGuardTests(unittest.TestCase):
                                                    "History: a commit in a private repository, a private repository.\n"
                                                    "Gist: a private gist and a private gist\n"
                                                    "A a private repository link, a private repository too.\n"
-                                                   "Bare: <a private repository\\n> and <a private repository\\>.\n"))
+                                                   "Bare: <a private repository\\n> and <a private repository\\>.\n"
+                                                   "Files: an issue in a private repository, a private gist, "
+                                                   "an issue in a private repository\n"
+                                                   "Port: an issue in a private repository\n"
+                                                   "A an issue in a private repository link.\n"))
         self.assertEqual(self.staged("fixture.py"), ('A = "a private repository a private repository"\n'
                                                      'B = "a private repository"\n'
                                                      'C = "a private repository"\n'
@@ -1071,6 +1087,12 @@ class PublicationGuardTests(unittest.TestCase):
     def test_long_unbroken_lines_are_scanned_in_linear_time(self):
         started = time.monotonic()
         self.assertEqual(list(publication_guard.REFERENCE.finditer("+" * 40000)), [])
+        self.assertLess(time.monotonic() - started, 5)
+
+    def test_a_long_run_of_escapes_after_a_url_is_scanned_in_linear_time(self):
+        text = f"https://github.com/{PRIVATE}/blob/main/a" + "\\n" * 40000 + "x"
+        started = time.monotonic()
+        self.assertEqual([match.end() for match in publication_guard.REFERENCE.finditer(text)], [len(text)])
         self.assertLess(time.monotonic() - started, 5)
 
     def test_only_lines_the_branch_adds_are_rewritten(self):
