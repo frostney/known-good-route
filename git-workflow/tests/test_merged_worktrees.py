@@ -69,7 +69,8 @@ def age(*tops):
 
 class Fixture(unittest.TestCase):
     def setUp(self):
-        self.temp = Path(tempfile.mkdtemp(prefix="merged-worktrees-"))
+        # Resolved, as git records worktree paths: on macOS the temporary directory is reached through a symlink.
+        self.temp = Path(tempfile.mkdtemp(prefix="merged-worktrees-")).resolve()
         self.addCleanup(shutil.rmtree, self.temp, True)
         bin_dir = self.temp / "bin"
         bin_dir.mkdir()
@@ -383,6 +384,18 @@ class RemovalTests(Fixture):
         self.assertEqual(report["by"]["relative"]["outcome"], "removed", report)
         self.assertEqual(report["by"]["deleted"]["outcome"], "removed", report)
         self.assertFalse(present.exists())
+        self.assertEqual(self.registered(), ["app"])
+
+    def test_a_deleted_checkout_named_through_a_symlink_is_removed(self):
+        # On macOS /tmp and $TMPDIR are symlinks into /private, and git records the resolved path.
+        deleted, _, _ = self.merged("linked")
+        shutil.rmtree(deleted)
+        alias = self.temp / "alias"
+        alias.symlink_to(self.temp, target_is_directory=True)
+        self.age_all()
+        report = self.helper("--remove", "--checkout-deleted", str(alias / "linked"), str(self.main))
+        self.assertEqual(report["errors"], [], report)
+        self.assertEqual(report["by"]["linked"]["outcome"], "removed", report)
         self.assertEqual(self.registered(), ["app"])
 
     def test_a_branch_is_deleted_only_while_it_points_at_the_proven_head(self):

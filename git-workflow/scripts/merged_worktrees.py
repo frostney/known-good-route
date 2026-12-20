@@ -628,7 +628,9 @@ class Run:
     def __init__(self, remove: bool, include_clone: bool, just_merged: list[str], deleted: list[str]) -> None:
         self.remove, self.include_clone = remove, include_clone
         self.just_merged = {real(p) for p in just_merged}
-        self.deleted = {os.path.normpath(os.path.abspath(p)) for p in deleted}
+        # Keyed by the resolved path, as git records a worktree's: a path given through a symlink, such as
+        # /tmp or /var on macOS, names the same checkout. The value is the spelling given, for messages.
+        self.deleted = {real(p): p for p in deleted}
         self.deleted_seen: set[str] = set()
         self.github = GitHub()
         self.outcomes: list[Outcome] = []
@@ -839,7 +841,7 @@ class Run:
             outcome.branch_outcome = delete_branch_if_unmoved(common, entry.branch, snapshot.head)
 
     def missing(self, common: str, entry: Entry, outcome: Outcome) -> None:
-        key = os.path.normpath(entry.path)
+        key = real(entry.path)
         if key in self.deleted:
             self.deleted_seen.add(key)
             self.deleted_checkout(common, entry, outcome)
@@ -1053,8 +1055,8 @@ def main(argv: list[str] | None = None) -> int:
             job.path(given)
         except Exception as error:  # report it and judge the other paths
             job.errors.append(f"{given}: {error if isinstance(error, HelperError) else f'{type(error).__name__}: {error}'}")
-    for path in sorted(job.deleted - job.deleted_seen):
-        job.errors.append(f"--checkout-deleted {path}: no registered worktree with a missing checkout there")
+    for key in sorted(job.deleted.keys() - job.deleted_seen):
+        job.errors.append(f"--checkout-deleted {job.deleted[key]}: no registered worktree with a missing checkout there")
     if args.json:
         print(json.dumps({"dryRun": not args.remove, "worktrees": [o.as_json() for o in job.outcomes],
                           "errors": job.errors}, indent=2))
