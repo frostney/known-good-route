@@ -69,7 +69,8 @@ def age(*tops):
 
 class Fixture(unittest.TestCase):
     def setUp(self):
-        self.temp = Path(tempfile.mkdtemp(prefix="merged-worktrees-"))
+        # Resolved, as git records worktree paths: on macOS the temporary directory is reached through a symlink.
+        self.temp = Path(tempfile.mkdtemp(prefix="merged-worktrees-")).resolve()
         self.addCleanup(shutil.rmtree, self.temp, True)
         bin_dir = self.temp / "bin"
         bin_dir.mkdir()
@@ -385,6 +386,96 @@ class RemovalTests(Fixture):
         self.assertFalse(present.exists())
         self.assertEqual(self.registered(), ["app"])
 
+    def test_a_deleted_checkout_named_through_a_symlink_is_removed(self):
+        # On macOS /tmp and $TMPDIR are symlinks into /private, and git records the resolved path.
+        deleted, _, _ = self.merged("linked")
+        shutil.rmtree(deleted)
+        alias = self.temp / "alias"
+        alias.symlink_to(self.temp, target_is_directory=True)
+        self.age_all()
+        report = self.helper("--remove", "--checkout-deleted", str(alias / "linked"), str(self.main))
+        self.assertEqual(report["errors"], [], report)
+        self.assertEqual(report["by"]["linked"]["outcome"], "removed", report)
+        self.assertEqual(self.registered(), ["app"])
+
+    def test_a_path_that_resolves_to_two_missing_worktrees_names_neither(self):
+        # After deletion, two is a symlink to one: both registered paths resolve to the same place.
+        one, _, _ = self.merged("one")
+        two, _, _ = self.merged("two")
+        shutil.rmtree(one)
+        shutil.rmtree(two)
+        two.symlink_to(one, target_is_directory=True)
+        alias = self.temp / "alias"
+        alias.symlink_to(self.temp, target_is_directory=True)
+        self.age_all()
+        report = self.helper("--remove", "--checkout-deleted", str(alias / "one"), str(self.main))
+        self.assertEqual(report["errors"], [], report)
+        for name in ("one", "two"):
+            self.assertEqual(report["by"][name]["outcome"], "kept", report)
+            self.assertIn("another missing worktree matches", report["by"][name]["reasons"][0])
+        # The path as git registered it names that worktree alone. A dry run: git refuses to remove a
+        # registered path that is now a symlink, so only the selection is under test here.
+        report = self.helper("--checkout-deleted", str(two), str(self.main))
+        self.assertEqual(report["errors"], [], report)
+        self.assertEqual(report["by"]["two"]["outcome"], "would-remove", report)
+        self.assertEqual(report["by"]["one"]["outcome"], "kept", report)
+
+    def test_a_path_that_resolves_to_missing_worktrees_of_two_repositories_names_neither(self):
+        one, _, _ = self.merged("one")
+        other = self.temp / "other"
+        self.git(self.temp, "init", "-q", "-b", "main", str(other))
+        (other / "o.txt").write_text("o\n")
+        self.git(other, "add", ".")
+        self.git(other, "commit", "-q", "-m", "other")
+        elsewhere = self.temp / "elsewhere"
+        self.git(other, "worktree", "add", "-q", "-b", "lane/elsewhere", str(elsewhere))
+        shutil.rmtree(one)
+        shutil.rmtree(elsewhere)
+        elsewhere.symlink_to(one, target_is_directory=True)
+        alias = self.temp / "alias"
+        alias.symlink_to(self.temp, target_is_directory=True)
+        self.age_all()
+        # Not the path either repository registered: it resolves to both.
+        report = self.helper("--remove", "--checkout-deleted", str(alias / "one"), str(self.main), str(other))
+        self.assertEqual(report["errors"], [], report)
+        for name in ("one", "elsewhere"):
+            self.assertEqual(report["by"][name]["outcome"], "kept", report)
+            self.assertIn("another missing worktree matches", report["by"][name]["reasons"][0])
+        self.assertIn("one", self.registered())
+
+    def test_missing_worktrees_of_two_repositories_at_one_path_are_each_judged(self):
+        shared, _, _ = self.merged("shared")
+        shutil.rmtree(shared)
+        other = self.temp / "other"
+        self.git(self.temp, "init", "-q", "-b", "main", str(other))
+        (other / "o.txt").write_text("o\n")
+        self.git(other, "add", ".")
+        self.git(other, "commit", "-q", "-m", "other")
+        self.git(other, "worktree", "add", "-q", "-b", "lane/shared", str(shared))
+        shutil.rmtree(shared)
+        self.age_all()
+        report = self.helper("--remove", "--checkout-deleted", str(shared), str(self.main), str(other))
+        self.assertEqual(report["errors"], [], report)
+        judged = [w for w in report["worktrees"] if w["path"] == str(shared)]
+        self.assertEqual(len(judged), 2, report)
+        for outcome in judged:
+            self.assertEqual(outcome["outcome"], "kept", report)
+            self.assertIn("another missing worktree matches", outcome["reasons"][0])
+            self.assertEqual(outcome["lock"], "locked it so git gc cannot prune it", report)
+
+    def test_both_spellings_of_a_deleted_checkout_name_it(self):
+        deleted, _, _ = self.merged("spelled")
+        shutil.rmtree(deleted)
+        alias = self.temp / "alias"
+        alias.symlink_to(self.temp, target_is_directory=True)
+        self.age_all()
+        report = self.helper("--remove", "--checkout-deleted", str(deleted), "--checkout-deleted",
+                             str(alias / "spelled"), str(self.main))
+        self.assertEqual(report["errors"], [], report)
+        self.assertEqual(report["exit"], 0, report)
+        self.assertEqual(report["by"]["spelled"]["outcome"], "removed", report)
+        self.assertEqual(self.registered(), ["app"])
+
     def test_a_branch_is_deleted_only_while_it_points_at_the_proven_head(self):
         _, first, _ = self.merged("moved")
         self.git(self.main, "worktree", "remove", str(self.temp / "moved"))
@@ -653,6 +744,9 @@ class KeptTests(Fixture):
                              str(self.main))
         self.assertEqual(report["by"]["deleted"]["outcome"], "removed", report)
         self.assertEqual(report["by"]["staged"]["reasons"], ["its saved index holds staged changes"])
+        # Kept with its checkout missing, it is locked so git gc cannot prune it and its staged work.
+        self.assertEqual(report["by"]["staged"]["lock"], "locked it so git gc cannot prune it", report)
+        self.assertIn(f"locked {helper.LOCK_REASON}", self.git(self.main, "worktree", "list", "--porcelain"))
         self.assertEqual(self.registered(), ["app", "staged"])
 
     def test_a_copy_of_a_worktree_is_kept_and_its_entry_left_alone(self):
