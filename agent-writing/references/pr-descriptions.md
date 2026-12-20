@@ -35,7 +35,12 @@ Before/after media, walkthrough video, benchmark table, diagram or example.
 
 The 500 and 1200 character limits are hard maximums on the Markdown source of
 each section's content. They exclude the heading, the `<details>` and
-`<summary>` tags and `Closes` lines. Count both before every PR body write.
+`<summary>` tags and `Closes` lines. Count both before every PR body write
+with `python3 "$SKILL_DIR/scripts/check_pr_body.py" --body FILE`, where
+`SKILL_DIR` is the `agent-writing` skill directory, and count the posted body
+with `--pr N`. It exits 1 and names each section over its limit and each
+missing part of this structure. Pass `--limits-only` where a repository
+template requires other headings in place of the last two sections.
 When content does not fit, keep what a reviewer needs to judge the change and
 leave longer rationale to commit messages, code comments or the linked issue.
 Do not move overflow into another section.

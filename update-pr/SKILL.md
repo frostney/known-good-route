@@ -82,7 +82,10 @@ not block the update.
    write a one-line `None` or the reason. Run
    [`template-check`](../template-check/SKILL.md#running-a-check) on the draft
    with `--kind pr --body FILE` before writing it and on the live body with
-   `--pr N` after, and fix every heading problem it reports.
+   `--pr N` after, and fix every heading problem it reports. Count the body
+   the same way, before and after the write, with
+   `../agent-writing/scripts/check_pr_body.py`, as the PR description
+   reference describes, and fix every problem it reports.
 8. Report the updated PR, any new commit, metadata changes, what the
    publication guard rewrote and observed validation. Include stack position
    and rewritten branches when applicable.
