@@ -199,7 +199,7 @@ def parser() -> argparse.ArgumentParser:
     source = made.add_mutually_exclusive_group(required=True)
     source.add_argument("--body", metavar="FILE", help="a draft body, or - for standard input")
     source.add_argument("--pr", metavar="N", type=int, help="a posted pull request's body, read with gh")
-    made.add_argument("--repo", metavar="a private repository", help="the repository of --pr, outside its checkout")
+    made.add_argument("--repo", metavar="OWNER/REPO", help="the repository of --pr, outside its checkout")
     made.add_argument(
         "--limits-only",
         action="store_true",

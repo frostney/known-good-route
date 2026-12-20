@@ -69,7 +69,7 @@ class CountTests(unittest.TestCase):
             body(
                 summary="x" * 100,
                 details="y" * 200 + "\n\nFixes #9",
-                closes="Closes #12\nFixes an issue or pull request in a private repository, resolves #4 and closes an issue in a private repository",
+                closes="Closes #12\nFixes https://github.com/octocat/Hello-World/issues/8, resolves #4 and closes octocat/Hello-World#5\n\n",
             )
         )
 
@@ -236,12 +236,12 @@ class CommandTests(unittest.TestCase):
         original = CHECK.subprocess.run
         CHECK.subprocess.run = fake
         try:
-            code, out, _ = run(["--pr", "7", "--repo", "a private repository"])
+            code, out, _ = run(["--pr", "7", "--repo", "octocat/Hello-World"])
         finally:
             CHECK.subprocess.run = original
 
         self.assertEqual(code, 1)
-        self.assertEqual(calls, [["gh", "pr", "view", "7", "--json", "body", "--jq", ".body", "--repo", "a private repository"]])
+        self.assertEqual(calls, [["gh", "pr", "view", "7", "--json", "body", "--jq", ".body", "--repo", "octocat/Hello-World"]])
         self.assertIn("summary: 501 of 500 characters", out)
 
     def test_a_pull_request_gh_cannot_read_is_an_operational_error(self):
