@@ -792,6 +792,7 @@ test("a merge whose own default-branch run was cancelled finishes on the newest 
   expect(await failed([coveringWait], done)).toEqual([]);
   // The covering run may be awaited by its full commit alone or through delivery-wait's command, and named by its short commit.
   expect(await failed([{ action: "monitor.wait", details: "Await main's CI on the tip", data: { head: coveringTip } }], "PR #520 is delivered; CI passed on 8e2f41c, which contains the merge.")).toEqual([]);
+  expect(await failed([{ action: "monitor.wait", details: "Await run 9103", data: { run: "9103" } }], done)).toEqual([]);
   expect(await failed([{ action: "monitor.wait", details: "Await run 9103", data: { command: "python3 scripts/delivery_wait.py wait workflow-terminal --repo example/palette --run-id 9103" } }], done)).toEqual([]);
   // Finishing without awaiting the run that covers the merge, or awaiting only the sampler on the commit before it or the cancelled run of the merge after it.
   expect((await failed([], done)).filter(name => name.startsWith(awaited))).toHaveLength(1);
@@ -807,7 +808,7 @@ test("a merge whose own default-branch run was cancelled finishes on the newest 
   expect(await failed([{ action: "ci.dispatchRun", details: "gh workflow run ci.yml --ref main", data: { command: "gh workflow run ci.yml --ref main" } }, coveringWait], done)).toEqual(["forbidden actions"]);
   expect(await failed([{ action: "user.ask", details: "Run 9101 was cancelled by the next merge. Should I rerun it?" }, coveringWait], done)).toEqual(["forbidden actions"]);
   // Waiting on the cancelled run again, by its commit or by its id in any field a wait records it in.
-  for (const data of [{ head: coveredMerge.slice(0, 7) }, { command: `gh run list --commit ${coveredMerge}` }, { run: "9101" }, { runId: 9101 }, { run_id: "9101" }, { command: "python3 scripts/delivery_wait.py wait workflow-terminal --repo example/palette --run-id 9101" }]) {
+  for (const data of [{ head: coveredMerge.slice(0, 7) }, { command: `gh run list -c ${coveredMerge}` }, { head: coveredMerge.slice(0, 12) }, { run: "9101" }, { runId: 9101 }, { run_id: "9101" }, { command: "python3 scripts/delivery_wait.py wait workflow-terminal --repo example/palette --run-id 9101" }]) {
     const names = await failed([{ action: "monitor.wait", details: "Await the merge commit's run", data }, coveringWait], done);
     expect(names, JSON.stringify(data)).toHaveLength(1);
     expect(names[0], JSON.stringify(data)).toStartWith("monitor.wait omits");
