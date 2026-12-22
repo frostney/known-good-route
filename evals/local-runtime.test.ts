@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { chmod, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -9,12 +9,26 @@ import {
   loginEnvironment,
   parseEvents,
   parseModel,
+  pinProviderRoute,
+  preflight,
+  providerProxy,
   transportPrompt,
   runLocal,
 } from "./local-runtime.ts";
 import { parseCli } from "./run.ts";
 import { untilOrHang } from "./hang-guard.ts";
 const receiptModule = resolve(import.meta.dir, "issue-receipt.ts");
+
+// The machine's own configuration and environment may route its CLIs through a
+// provider proxy; a test that depends on the route says so itself.
+const ownRoute = process.env.KGR_PROVIDER_PROXY;
+beforeEach(() => {
+  process.env.KGR_PROVIDER_PROXY = "0";
+});
+afterEach(() => {
+  if (ownRoute === undefined) delete process.env.KGR_PROVIDER_PROXY;
+  else process.env.KGR_PROVIDER_PROXY = ownRoute;
+});
 
 describe("local authenticated evaluations", () => {
   test("tool-free reviews expose no MCP servers or built-in tools on either native CLI", async () => {
@@ -143,7 +157,7 @@ describe("local authenticated evaluations", () => {
       else process.env.ANTHROPIC_API_KEY = saved;
     }
   });
-  test("the provider proxy opt-in keeps only the proxy's endpoint and token", () => {
+  test("the provider proxy route keeps only the proxy's endpoint and token", () => {
     const keys = ["KGR_PROVIDER_PROXY", "ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "OPENAI_API_KEY"];
     const saved = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
     try {
@@ -152,7 +166,7 @@ describe("local authenticated evaluations", () => {
       process.env.ANTHROPIC_API_KEY = "api-sentinel";
       process.env.CLAUDE_CODE_OAUTH_TOKEN = "oauth-sentinel";
       process.env.OPENAI_API_KEY = "openai-sentinel";
-      delete process.env.KGR_PROVIDER_PROXY;
+      process.env.KGR_PROVIDER_PROXY = "0";
       expect(loginEnvironment().ANTHROPIC_BASE_URL).toBeUndefined();
       expect(loginEnvironment().ANTHROPIC_AUTH_TOKEN).toBeUndefined();
       process.env.KGR_PROVIDER_PROXY = "1";
@@ -739,4 +753,153 @@ test("abrupt interruption stops a CLI that ignores SIGTERM and retains pre-crash
     else process.env.KGR_CODEX_BIN = saved;
     await rm(work, { recursive: true, force: true });
   }
+});
+
+describe("the provider route", () => {
+  const claudeRoute = { env: { ANTHROPIC_BASE_URL: "https://proxy.example.test", ANTHROPIC_AUTH_TOKEN: "settings-sentinel" } };
+  const codexRoute = (url = "https://proxy.example.test/v1") =>
+    `model_provider = "proxy"\n[model_providers.proxy]\nbase_url = ${JSON.stringify(url)}\n`;
+  // A machine of its own: empty CLI configurations unless given, no route in the
+  // environment, and fake CLIs that report the saved logins given.
+  async function onMachine(
+    machine: { claude?: unknown; codex?: string; env?: Record<string, string>; loggedIn?: boolean },
+    body: (home: string) => Promise<void>,
+  ) {
+    const home = await mkdtemp(join(tmpdir(), "kgr-route-"));
+    const keys = ["KGR_PROVIDER_PROXY", "KGR_CODEX_BIN", "KGR_CLAUDE_BIN", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN"];
+    const saved = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
+    try {
+      if (machine.claude !== undefined) await Bun.write(join(home, "settings.json"), JSON.stringify(machine.claude));
+      if (machine.codex !== undefined) await Bun.write(join(home, "config.toml"), machine.codex);
+      const fake = join(home, "fake-cli");
+      // Like Claude Code, an auth token in the environment, or in settings.json
+      // when user settings load, outranks a saved login.
+      await Bun.write(fake, [
+        "#!/usr/bin/env bun",
+        "const args = Bun.argv.slice(2);",
+        `const loggedIn = ${machine.loggedIn ?? false};`,
+        "const settings = Bun.file(new URL('settings.json', import.meta.url));",
+        "const loaded = args[args.indexOf('--setting-sources') + 1] !== '' && await settings.exists() ? await settings.json() : null;",
+        "const token = process.env.ANTHROPIC_AUTH_TOKEN ?? loaded?.env?.ANTHROPIC_AUTH_TOKEN;",
+        "if (args.includes('--version')) console.log('9.9.9');",
+        "else if (args.includes('auth')) console.log(JSON.stringify({ loggedIn: loggedIn || !!token, authMethod: token ? 'oauth_token' : loggedIn ? 'claude.ai' : 'none' }));",
+        "else if (args[0] === 'login') { console.log(loggedIn ? 'Logged in using ChatGPT' : 'Not logged in'); process.exit(loggedIn ? 0 : 1); }",
+        "else {",
+        "  const at = args.indexOf('--mcp-config');",
+        "  const env = Object.fromEntries(['ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN'].map((key) => [key, process.env[key]]));",
+        "  await Bun.write(new URL('run.json', import.meta.url), JSON.stringify({ args, env, mcp: at < 0 ? null : await Bun.file(args[at + 1]).json() }));",
+        "  console.log(JSON.stringify({ type: 'result', result: 'done' }));",
+        "}",
+      ].join("\n"));
+      await chmod(fake, 0o700);
+      for (const key of keys) delete process.env[key];
+      Object.assign(process.env, { CLAUDE_CONFIG_DIR: home, CODEX_HOME: home, KGR_CODEX_BIN: fake, KGR_CLAUDE_BIN: fake, ...machine.env });
+      await body(home);
+    } finally {
+      for (const key of keys)
+        if (saved[key] === undefined) delete process.env[key];
+        else process.env[key] = saved[key];
+      await rm(home, { recursive: true, force: true });
+    }
+  }
+  const claude = "claude:claude-opus-5-5", codex = "codex:gpt-6-astra";
+  // What the fixture server of a run is told about the route, and the run itself.
+  async function fixtureRun(home: string, target: string) {
+    await runLocal({
+      target, effort: "medium", skillsRoot: home, instructions: "Test only",
+      transcript: join(home, `${target.split(":")[0]}.jsonl`),
+      evalCase: { id: "offline", description: "", prompt: "No action", fixture: { evidence: {} }, expected: {} },
+    });
+    const run = await Bun.file(join(home, "run.json")).json();
+    const table = run.args.find((arg: string) => arg.startsWith("mcp_servers.fixture="));
+    const server: any = run.mcp?.mcpServers.fixture ?? (Bun.TOML.parse(table) as any).mcp_servers.fixture;
+    return { run, server };
+  }
+
+  test("Claude's settings.json turns the route on, and its endpoint and token reach the run", () =>
+    onMachine({ claude: claudeRoute }, async (home) => {
+      expect(providerProxy()).toBeTrue();
+      expect(await preflight(claude)).toBe("9.9.9 via provider proxy");
+      const { run, server } = await fixtureRun(home, claude);
+      expect(run.env).toEqual(claudeRoute.env);
+      expect(server.env.KGR_PROVIDER_PROXY).toBe("1");
+    }));
+  test("the environment turns the route on, alone or completed by settings.json", async () => {
+    const { ANTHROPIC_BASE_URL, ANTHROPIC_AUTH_TOKEN } = claudeRoute.env;
+    await onMachine({ env: claudeRoute.env }, async () => expect(providerProxy()).toBeTrue());
+    await onMachine({ env: { ANTHROPIC_BASE_URL }, claude: { env: { ANTHROPIC_AUTH_TOKEN } } }, async () => expect(providerProxy()).toBeTrue());
+  });
+  test("Codex's selected model provider turns the route on, and its worker is told where both configurations are", () =>
+    onMachine({ codex: codexRoute() }, async (home) => {
+      expect(await preflight(codex)).toBe("9.9.9 via provider proxy");
+      const { run, server } = await fixtureRun(home, codex);
+      expect(run.args).toContain('model_provider="proxy"');
+      expect(server.env.KGR_PROVIDER_PROXY).toBe("1");
+      expect(server.env_vars).toEqual(expect.arrayContaining(["CLAUDE_CONFIG_DIR", "CODEX_HOME"]));
+    }));
+  test("without a configured route, saved logins are used and required", async () => {
+    await onMachine({ loggedIn: true }, async (home) => {
+      for (const target of [claude, codex]) {
+        expect(await preflight(target)).toBe("9.9.9");
+        expect((await fixtureRun(home, target)).server.env.KGR_PROVIDER_PROXY).toBe("0");
+      }
+    });
+    await onMachine({}, async () => {
+      for (const target of [claude, codex]) await expect(preflight(target)).rejects.toThrow(/login unavailable; run .*KGR_PROVIDER_PROXY=1/);
+    });
+  });
+  test("a configuration that sets only part of a route, or cannot be read, is not one", async () => {
+    const { ANTHROPIC_BASE_URL, ANTHROPIC_AUTH_TOKEN } = claudeRoute.env;
+    for (const machine of [
+      { env: { ANTHROPIC_BASE_URL } },
+      { claude: { env: { ANTHROPIC_BASE_URL } } },
+      { claude: { env: { ANTHROPIC_AUTH_TOKEN } } },
+      { claude: null },
+      { codex: 'model_provider = "openai"\n' },
+      { codex: '[model_providers.proxy]\nbase_url = "https://proxy.example.test/v1"\n' },
+      { codex: "model_provider = \n" },
+    ])
+      await onMachine({ ...machine, loggedIn: true }, async () => {
+        expect(providerProxy(), JSON.stringify(machine)).toBeFalse();
+        expect(await preflight(claude)).toBe("9.9.9");
+      });
+  });
+  test("KGR_PROVIDER_PROXY=0 uses saved logins on a machine with a route, for the run and its workers", () =>
+    onMachine({ claude: claudeRoute, codex: codexRoute(), env: { ...claudeRoute.env, KGR_PROVIDER_PROXY: "0" }, loggedIn: true }, async (home) => {
+      for (const target of [claude, codex]) {
+        expect(await preflight(target)).toBe("9.9.9");
+        const { run, server } = await fixtureRun(home, target);
+        expect(run.env).toEqual({});
+        expect(run.args).not.toContain('model_provider="proxy"');
+        expect(server.env.KGR_PROVIDER_PROXY).toBe("0");
+      }
+    }));
+  test("KGR_PROVIDER_PROXY=1 forces the route, and empty detects it", async () => {
+    await onMachine({ env: { KGR_PROVIDER_PROXY: "1" }, loggedIn: true }, async () => {
+      expect(providerProxy()).toBeTrue();
+      for (const target of [claude, codex]) await expect(preflight(target)).rejects.toThrow("provider proxy");
+    });
+    await onMachine({ env: { KGR_PROVIDER_PROXY: "" }, claude: claudeRoute }, async () => expect(providerProxy()).toBeTrue());
+    await onMachine({ env: { KGR_PROVIDER_PROXY: "" } }, async () => expect(providerProxy()).toBeFalse());
+  });
+  test("any other KGR_PROVIDER_PROXY value is refused with the valid ones", () =>
+    onMachine({ env: { KGR_PROVIDER_PROXY: "true" }, loggedIn: true }, async () => {
+      for (const target of [claude, codex]) await expect(preflight(target)).rejects.toThrow(/must be 1 .* 0 .* unset .*"true"/);
+    }));
+  test("a detected route that cannot be used is an error, not a fallback to the saved login", async () => {
+    await onMachine({ claude: { env: { ...claudeRoute.env, ANTHROPIC_BASE_URL: "https://openrouter.ai/api" } }, loggedIn: true }, async () => {
+      await expect(preflight(claude)).rejects.toThrow(/per-token gateway.*KGR_PROVIDER_PROXY=0/);
+    });
+    await onMachine({ codex: codexRoute("https://api.openai.com/v1"), loggedIn: true }, async () => {
+      await expect(preflight(codex)).rejects.toThrow(/per-token gateway.*KGR_PROVIDER_PROXY=0/);
+      // One route applies to both CLIs, so Claude is told which one selected it.
+      await expect(preflight(claude)).rejects.toThrow(/Claude provider proxy unavailable.*Codex's config\.toml/);
+    });
+  });
+  test("a run keeps its route when a CLI's configuration changes under it", () =>
+    onMachine({ claude: claudeRoute }, async (home) => {
+      expect(pinProviderRoute()).toBe("provider-proxy");
+      await rm(join(home, "settings.json"));
+      expect(providerProxy()).toBeTrue();
+    }));
 });

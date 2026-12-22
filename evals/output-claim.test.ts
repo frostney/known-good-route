@@ -196,7 +196,7 @@ test("a rerun with the same --output works after a run was killed before its fir
     const run = (cli: string, detached = false) =>
       Bun.spawn(
         [process.execPath, "run", resolve(import.meta.dir, "run.ts"), "--model", "claude:probe", "--case", "prompting-settled-implementation", "--output", output],
-        { cwd: resolve(import.meta.dir, ".."), detached, stdout: "pipe", stderr: "pipe", env: { ...env, KGR_CLAUDE_BIN: cli, KGR_CODEX_BIN: cli } },
+        { cwd: resolve(import.meta.dir, ".."), detached, stdout: "pipe", stderr: "pipe", env: { ...env, KGR_PROVIDER_PROXY: "0", KGR_CLAUDE_BIN: cli, KGR_CODEX_BIN: cli } },
       );
     const first = run(hang, true);
     try {

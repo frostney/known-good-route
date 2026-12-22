@@ -362,7 +362,8 @@ not a required full-matrix run or a claim that every scenario currently passes:
 | Test helper rejects invalid evidence | Changes real inputs/state and checks the observable rejection; does not search source for implementation tokens. |
 
 The [behavioral eval harness](evals/README.md) runs isolated fixture scenarios
-through the native Codex and Claude CLIs using their saved local logins.
+through the native Codex and Claude CLIs using their saved local logins or a
+provider proxy in front of your own subscription accounts.
 `bun run check` validates without model calls; `bun run eval` explicitly runs
 the selected local model matrix. CI and GitHub labels never start live evals.
 

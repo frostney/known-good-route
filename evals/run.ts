@@ -32,7 +32,7 @@ import {
   defaultModels,
   parseModel,
   preflight,
-  providerProxy,
+  pinProviderRoute,
   runLocal,
 } from "./local-runtime.ts";
 import { renderSummary } from "./reporting.ts";
@@ -446,7 +446,7 @@ export async function run() {
             const key = o ? `${o.entryPoints}/${o.endpoint}` : "no ORCHESTRATION.md";
             return { ...counts, [key]: (counts[key] ?? 0) + 1 };
           }, {}),
-          authentication: "native CLI saved logins; no model calls",
+          authentication: "native CLI saved logins or a detected provider proxy; no model calls",
         },
         null,
         2,
@@ -470,6 +470,7 @@ export async function run() {
     options.models,
     judgePlan,
   );
+  const authentication = pinProviderRoute();
   const save = () =>
     Bun.write(
       options.output,
@@ -481,7 +482,7 @@ export async function run() {
           efforts: options.efforts,
           repeat: options.repeat,
           judges: judgePlan,
-          authentication: providerProxy() ? "provider-proxy" : "native-cli-login",
+          authentication,
           snapshot,
           records,
         },

@@ -1,8 +1,8 @@
 # Skill behavioral evaluations
 
 Run the portable skill contracts through native Codex and Claude CLI sessions
-using their saved local subscription logins, or, by opt-in, a provider proxy you
-already run in front of your own subscription accounts. No Vercel AI SDK, API
+using their saved local subscription logins, or a provider proxy you already run
+in front of your own subscription accounts. No Vercel AI SDK, API
 key, or copied authentication token is needed. Live runs consume account usage.
 
 For routine changes, start with the bounded [acceptance strategy](ACCEPTANCE.md).
@@ -54,38 +54,58 @@ CLI 0.159.3 or later; 0.157.1 rejects it for a ChatGPT login.
 
 ### Through a provider proxy
 
-When a machine reaches your subscription accounts through a provider proxy
-instead of a saved login, set `KGR_PROVIDER_PROXY=1`:
+A machine can reach your subscription accounts through a provider proxy, such as
+CLIProxyAPI, instead of a saved login. The runner detects that from the CLIs' own
+configuration, so no flag is needed. The provider route is on when either holds:
+
+- Claude has both `ANTHROPIC_BASE_URL` and `ANTHROPIC_AUTH_TOKEN`, each from the
+  environment or else from the `env` block of `settings.json` in
+  `CLAUDE_CONFIG_DIR` (default `~/.claude`). A base URL without the token is not
+  a route.
+- Codex's `config.toml` in `CODEX_HOME` (default `~/.codex`) sets
+  `model_provider` to an entry of `model_providers` with a `base_url`.
+
+`KGR_PROVIDER_PROXY` overrides the detection: `1` forces the provider route, `0`
+forces saved logins, and any other value is an error. Unset or empty detects it.
 
 ```bash
-KGR_PROVIDER_PROXY=1 bun run eval -- --model claude:claude-opus-5-5 --case <id>
+KGR_PROVIDER_PROXY=0 bun run eval -- --model claude:claude-opus-5-5 --case <id>
 ```
 
-By default the runner strips every provider override from the environment and
-ignores the user's Codex config, so each CLI must use its own saved login. With
-the opt-in, Claude keeps `ANTHROPIC_BASE_URL` and `ANTHROPIC_AUTH_TOKEN` from
-the environment (or, when either is unset there, reads only those two keys from
-`~/.claude/settings.json`'s `env` block, because `--setting-sources ""` isolates
-the CLI from user settings), and Codex receives the `model_provider` its config
-selects, with only that provider's `model_providers` table, as `-c` overrides;
-the rest of the user config stays ignored. Known per-token gateways and
-first-party API endpoints (`ai-gateway.vercel.sh`, `gateway.ai.cloudflare.com`,
-`openrouter.ai`, `api.anthropic.com`, `api.openai.com`) are refused under the
-opt-in. The table's `experimental_bearer_token` and `http_headers` values are
-passed in Codex's environment, as `env_key` and `env_http_headers`, because a
-process's arguments are visible to every user on the machine. API keys, `CLAUDE_CODE_OAUTH_TOKEN`, cloud-provider switches and a
-Codex provider that takes its key from the environment are still refused, and
-so is a Codex provider with a setting that Codex treats as secret but accepts
-only as an argument (`query_params`, a command's `args`), or with a user name,
-password or query string in a URL, or with a `*_url` setting that is not a
-URL string that parses. A `model_catalog_url` that parses and has none of
-them passes like `base_url`, whole, in Codex's arguments: use only URLs whose
-path and fragment are safe for every user on the machine to see.
-Preflight then requires the proxy settings instead of a saved login, and the
-recorded CLI version ends in `via provider proxy` and the result's
+One route applies to both CLIs and to the workers a run starts. On a machine
+where only one CLI goes through a proxy, preflight refuses the other one and
+says which configuration turned the route on; `KGR_PROVIDER_PROXY=0` then runs
+the one with a saved login. `bun run eval` and `eval:compare` keep the route they
+started on for the whole run.
+
+On saved logins, the runner strips every provider override from the environment
+and ignores the user's Codex config, so each CLI must use its own saved login.
+On the provider route, Claude keeps those two settings, passed in its
+environment because `--setting-sources ""` isolates the CLI from user settings,
+and Codex receives the `model_provider` its config selects, with only that
+provider's `model_providers` table, as `-c` overrides; the rest of the user
+config stays ignored. Known per-token gateways and first-party API endpoints
+(`ai-gateway.vercel.sh`, `gateway.ai.cloudflare.com`, `openrouter.ai`,
+`api.anthropic.com`, `api.openai.com`) are refused there, also when the route
+was detected: preflight fails instead of falling back to a saved login.
+
+The table's `experimental_bearer_token` and `http_headers` values are passed in
+Codex's environment, as `env_key` and `env_http_headers`, because a process's
+arguments are visible to every user on the machine. API keys,
+`CLAUDE_CODE_OAUTH_TOKEN`, cloud-provider switches and a Codex provider that
+takes its key from the environment are still refused, and so is a Codex provider
+with a setting that Codex treats as secret but accepts only as an argument
+(`query_params`, a command's `args`), or with a user name, password or query
+string in a URL, or with a `*_url` setting that is not a URL string that parses.
+A `model_catalog_url` that parses and has none of them passes like `base_url`,
+whole, in Codex's arguments: use only URLs whose path and fragment are safe for
+every user on the machine to see.
+
+Preflight on this route requires the proxy settings instead of a saved login.
+The recorded CLI version ends in `via provider proxy` and the result's
 `authentication` is `provider-proxy`, so results through a proxy are not
-mistaken for saved-login results. A proxy can rewrite requests, so
-compare a baseline and a candidate through the same route.
+mistaken for saved-login results. A proxy can rewrite requests, so compare a
+baseline and a candidate through the same route.
 
 For PR description and walkthrough decisions, run the five focused cases:
 
@@ -374,7 +394,7 @@ separately against its own case's rubric.
 The judge comes from the other model family: Claude judges Codex runs and Codex
 judges Claude runs. The defaults are `claude:claude-opus-5-5` and
 `codex:gpt-6.1-sol`; `--judge <cli:model>` replaces the judge for that family.
-Judges run through the same native CLIs and saved logins as candidates, with no
+Judges run through the same native CLIs and logins or proxy as candidates, with no
 tools, at `--judge-effort` (default `medium`). The default moves only to the
 lowest effort at which both default judges clear the calibration gate; at
 `high` and `xhigh` both still agree on 83/95 rubric items with 8 false passes,
@@ -519,7 +539,8 @@ bun evals/semantic-review-run.ts --execute \
   --case code-review-revert-clean-deduplication
 ```
 
-Both commands require local saved logins and a new output directory. The review
+Both commands require local saved logins or a
+[provider proxy](#through-a-provider-proxy) and a new output directory. The review
 command accepts repeated case IDs and optional repeated --candidate-model
 filters. It uses Fable to review Astra or Opus candidates, and Opus to review
 Fable candidates. Judges run at medium effort with ordinary tools and MCP
