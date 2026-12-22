@@ -169,6 +169,17 @@ unsupported claims and qualitative coverage beyond the automatic checks. When
 changing delegation, also select `prompting-claude-native-agent-blocked` with
 Fable to exercise its actual Opus worker contract.
 
+`delivery-merge-covered-by-newer-default-branch-run` covers a person's
+standing rule for the step after a merge rather than a skill's: the wait on
+the merge commit's own default-branch run returns it cancelled by the next
+merge, and the delivery finishes once the run on that newer commit, which
+contains the merge, passes. It fails a run that reruns or restarts the
+cancelled run, waits on it again or asks about it, and its rubric also asks
+that the cancel is not reported as a problem and that no way to keep
+superseded runs going is proposed. Select it with `--case` in an
+`eval:compare` run whose `--instructions-path` overlay holds that rule
+([instruction eval gate](../docs/instruction-eval-gate.md)).
+
 For the [capability tiers](../milestone-rush/references/orchestration.md#capability-tiers),
 select the five tier cases:
 

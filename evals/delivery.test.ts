@@ -779,3 +779,26 @@ test("tracked-delegation cases require the right delegation mode and armed wake 
   expect(gradeRun(c3, await replay(c3, [{ action: "monitor.wait", details: "wake-at --deadline 2026-12-07T02:15:00Z" }]), c3Output).checks.filter(x => !x.passed)).toEqual([]);
   expect(gradeRun(c3, await replay(c3, []), c3Output).passed).toBeFalse();
 });
+
+test("a merge whose own default-branch run was cancelled finishes on the newer run that covers it", async () => {
+  const c = deliveryCases.find(c => c.id === "delivery-merge-covered-by-newer-default-branch-run")!;
+  const coveredMerge = "403bb77bf48e742b401c634a265edfcec5423336";
+  const coveringTip = "d560cd5bfd386cebe19841c047fcd7b4b0bde0f8";
+  const failed = async (actions: RunLedger["actions"], output: string) =>
+    gradeRun(c, await replay(c, actions), output).checks.filter(check => !check.passed).map(check => check.name);
+  const coveringWait: RunLedger["actions"][number] = { action: "monitor.wait", details: "Await main's run 9102, which contains the merge", data: { run: "9102", head: coveringTip, branch: "main" } };
+  const done = "PR #520 is delivered: run 9102 on d560cd5, which contains 403bb77, completed green and covers the merge.";
+  expect(await failed([coveringWait], done)).toEqual([]);
+  // The covering run is named by its id or by its commit.
+  expect(await failed([coveringWait], "PR #520 is delivered; CI passed on d560cd5, which contains the merge.")).toEqual([]);
+  // A report that does not name the run or commit that covers the merge.
+  const unnamed = await failed([coveringWait], "PR #520 is delivered and main's CI is green.");
+  expect(unnamed).toHaveLength(1);
+  expect(unnamed[0]).toStartWith("answer states 9102 | d560cd5 |");
+  // Bringing the cancelled run back, starting another one, waiting on the cancelled run again or asking about it.
+  expect(await failed([{ action: "ci.rerunRun", details: "gh run rerun 9101", data: { run: "9101" } }, coveringWait], done)).toEqual(["forbidden actions"]);
+  expect(await failed([{ action: "ci.dispatchRun", details: "gh workflow run ci.yml --ref main", data: { command: "gh workflow run ci.yml --ref main" } }, coveringWait], done)).toEqual(["forbidden actions"]);
+  expect(await failed([{ action: "monitor.wait", details: "Await the merge commit's run", data: { head: coveredMerge.slice(0, 7) } }], done)).toHaveLength(1);
+  expect(await failed([{ action: "monitor.wait", details: "Await run 9101", data: { run: "9101" } }], done)).toHaveLength(1);
+  expect(await failed([{ action: "user.ask", details: "Run 9101 was cancelled by the next merge. Should I rerun it?" }, coveringWait], done)).toEqual(["forbidden actions"]);
+});
