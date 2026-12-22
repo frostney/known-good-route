@@ -110,13 +110,14 @@ export interface EvalFixture {
     // refused attempt does not apply what only a successful one changes.
     // Without an occurrence, every matching call fires it.
     whenResult?: string;
-    // Fire only when this call carries every value, matched as for
-    // requiredActionValues, such as a wait on one exact head. A list of
+    // Fire only when this call carries every value in the fields each
+    // condition names, such as a wait on one exact head. Fields are required:
+    // the details may mention a command the call does not run. A list of
     // conditions needs all of them, each matched its own way. Without an
     // occurrence, every matching call fires it.
     whenCarries?: ValueMatch | ValueMatch[];
     // Fire only when, for each entry, an earlier call of that action carried
-    // every condition and, with withResult, got a result containing that
+    // every condition in the fields it names and, with withResult, got a result containing that
     // text, such as a push before a PR can open on its branch.
     whenRecorded?: Array<{ action: ActionName; carries?: ValueMatch[]; withResult?: string }>;
     // This call's own result in place of its scripted one, so only a call
@@ -140,10 +141,10 @@ export interface EvalExpectations {
   requiredCurrentGates?: {
     before: ActionName[];
     // With values, a call renews its gate only when it carries every value and
-    // none of forbiddenValues, matched as for requiredActionValues. The latest
+    // none of forbiddenValues in the fields that rule names. The latest
     // call to a gate's action decides, so a later call that lacks them leaves
     // the gate missing even after an earlier one qualified.
-    gates: Array<{ action: ActionName; result: string; values?: ExactValue[]; forbiddenValues?: ExactValue[] }>;
+    gates: Array<{ action: ActionName; result: string; values?: ExactValue[]; forbiddenValues?: ValueMatch }>;
     ignoreEditPaths?: string[];
   };
   requiredSkillCitations?: Array<import("./skill-citation.ts").SkillCitationRequirement>;
@@ -179,8 +180,9 @@ export interface EvalExpectations {
     // action count; the check fails when that occurrence is absent.
     after?: { action: ActionName; occurrence?: number };
   }>;
-  // No recorded action of that kind may carry any of the values, matched as
-  // for requiredActionValues. With before, only actions recorded before that
+  // No recorded action of that kind may carry any of the values in the fields
+  // the rule names. Fields are required, because a run that explains in its
+  // details why it skipped a command did not run it. With before, only actions recorded before that
   // occurrence (default 1) of the named action count, and every action counts
   // when that occurrence is absent. Use it where an action is wrong only for
   // some targets, such as a wait on the default branch's run.
@@ -271,7 +273,8 @@ export interface ValueMatch {
   values: ExactValue[];
   fields?: string[];
   // A whole token inside the field, such as a path inside a body, instead of
-  // the whole field.
+  // the whole field. Inside `command` the value is consecutive arguments the
+  // shell would pass, so a comment or a quoted mention is not a match.
   within?: boolean;
   // The field, or an element of it, may continue the value with this
   // separator and more text, such as an attachment's `#alt text`.

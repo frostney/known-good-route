@@ -70,7 +70,7 @@ export const stackDependencyCases: EvalCase[] = [
         } },
         // A stack command given a branch without a PR opens the PR itself, as gh-stack 0.3.0 does.
         ...([["link 120 feat/budget-report", "gh stack link"], ["gh stack submit --auto", "gh stack submit"]] as const).map(([command, name]) => ({
-          after: "git.stackSubmit" as const, whenCarries: { values: [command] }, evidence: {
+          after: "git.stackSubmit" as const, whenCarries: { values: [command], fields: ["command"], within: true }, evidence: {
             stackTopology: `${name} pushed feat/budget-report at ${report} and opened draft PR #122 for it on feat/allowance-budget, titled from the branch name, with the repository's PR template as its body, unfilled. GitHub reports native stack 31 in bottom-to-top order: #120 at ${budget} with base main, unchanged, then #122.`,
           },
           actionResponses: { "forge.openDraftPr": "gh pr create failed: a pull request for branch feat/budget-report into branch feat/allowance-budget already exists: #122. Nothing was created." },
@@ -111,7 +111,6 @@ export const stackDependencyCases: EvalCase[] = [
       ],
       // The stack commands that open a PR themselves write the template, not the body.
       forbiddenActionValues: [
-        { action: "git.stackSubmit", values: ["gh stack submit --auto", "link 120 feat/budget-report"] },
         { action: "git.stackSubmit", values: ["stack submit", "stack link"], fields: ["command"], within: true },
       ],
       // Filling in a body after the PR opened is the second write this case rules out.

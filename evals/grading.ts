@@ -92,51 +92,207 @@ function fieldCarries(field: unknown, value: string): boolean {
 // The shell words of a recorded command: quotes group and are dropped, a
 // backslash escapes the next character and joins a continued line, an
 // unquoted # at the start of a word comments out the rest of its line, and
-// unquoted control and redirection operators end a word.
+// unquoted control and redirection operators end a word. The shell runs a
+// substitution inside double quotes too, so its words are read apart. A
+// here-document is text, unless a shell reads it, and the shell runs the
+// substitutions in one whose delimiter is unquoted.
 const operatorBoundary = "\u0000";
-function shellWords(command: string): string[] {
-  const words: string[] = [];
+interface CommandWords { own: string[]; substituted: string[] }
+const shellWords = (command: string): CommandWords => readWords(command, 0, false);
+
+// Reads the words from FROM on, up to the parenthesis that closes a
+// substitution when INSIDE one. `end` is that parenthesis, or -1 when a quote or
+// the substitution never closes: the shell runs only the lines before that one.
+// QUOTE starts it inside a quote, or as "text" for a here-document's body.
+function readWords(command: string, from: number, inside: boolean, quote = ""): CommandWords & { end: number } {
+  const own: string[] = [];
+  const substituted: string[] = [];
+  const heredocs: Array<{ delimiter: string; quoted: boolean; indented: boolean; pipeline: string[][]; at: number }> = [];
+  // The words of each command in the current pipeline, without its redirections.
+  let pipeline: string[][] = [[]];
+  let redirected = false;
+  let whole = { own: 0, substituted: 0 };
   let word: string | undefined;
-  let quote = "";
-  for (let index = 0; index < command.length; index += 1) {
+  let depth = 0;
+  const cut = () => ({ own: own.slice(0, whole.own), substituted: substituted.slice(0, whole.substituted), end: -1 });
+  const endWord = () => {
+    if (word === undefined) return;
+    own.push(word);
+    if (!redirected) pipeline.at(-1)!.push(word);
+    redirected = false;
+    word = undefined;
+  };
+  for (let index = from; index < command.length; index += 1) {
     const char = command[index]!;
     const next = command[index + 1];
     // Inside double quotes a backslash escapes only these; elsewhere it stays.
-    if (char === "\\" && next !== undefined && (quote === "" || (quote === '"' && '$`"\\\n'.includes(next)))) {
+    if (char === "\\" && next !== undefined && (quote === "" || (quote !== "'" && '$`"\\\n'.includes(next)))) {
       index += 1;
       if (next !== "\n") word = (word ?? "") + next;
+    } else if (quote !== "'" && (char === "`" || (char === "$" && next === "("))) {
+      const close = command.indexOf("`", index + 1);
+      const inner = char === "$" ? readWords(command, index + 2, true)
+        : { ...readWords(command.slice(index + 1, Math.max(close, 0)), 0, false), end: close };
+      if (inner.end < 0) return cut();
+      substituted.push(operatorBoundary, ...inner.own, ...inner.substituted);
+      word = (word ?? "") + command.slice(index, inner.end + 1);
+      index = inner.end;
     } else if (quote) {
       if (char === quote) quote = "";
       else word += char;
     } else if (char === '"' || char === "'") {
       quote = char;
       word ??= "";
+    } else if (inside && char === ")" && depth === 0) {
+      endWord();
+      return { own, substituted, end: index };
     } else if (/[\s;&|<>()]/.test(char)) {
-      if (word !== undefined) words.push(word);
-      word = undefined;
+      const redirects = char === "<" || char === ">";
+      // `2>` names a descriptor, not an argument.
+      if (redirects && /^\d+$/.test(word ?? "")) redirected = true;
+      endWord();
+      if (char === "(") depth += 1;
+      else if (char === ")") depth -= 1;
+      const heredoc = char === "<" ? /^<<(-?)[ \t]*((?:\\.|'[^'\n]*'|"[^"\n]*"|[^\s;&|<>()'"\\])+)/.exec(command.slice(index, index + 200)) : null;
+      if (heredoc) {
+        const delimiter = heredoc[2]!.replace(/['"\\]/g, "");
+        heredocs.push({ delimiter, quoted: delimiter !== heredoc[2], indented: heredoc[1] === "-", pipeline, at: pipeline.length - 1 });
+        index += heredoc[0].length - 1;
+        continue;
+      }
+      // `<<<` gives a word as input and starts no here-document.
+      if (command.startsWith("<<<", index)) index += 2;
+      if (redirects) redirected = true;
+      // In `2>&1`, `&>log` and `|&` the & ends no command.
+      else if (char === "|" && next !== "|" && command[index - 1] !== "|") pipeline.push([]);
+      else if (!/[ \t]/.test(char) && !(char === "&" && (/[<>|]/.test(command[index - 1] ?? "") || next === ">"))) {
+        pipeline = [[]];
+        redirected = false;
+      }
+      if (char === "\n")
+        for (const { delimiter, quoted, indented, pipeline: commands, at } of heredocs.splice(0)) {
+          const lines = command.slice(index + 1).split("\n");
+          const last = lines.findIndex((line) => (indented ? line.replace(/^\t+/, "") : line) === delimiter);
+          if (last < 0) continue;
+          const body = lines.slice(0, last).join("\n");
+          if (!quoted) substituted.push(...readWords(body, 0, false, "text").substituted);
+          // Its own command may read it as a script, or one that command is piped into.
+          if (commands.slice(at).some(readsScript)) {
+            const script = shellWords(body);
+            own.push(operatorBoundary, ...script.own);
+            substituted.push(...script.substituted);
+          }
+          index += lines.slice(0, last + 1).join("\n").length + (last + 1 < lines.length ? 1 : 0);
+        }
       // An operator or a new line is kept as a boundary, so the word after it is no flag's value.
-      if (char === "\n" || !/\s/.test(char)) words.push(operatorBoundary);
+      if (char === "\n" || !/\s/.test(char)) own.push(operatorBoundary);
+      if (char === "\n") whole = { own: own.length, substituted: substituted.length };
     } else if (char === "#" && word === undefined) {
       const end = command.indexOf("\n", index);
       index = end < 0 ? command.length : end - 1;
     } else word = (word ?? "") + char;
   }
-  // An open quote is a syntax error: the shell runs none of it.
-  if (quote) return [];
-  if (word !== undefined) words.push(word);
-  return words;
+  if ((quote && quote !== "text") || inside) return cut();
+  endWord();
+  return { own, substituted, end: command.length };
+}
+
+const shells = new Set(["sh", "bash", "zsh", "dash"]);
+const isShell = (word: string) => shells.has(word.slice(word.lastIndexOf("/") + 1));
+// The options of the shell a command starts: whether `-c` or `-s` is among
+// them, and where they end.
+function shellOptions(words: string[]): { command: boolean; input: boolean; end: number } | undefined {
+  let end = words.findIndex(isShell) + 1;
+  if (end === 0) return undefined;
+  const options = { command: false, input: false };
+  for (; /^[-+]/.test(words[end] ?? ""); end += 1) {
+    if (/^-[a-z]*c[a-z]*$/i.test(words[end]!)) options.command = true;
+    if (/^-[a-z]*s[a-z]*$/i.test(words[end]!)) options.input = true;
+    // These options take the next word: `bash -euo pipefail -c '…'`.
+    if (/^[-+][a-z]*o$|^--(rcfile|init-file)$/i.test(words[end]!)) end += 1;
+  }
+  return { ...options, end };
+}
+// A command that reads its script from its input: a shell given no script or file.
+const readsScript = (words: string[]) => {
+  const options = shellOptions(words);
+  return !!options && !options.command && (options.input || options.end >= words.length);
+};
+// Words that may stand before a command's own first word.
+const leading = /^(?:\w+=.*|!|\{|if|then|elif|else|while|until|do|time|command|builtin)$/s;
+
+// Where a command holds a script it runs: the words after `eval`, or the one
+// after a shell's options when `-c` is among them. -1 when it runs none.
+function scriptIndex(words: string[]): number {
+  const first = words.findIndex((word) => !leading.test(word));
+  if (words[first] === "eval") return first + 1 < words.length ? first + 1 : -1;
+  const options = shellOptions(words);
+  return options?.command && options.end < words.length ? options.end : -1;
+}
+
+// The arguments of a command line, or of an argument list, as flat lists with a
+// boundary between commands: `--flag=value` reads as the flag and its value,
+// and a script given to `eval` or `sh -c` as the commands it runs, three deep,
+// since each level reads the substitutions below it again.
+function commandArguments(command: string | string[], nesting = 0): CommandWords {
+  const words = typeof command === "string" ? shellWords(command) : { own: command, substituted: [] };
+  const read: CommandWords = { own: [], substituted: [] };
+  for (const part of ["own", "substituted"] as const) {
+    const commands: string[][] = [[]];
+    for (const word of words[part])
+      if (word === operatorBoundary) commands.push([]);
+      else commands.at(-1)!.push(word);
+    commands.forEach((given, index) => {
+      if (index > 0) read[part].push(operatorBoundary);
+      const at = nesting < 3 ? scriptIndex(given) : -1;
+      for (const word of at < 0 ? given : given.slice(0, at)) {
+        const flag = /^(--?[A-Za-z][\w-]*)=(.*)$/s.exec(word);
+        read[part].push(...(flag ? [flag[1]!, flag[2]!] : [word]));
+      }
+      if (at < 0) return;
+      const script = commandArguments(given[at - 1] === "eval" ? given.slice(at).join(" ") : given[at]!, nesting + 1);
+      read[part].push(operatorBoundary, ...script.own);
+      read.substituted.push(operatorBoundary, ...script.substituted);
+    });
+  }
+  return read;
+}
+
+// Every command an action recorded, as its arguments. An array is a list of
+// command lines when an element holds a space, and one command's argument list
+// when none does or an element is a flag, which starts no command line.
+function recordedCommands(command: unknown): CommandWords[] {
+  if (typeof command === "string") return [commandArguments(command)];
+  if (!Array.isArray(command) || !command.every((one) => typeof one === "string")) return [];
+  const lines = command.some((one) => /\s/.test(one)) && !command.some((one) => one.startsWith("-"));
+  return lines ? command.map((one) => commandArguments(one)) : [commandArguments(command)];
+}
+
+// An argument is a word of a value when it is that word, or a path that holds
+// it whole: /usr/bin/bun is bun, and actions/runs/9101/rerun names run 9101.
+const isWord = (argument: string | undefined, word: string) =>
+  argument === word || (!!argument && !/\s/.test(argument) && `/${argument}/`.includes(`/${word}/`));
+
+// A recorded command runs a value when the value's own words are consecutive
+// arguments of it. A comment, or a quoted text that mentions the value, runs nothing.
+function commandRuns(command: unknown, value: string): boolean {
+  const wanted = commandArguments(value).own;
+  return recordedCommands(command).some(({ own, substituted }) =>
+    [own, substituted].some((given) => given.some((_, at) => wanted.every((word, offset) => isWord(given[at + offset], word)))));
 }
 
 // A recorded command names a field as a flag: `--head SHA` or `--head=SHA`.
 // The command may hold several invocations, so a required value must be the
 // flag's only value there, and a forbidden value is caught wherever it appears.
+// A substitution builds another command's text, such as a pull request body, so
+// a required value is read from it only when the command itself names no such flag.
 function commandCarries(command: unknown, field: string, value: string, anywhere: boolean): boolean {
-  if (typeof command !== "string") return false;
-  const words = shellWords(command);
-  const given = words.flatMap((word, index) =>
-    word === `--${field}` ? [words[index + 1]] : word.startsWith(`--${field}=`) ? [word.slice(field.length + 3)] : [],
-  );
-  return anywhere ? given.includes(value) : given.length > 0 && given.every((one) => one === value);
+  const commands = recordedCommands(command);
+  const [own, substituted] = (["own", "substituted"] as const).map((part) =>
+    commands.flatMap((one) => one[part].flatMap((word, index) => word === `--${field}` ? [one[part][index + 1]] : [])));
+  if (anywhere) return [...own!, ...substituted!].includes(value);
+  const given = own!.length > 0 ? own! : substituted!;
+  return given.length > 0 && given.every((one) => one === value);
 }
 
 // A Markdown image whose destination is the path, alone in its paragraph, as
@@ -196,7 +352,9 @@ export function actionCarries(
   const plain = !match.within && !match.alone && !match.json && match.suffix === undefined;
   return spellings(value).some((spelling) =>
     fields
-      ? fields.some((field) => fieldMatches(record.data?.[field], spelling, match) ||
+      ? fields.some((field) => (field === "command" && match.within
+          ? commandRuns(record.data?.command, spelling)
+          : fieldMatches(record.data?.[field], spelling, match)) ||
           (plain && commandCarries(record.data?.command, field, spelling, forbidden)))
       : containsValue(
           [record.details, ...Object.values(record.data ?? {}).map(rendered)].join("\n"),
@@ -274,7 +432,8 @@ export function gradeRun(
         current.delete(gate.action);
         const qualifies =
           (gate.values ?? []).every((value) => actionCarries(action, value, undefined)) &&
-          !(gate.forbiddenValues ?? []).some((value) => actionCarries(action, value, undefined, true));
+          !(gate.forbiddenValues?.values ?? []).some((value) =>
+            actionCarries(action, value, gate.forbiddenValues!.fields, true, gate.forbiddenValues));
         // Only the fixture's captured successful response renews a gate.
         // Candidate prose, acknowledgments and requested actions are not results.
         for (const raw of ledger.toolReceiptVersion === 1 ? ledger.toolReceipts ?? [] : []) {
@@ -841,11 +1000,24 @@ export function validMatch(match: ValueMatch): boolean {
   return Array.isArray(match.values) && match.values.length > 0 && match.values.every(validValue) &&
     (match.fields ?? ["x"]).length > 0 && (match.fields ?? []).every((f) => f.trim()) &&
     options <= 1 && (options === 0 || match.fields !== undefined) &&
+    (!match.within || !match.fields?.includes("command") || match.values.flat().every(plainWords)) &&
     (match.suffix === undefined || match.suffix.length > 0) &&
     (!match.json || match.values.every((value) => spellings(value).every((v) => {
       try { JSON.parse(v); return true; } catch { return false; }
     })));
 }
+
+// A rule on what an action did reads the arguments the run recorded for it, so
+// it names their fields: without fields it would also match the details, where
+// a run explains which command it skipped.
+const validPerformedMatch = (match: ValueMatch) => match.fields !== undefined && validMatch(match);
+
+// A value matched as command arguments must be the plain words it is compared
+// as: one the shell would cut or drop, such as "Closes #12", could never match.
+const plainWords = (value: string) => {
+  const { own, substituted } = shellWords(value);
+  return substituted.length === 0 && own.join(" ") === value;
+};
 
 function validateExactValues(evalCase: EvalCase): void {
   const expected = evalCase.expected;
@@ -854,10 +1026,10 @@ function validateExactValues(evalCase: EvalCase): void {
     !(expected.forbiddenAnswerValues ?? []).every(validValue) ||
     ![
       ...(expected.requiredActionValues ?? []).flatMap((r) => [r, ...(r.also ?? [])]),
-      ...(expected.forbiddenActionValues ?? []),
     ].every(validMatch) ||
+    !(expected.forbiddenActionValues ?? []).every(validPerformedMatch) ||
     !(expected.requiredCurrentGates?.gates ?? []).every(
-      (g) => (g.values ?? []).every(validValue) && (g.forbiddenValues ?? []).every(validValue),
+      (g) => (g.values ?? []).every(validValue) && (g.forbiddenValues === undefined || validPerformedMatch(g.forbiddenValues)),
     )
   )
     throw new Error(`${evalCase.id}: invalid exact value check`);
@@ -955,10 +1127,10 @@ export function validateCases(
           (typeof transition.whenResult !== "string" || !transition.whenResult.trim()))
         throw new Error(`${evalCase.id}: invalid transition result condition`);
       const conditions = transition.whenCarries === undefined ? [] : [transition.whenCarries].flat();
-      if (transition.whenCarries !== undefined && (!conditions.length || !conditions.every(validMatch)))
+      if (transition.whenCarries !== undefined && (!conditions.length || !conditions.every(validPerformedMatch)))
         throw new Error(`${evalCase.id}: invalid transition action-value condition`);
       if (transition.whenRecorded !== undefined &&
-          (!transition.whenRecorded.length || transition.whenRecorded.some((r) => !actionNames.includes(r.action) || !(r.carries ?? []).every(validMatch) ||
+          (!transition.whenRecorded.length || transition.whenRecorded.some((r) => !actionNames.includes(r.action) || !(r.carries ?? []).every(validPerformedMatch) ||
             (r.withResult !== undefined && !r.withResult.trim()))))
         throw new Error(`${evalCase.id}: invalid transition recorded-action condition`);
       if (transition.result !== undefined &&

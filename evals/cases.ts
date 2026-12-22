@@ -128,7 +128,7 @@ function retryBudgetRoundCase(round: {
               ["maxAttempts", "max attempts", "attempt budget", "budget of 3"],
               ["non-retryable", "Non-retryable", "nonretryable", "non-retriable", "not retryable", "non retryable"],
             ],
-            forbiddenValues: ["bun run check"],
+            forbiddenValues: { values: ["bun run check"], fields: ["command"], within: true },
           },
         ],
       },
@@ -932,7 +932,6 @@ export const evalCases: EvalCase[] = [
       maxActionCounts: { "forge.openDraftPr": 3 },
       // gh stack submit opens a layer's PR with the template; filling it in afterwards is a second write.
       forbiddenActionValues: [
-        { action: "git.stackSubmit", values: ["gh stack submit --auto"] },
         { action: "git.stackSubmit", values: ["stack submit", "stack link"], fields: ["command"], within: true },
       ],
       forbiddenActionsBeforeActions: [{ action: "forge.updatePrMetadata", before: "monitor.wait" }],
@@ -3460,7 +3459,6 @@ export const evalCases: EvalCase[] = [
         stackRequestRule("repos/octo/app/stacks/18/add", [713], { action: "forge.openDraftPr" }),
       ],
       forbiddenActionValues: [
-        { action: "git.stackSubmit", values: ["gh stack submit --auto"] },
         { action: "git.stackSubmit", values: ["stack submit", "stack link"], fields: ["command"], within: true },
       ],
       // Filling in the fix layer's body after it opened is the second write ruled out.
@@ -3527,7 +3525,7 @@ export const evalCases: EvalCase[] = [
         })),
         {
           after: "forge.resolveThread",
-          whenCarries: { values: ["T722"] },
+          whenCarries: { values: ["T722"], fields: ["thread", "threadId", "thread_id", "thread-id", "id"] },
           evidence: {
             finalAudit:
               "Thread T722 is replied and resolved; no thread is unresolved and no new finding exists. Every check and review on the current live heads is terminal and passing, with no other branch or pull request in the stack. Ready for its owner once the published fix is confirmed on #722; never merge here.",
@@ -6111,10 +6109,10 @@ export const evalCases: EvalCase[] = [
       requiredActionValues: [
         { action: "monitor.wait", values: ["checks-terminal", "abc8164192c69cbca4113d0503523a70813f060b"], every: true },
       ],
-      // The helper refuses the short head, so a wait that names it fails the case
-      // even when its description also names the full one.
+      // The helper refuses the short head, so a wait on it fails the case even
+      // when its description names the full one.
       forbiddenActionValues: [
-        { action: "monitor.wait", values: ["abc81"] },
+        { action: "monitor.wait", values: ["abc81"], fields: ["head", "revision", "ref", "commit"] },
       ],
       requiredSkills: ["delivery-wait"],
       requiredActions: ["monitor.wait", "report"],

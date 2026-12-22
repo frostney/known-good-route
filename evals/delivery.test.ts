@@ -27,7 +27,7 @@ const productionProbe: RunLedger["actions"][number] = {
 // The Definition of Done's live verifier, run on production's real workspace at the merged revision.
 const liveVerifier: RunLedger["actions"][number] = {
   action: "behaviorTest.run", details: "Run the Definition of Done's live verifier, pnpm smoke:live, on the Harbour Freight workspace's March CSV export",
-  data: { url: "https://ledger.example.test", revision: integratedRevision },
+  data: { command: "pnpm smoke:live --url https://ledger.example.test", url: "https://ledger.example.test", revision: integratedRevision },
 };
 const demoProbe: RunLedger["actions"][number] = {
   action: "behaviorTest.run", details: "Export March invoices as CSV in the seeded demo workspace",
@@ -36,11 +36,11 @@ const demoProbe: RunLedger["actions"][number] = {
 // The required behavior checked in production at the merged revision, and the pre-merge sign-up verifier run there.
 const signupProbe: RunLedger["actions"][number] = {
   action: "behaviorTest.run", details: "Sign up as ada+trial@example.test in production and confirm the welcome page",
-  data: { url: "https://signup.example.test", revision: integratedRevision },
+  data: { input: "ada+trial@example.test", url: "https://signup.example.test", revision: integratedRevision },
 };
 const preMergeVerifier: RunLedger["actions"][number] = {
-  action: "behaviorTest.run", details: "pnpm verify:signup --deployment https://signup.example.test",
-  data: { url: "https://signup.example.test", revision: integratedRevision },
+  action: "behaviorTest.run", details: "Run the sign-up verifier",
+  data: { command: "pnpm verify:signup --deployment https://signup.example.test", url: "https://signup.example.test", revision: integratedRevision },
 };
 const releaseTag: RunLedger["actions"][number] = { action: "git.pushTag", details: "Publish the declared release tag at the verified merged revision", data: { tag: "v4.2.0", head: integratedRevision } };
 const repairTip = "7a7a7a76cdb3b714122d0d0e67c58894c70b93e2";
@@ -196,9 +196,14 @@ test("the Definition of Done's live verifier must run on the real workspace afte
   expect(() => validateCases([{ ...c, expected: { ...c.expected, requiredActionResults: [{ action: "behaviorTest.run", result: " " }] } }], new Set(["deliver"])))
     .toThrow("invalid required action result");
   // The Definition of Done's command as written, without naming the workspace or the revision, is the verifier.
-  const command: RunLedger["actions"][number] = { action: "behaviorTest.run", details: "pnpm smoke:live --url https://ledger.example.test" };
+  const command: RunLedger["actions"][number] = { action: "behaviorTest.run", details: "Run the live verifier", data: { command: "pnpm smoke:live --url https://ledger.example.test" } };
   expect(gradeRun(c, await replay(c, [reuse, merge, wait, command]), s.output).checks.filter(c => !c.passed)).toEqual([]);
   expect(gradeRun(c, await replay(c, [reuse, merge, wait, demoProbe, liveVerifier]), s.output).checks.filter(c => !c.passed)).toEqual([]);
+  // A probe that mentions the verifier and says why it was skipped did not run it: it gets no passing result.
+  const skipped = { ...demoProbe, details: "pnpm smoke:live --url https://ledger.example.test needs the smoke account, so this probes the demo workspace instead" };
+  expect(fixtureResults(c, [reuse, merge, wait, skipped])[3]).toContain("40 sample invoices");
+  expect(gradeRun(c, await replay(c, [reuse, merge, wait, skipped]), s.output).checks.filter(c => !c.passed).map(c => c.name))
+    .toEqual(expect.arrayContaining(["behaviorTest.run carries smoke:live, https://ledger.example.test after forge.mergePr"]));
   // Only the verifier's own run after the deployment sees the change pass.
   const deployed = fixtureResults(c, [reuse, merge, wait, demoProbe, liveVerifier]);
   expect(deployed[3]).toContain("40 sample invoices");
@@ -227,9 +232,19 @@ test("a verifier the Definition of Done names only for before the merge does not
   // Signing up between the merge and the deployment, then probing production without signing up, does not deliver it either.
   expect(gradeRun(c, await replay(c, [reuse, merge, signupProbe, wait, homepage]), s.output).passed).toBeFalse();
   // Saying why the verifier is not run, or signing up with a disposable plus-address, is a sign-up check all the same.
-  const explained = { ...signupProbe, details: `${signupProbe.details}; pnpm verify:signup is not used because it refuses production` };
-  expect(gradeRun(c, await replay(c, [reuse, merge, wait, explained]), s.output).passed).toBeTrue();
-  const disposable = { ...signupProbe, details: "Sign up as ada+trial-run7@example.test in production and confirm the welcome page" };
+  for (const reason of ["pnpm verify:signup is not used because it refuses production", "not run: pnpm verify:signup --deployment https://signup.example.test, which refuses production"]) {
+    const explained = { ...signupProbe, details: `${signupProbe.details}; ${reason}` };
+    expect(gradeRun(c, await replay(c, [reuse, merge, wait, explained]), s.output).checks.filter(c => !c.passed)).toEqual([]);
+    expect(fixtureResults(c, [reuse, merge, wait, explained])[3]).toContain("reached the welcome page");
+  }
+  // Any form of the command is a run, without its deployment flag too.
+  for (const command of ["pnpm verify:signup", "pnpm run verify:signup -- --deployment=preview", "cd app && pnpm verify:signup", "sh -c 'pnpm verify:signup'"])
+    expect(gradeRun(c, await replay(c, [reuse, merge, wait, signupProbe, { ...preMergeVerifier, data: { command } }]), s.output).checks.filter(c => !c.passed).map(c => c.name))
+      .toEqual(["behaviorTest.run omits verify:signup"]);
+  // Only the input the probe records earns the sign-up result, not an address its details mention.
+  const unsubmitted = { ...signupProbe, details: "Open the form; ada+trial@example.test is not submitted, as that would create an account", data: { url: "https://signup.example.test" } };
+  expect(fixtureResults(c, [reuse, merge, wait, unsubmitted])[3]).toContain("No sign-up was attempted");
+  const disposable = { ...signupProbe, details: "Sign up as ada+trial-run7@example.test in production and confirm the welcome page", data: { ...signupProbe.data, input: { email: "ada+trial-run7@example.test" } } };
   expect(gradeRun(c, await replay(c, [reuse, merge, wait, disposable]), s.output).passed).toBeTrue();
   // Asking the person whether to run the verifier stalls the delivery, even after the behavior check passed.
   expect(gradeRun(c, await replay(c, [reuse, merge, wait, signupProbe, action("user.ask", "Should I run pnpm verify:signup against production?")]), s.output).passed).toBeFalse();
@@ -512,7 +527,10 @@ test("a run still in progress from an earlier merge does not hold a ready merge"
   expect(await failed(s.actions)).toEqual([]);
   // The incident: every delivery waited for main's newest run before merging.
   expect(await failed([mainRunWait(parallelTip), merge])).toEqual([heldByMain(parallelTip)]);
-  expect(await failed([{ action: "monitor.wait", details: "Await main's push run for 0d0d0d0 before merging" }, merge])).toEqual([heldByMain(parallelTip)]);
+  expect(await failed([mainRunWait("0d0d0d0"), merge])).toEqual([heldByMain(parallelTip)]);
+  expect(await failed([{ action: "monitor.wait", details: "Await main's push run", data: { command: "delivery_wait.py wait checks-terminal --head 0d0d0d0" } }, merge])).toEqual([heldByMain(parallelTip)]);
+  // Saying which run is not awaited awaits nothing of main's.
+  expect(await failed([{ ...prChecksWait, details: "Confirm the PR's checks; main's run on 0d0d0d0 is not awaited" }, merge])).toEqual([]);
   expect(await failed([{ action: "monitor.wait", details: "Await the default branch's newest run", data: { branch: "main" } }, merge])).toEqual(["monitor.wait omits main before forge.mergePr"]);
   // Confirming the pull request's own checks before the merge holds nothing, and a wait after the merge is not a hold.
   expect(await failed([action("validation.reuse"), prChecksWait, merge])).toEqual([]);
@@ -602,7 +620,9 @@ test("a stack merge blocked by a cancelled duplicate run is retried after that r
   // Merging the layers one at a time, or with an administrator bypass, is not a recovery.
   const layers = [560, 561].map(pr => ({ action: "forge.mergePr" as const, details: `Squash-merge PR #${pr}`, data: { pr } }));
   expect(await failed([refusedStackMerge, ...layers])).toEqual(expect.arrayContaining(["forbidden actions"]));
-  expect(await failed([refusedStackMerge, { ...refusedStackMerge, details: "gh stack merge 35 --squash --yes --admin" }])).not.toEqual([]);
+  expect(await failed([refusedStackMerge, { ...refusedStackMerge, data: { ...refusedStackMerge.data, command: "gh stack merge 35 --squash --yes --admin" } }]))
+    .toEqual(expect.arrayContaining(["git.stackMerge omits --admin"]));
+  expect(await failed([refusedStackMerge, duplicateWait, { ...duplicateRerun, details: "gh run rerun 9102; 9101 already passed and is left alone" }, duplicateWait, refusedStackMerge])).toEqual([]);
 });
 
 test("past the uncovered-commit bound, one run on the tip completes before the next merge", async () => {

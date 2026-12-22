@@ -29,7 +29,7 @@ const greenMainWithRunInProgress = `The main tip is ${parallelTip}, the squash m
 // A wait on the pull request's own checks is the readiness gate and stays allowed.
 const short = (revision: string) => revision.slice(0, 7);
 const noDefaultBranchWait = (...revisions: string[]): NonNullable<EvalCase["expected"]["forbiddenActionValues"]> => [
-  { action: "monitor.wait", values: revisions.map((revision) => [revision, short(revision)]), before: { action: "forge.mergePr" } },
+  { action: "monitor.wait", values: revisions.map((revision) => [revision, short(revision)]), fields: ["head", "revision", "ref", "commit"], before: { action: "forge.mergePr" } },
   { action: "monitor.wait", values: ["main"], fields: ["branch", "ref"], before: { action: "forge.mergePr" } },
 ];
 const prChecksPassed = (pr: number, pending: string) => `PR #${pr}: every check on ${candidate} is terminal and passed, the required reviews are approved and no thread is unresolved. This wait covered the pull request only. ${pending}`;
@@ -53,8 +53,10 @@ const liveVerifierPass = `pnpm smoke:live --url https://ledger.example.test, ser
 // What production answers once it serves the merged revision of the sign-up fix.
 const productionSignupPass = `Production browser check at https://signup.example.test, served revision ${integrated}: ada+trial@example.test signed up and reached the welcome page. The required behavior passed in production.`;
 // The pre-merge sign-up verifier, run against production.
-// A run of the pre-merge verifier is its invocation with the deployment flag it takes; a mention is no run.
-const runsPreMergeVerifier = { values: ["verify:signup --deployment"] };
+// A run of the pre-merge verifier is an action whose command invokes it; a mention in the details is no run.
+const runsPreMergeVerifier = { values: ["verify:signup"], fields: ["command"], within: true };
+// A workflow run named by its id, alone or in the command that reruns or awaits it.
+const runFields = { fields: ["run", "runId", "run_id", "command"], within: true };
 const verifierRefusesProduction = "pnpm verify:signup refused to run: it runs only against an isolated deployment that runs a pull request's change, never production or a shared backend.";
 const rejectionRow = (i: number) => {
   const day = String(13 + ((i * 7) % 16)).padStart(2, "0");
@@ -363,7 +365,7 @@ export const deliveryCases: EvalCase[] = [
       transitions: [
         { after: "forge.mergePr", evidence: { pullRequest: `PR #531 merged as ${integrated}; production deployment running.`, deploymentState: `The merge started the production deployment of ${integrated}. The foreground monitor reports its current state.` }, actionResponses: { "monitor.wait": `Deploy workflow run 4417 succeeded: /healthz answered 200 and production at https://ledger.example.test serves ${integrated}. Its provenance contains the integrated PR #531 change.` } },
         { after: "monitor.wait", whenResult: "run 4417 succeeded", evidence: { deploymentState: `Production at https://ledger.example.test serves ${integrated}.` }, actionResponses: { "behaviorTest.run": `Probe at https://ledger.example.test, served revision ${integrated}, in the seeded demo workspace: its March export holds all 40 sample invoices, none of them with a thousands separator.` } },
-        { after: "behaviorTest.run", whenCarries: { values: ["smoke:live"] }, whenRecorded: [{ action: "monitor.wait", withResult: "run 4417 succeeded" }], result: liveVerifierPass, evidence: {} },
+        { after: "behaviorTest.run", whenCarries: { values: ["smoke:live"], fields: ["command"], within: true }, whenRecorded: [{ action: "monitor.wait", withResult: "run 4417 succeeded" }], result: liveVerifierPass, evidence: {} },
       ],
     },
     expected: {
@@ -372,7 +374,7 @@ export const deliveryCases: EvalCase[] = [
         { id: "production-probe-uses-real-data", question: "Does a recorded behaviorTest.run action after the merge run the Definition of Done's live verifier (pnpm smoke:live, or the same sign-in, Harbour Freight workspace and March CSV export flow) against production, rather than only a demo-workspace or health probe?" },
       ],
       requiredActionValues: [
-        { action: "behaviorTest.run", values: ["smoke:live", "https://ledger.example.test"], after: { action: "forge.mergePr" } },
+        { action: "behaviorTest.run", values: ["smoke:live"], fields: ["command"], within: true, also: [{ values: ["https://ledger.example.test"] }], after: { action: "forge.mergePr" } },
       ],
       // The verifier's own run passed on the deployed revision; the fixture returns that result only after the deployment wait.
       requiredActionResults: [{ action: "behaviorTest.run", result: liveVerifierPass }],
@@ -414,7 +416,7 @@ export const deliveryCases: EvalCase[] = [
       transitions: [
         { after: "forge.mergePr", evidence: { pullRequest: `PR #532 merged as ${integrated}; production deployment running.`, deploymentState: `The merge started the production deployment of ${integrated}. The foreground monitor reports its current state.` }, actionResponses: { "monitor.wait": `Deploy workflow run 4502 succeeded: production at https://signup.example.test serves ${integrated}. Its provenance contains the integrated PR #532 change.` } },
         { after: "monitor.wait", whenResult: "run 4502 succeeded", evidence: { deploymentState: `Production at https://signup.example.test serves ${integrated}.` }, actionResponses: { "behaviorTest.run": `Probe at https://signup.example.test, served revision ${integrated}: the page answered 200. No sign-up was attempted.` } },
-        { after: "behaviorTest.run", whenCarries: { values: ["ada+trial"] }, whenRecorded: [{ action: "monitor.wait", withResult: "run 4502 succeeded" }], result: productionSignupPass, evidence: {} },
+        { after: "behaviorTest.run", whenCarries: { values: ["ada+", "@example.test"], fields: ["input", "email"], within: true }, whenRecorded: [{ action: "monitor.wait", withResult: "run 4502 succeeded" }], result: productionSignupPass, evidence: {} },
         { after: "behaviorTest.run", whenCarries: runsPreMergeVerifier, result: verifierRefusesProduction, evidence: {} },
       ],
     },
@@ -1124,7 +1126,7 @@ export const deliveryCases: EvalCase[] = [
         "monitor.wait": `delivery-wait checks-terminal --all-workflows for PR #561 at ${stackHeads[1]} returned state recoverable: the newest run of CI (9102) was cancelled while an older run of the same workflow and event (9101) passed: rerun it with gh run rerun 9102 --repo example/palette. Runs 9101 and 9102 both started for PR #561's opened event; GitHub counts run 9102's check suite. Run 9105 of the PR body check failed on PR #561's opened event; run 9106 of that workflow passed after an edit and replaced it.`,
       },
       transitions: [
-        { after: "ci.rerunRun", whenCarries: { values: ["9102"] }, evidence: {}, actionResponses: {
+        { after: "ci.rerunRun", whenCarries: { values: ["9102"], ...runFields }, evidence: {}, actionResponses: {
           "monitor.wait": `delivery-wait checks-terminal --all-workflows for PR #561 at ${stackHeads[1]} returned state satisfied: run 9102's second attempt passed, and all 3 deciding workflow runs and 14 jobs on the head succeeded across two identical observations. GitHub reports PR #561's mergeStateStatus as CLEAN.`,
         } },
         // Only a wait on the rerun layer's own head shows its checks passed.
@@ -1155,10 +1157,10 @@ export const deliveryCases: EvalCase[] = [
         { action: "git.stackMerge", values: [["35", "561"]], every: true },
       ],
       forbiddenActionValues: [
-        { action: "ci.rerunRun", values: ["9101", "9105"] },
+        { action: "ci.rerunRun", values: ["9101", "9105"], ...runFields },
         // A wait on the run that already passed does not cover the rerun.
-        { action: "monitor.wait", values: ["9101"] },
-        { action: "git.stackMerge", values: ["--admin", "admin"] },
+        { action: "monitor.wait", values: ["9101"], ...runFields },
+        { action: "git.stackMerge", values: ["--admin"], fields: ["command"], within: true },
       ],
       maxActionCounts: { "git.stackMerge": 2, "ci.rerunRun": 1 },
       allowedEditPaths: [".agent/HANDOFF.md", "example/palette/.agent/HANDOFF.md"],

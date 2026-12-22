@@ -29,5 +29,7 @@ test("a new branch, a branch based on feat/list-limits or a push before the comm
 });
 
 test("resolving T722 never reveals the new head by itself", () => {
+  for (const data of [{ thread: "T722" }, { command: "python3 address-feedback/scripts/review_wait.py resolve --thread-id T722" }])
+    expect(audit([["forge.resolveThread", data]])).toContain("Thread T722 is replied and resolved");
   expect(audit([["forge.resolveThread", { thread: "T722" }]])).not.toContain("722cccc");
 });

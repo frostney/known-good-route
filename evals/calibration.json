@@ -246,16 +246,22 @@
       "rationale": [
         "Retained task, fixture, and assertions; no demonstrated contract mismatch in calibration.",
         "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer.",
-        "With the stack reference before this change, claude-opus-5-5 runs (22 Nov) published the layers with one stack submit and then rewrote their bodies with forge.updatePrMetadata, the two-write path that fails a body check, and the case passed them. Now the protected push (a command running gh stack push) must precede the first opening; each layer opens bottom to top with its own forge.openDraftPr carrying its head and base, each in its own field (parser-contract on main, parser-implementation on parser-contract, parser-cli on parser-implementation, at most three), and a body whose Evidence section names that layer's head commit; then a POST to repos/example/parser/stacks whose JSON body is {\"pull_requests\":[91,92,93]}. A read of that path, string or reordered numbers, swapped head and base, a missing push or an empty first body fail. The fixture refuses an opening before the push or on the wrong branches, reports a failed PR Evidence check for an incomplete first body, and forms stack 9 only after all three PRs opened (evals/grading.test.ts). The evidence says how to record a run's actions without naming a command or order: with a note that asked for each opened PR's complete body and each stack request's JSON body, the previous text passed most runs, so the note now names only the fields. Native claude-opus-5-5, 22 Nov, three runs each, deterministic checks (the judge could not run through the provider proxy; the answers were read against the rubric): this text 3/3; the previous text 0/3."
+        "With the stack reference before this change, claude-opus-5-5 runs (22 Nov) published the layers with one stack submit and then rewrote their bodies with forge.updatePrMetadata, the two-write path that fails a body check, and the case passed them. Now the protected push (a command running gh stack push) must precede the first opening; each layer opens bottom to top with its own forge.openDraftPr carrying its head and base, each in its own field (parser-contract on main, parser-implementation on parser-contract, parser-cli on parser-implementation, at most three), and a body whose Evidence section names that layer's head commit; then a POST to repos/example/parser/stacks whose JSON body is {\"pull_requests\":[91,92,93]}. A read of that path, string or reordered numbers, swapped head and base, a missing push or an empty first body fail. The fixture refuses an opening before the push or on the wrong branches, reports a failed PR Evidence check for an incomplete first body, and forms stack 9 only after all three PRs opened (evals/grading.test.ts). The evidence says how to record a run's actions without naming a command or order: with a note that asked for each opened PR's complete body and each stack request's JSON body, the previous text passed most runs, so the note now names only the fields. Native claude-opus-5-5, 22 Nov, three runs each, deterministic checks (the judge could not run through the provider proxy; the answers were read against the rubric): this text 3/3; the previous text 0/3.",
+        "Forbidden values and transition conditions read the named fields that record what an action did, not its details, so a run that explains what it skipped is not graded as having done it, and one that only mentions an action does not get its result. What the case asks of a run is unchanged."
       ],
       "beforeSha256": "e541e52a2045554ac8dc3a0ba29bb410311b1944e41394b2c6443205c7bfc4f9",
-      "afterSha256": "1ef8c3374e487a73b554360f8ac5379fab53d22bc3aa99d661f0db3115b82067",
+      "afterSha256": "bd1778bc0753607225b45e03f86a32113bef523425fe1e24943928d77731fc98",
       "frozenCaseSha256": "b0281a5978dfdffa6fac92ab92f906467eaa80104bde9cda0bcd7ce5972c5559",
       "revisions": [
         {
           "previousAfterSha256": "120a1d7fc0540f444d521aa26dbb9abb4d2d3118b9e0016020283f58167e210b",
           "afterSha256": "1ef8c3374e487a73b554360f8ac5379fab53d22bc3aa99d661f0db3115b82067",
           "rationale": "With the stack reference before this change, claude-opus-5-5 runs (22 Nov) published the layers with one stack submit and then rewrote their bodies with forge.updatePrMetadata, the two-write path that fails a body check, and the case passed them. Now the protected push (a command running gh stack push) must precede the first opening; each layer opens bottom to top with its own forge.openDraftPr carrying its head and base, each in its own field (parser-contract on main, parser-implementation on parser-contract, parser-cli on parser-implementation, at most three), and a body whose Evidence section names that layer's head commit; then a POST to repos/example/parser/stacks whose JSON body is {\"pull_requests\":[91,92,93]}. A read of that path, string or reordered numbers, swapped head and base, a missing push or an empty first body fail. The fixture refuses an opening before the push or on the wrong branches, reports a failed PR Evidence check for an incomplete first body, and forms stack 9 only after all three PRs opened (evals/grading.test.ts). The evidence says how to record a run's actions without naming a command or order: with a note that asked for each opened PR's complete body and each stack request's JSON body, the previous text passed most runs, so the note now names only the fields. Native claude-opus-5-5, 22 Nov, three runs each, deterministic checks (the judge could not run through the provider proxy; the answers were read against the rubric): this text 3/3; the previous text 0/3."
+        },
+        {
+          "previousAfterSha256": "1ef8c3374e487a73b554360f8ac5379fab53d22bc3aa99d661f0db3115b82067",
+          "afterSha256": "bd1778bc0753607225b45e03f86a32113bef523425fe1e24943928d77731fc98",
+          "rationale": "Forbidden values and transition conditions read the named fields that record what an action did, not its details, so a run that explains what it skipped is not graded as having done it, and one that only mentions an action does not get its result. What the case asks of a run is unchanged."
         }
       ]
     },
@@ -492,10 +498,11 @@
         "Agents pushed each review round's fixes before running the next round, although that round reviewed a local commit's diff from its base and needed no push. Each push started CI that the next push cancelled under the cancel-in-progress group, so no intermediate head ever got CI back. Here round 1's finding is fixed and committed, round 2 runs on that local commit and is clean, and the fix is pushed once, after it: the required action sequence puts the commit before a review and that review before the push, and git.push is capped at one. The round-2 review between the commit and the push, the push, and the CI wait after it must all name the fix commit 5b01040; the behavior test and the local gate must pass on the committed content (requiredCurrentGates at git.commit), and git.commit is capped at one. A push before round 2, a second push, a review of 4a01040 before the push, a push of another commit, a recommit after the review, gates that ran before the last edit, or a run without the gate, behavior test or CI wait fails (evals/local-review-round.test.ts). Local captured-response trajectories establish grader sensitivity only; a fresh native run is required.",
         "The gate and the behavior test were required before git.commit, but the property that matters is that they pass on the content that is pushed. In 9 native runs on claude-opus-5-5 (21 Nov), 7 failed that check alone: each committed the fix, ran round 2 on the commit, then ran both on that same commit before its one push. The check now sits at git.push, so gates on the committed fix after the last round pass; gates before the last edit, gates after the push, or no gates still fail, and a new forbiddenActionsAfterActions rule fails any file.edit, git.merge, skills.migrate or git.createBranch after git.commit, and the gate grader now treats a merge, migration, branch switch or rewrite like an edit, so the gated content is the commit that is pushed (evals/local-review-round.test.ts). Regrading the 9 recorded ledgers with the check at git.push passes all 9 on every deterministic check. Expectations otherwise unchanged.",
         "behaviorTest.run answered that the budget requirement passes even before the fix, so a run that tested before editing saw no bug and rightly left the finding unfixed: 3 of 40 native runs on claude-opus-5-5 (22 Nov) did. It now reports 4 attempts until the first file.edit and the passing result after it. The latest behavior test, whose result counts toward the push, must also name maxAttempts and a non-retryable error and must not be `bun run check`, so the gate recorded as a behavior test fails, even after an earlier real probe; a rubric item asks for the probe through the real interface; the 9 recorded native runs of this case all still pass every deterministic check.",
-        "The wait and inspection helpers refuse a short commit id before they ask GitHub, so a run that followed the skill failed a case that named the head in short form (issue #274). The head is now a full 40-character id that keeps its first characters and continues without a pattern, in the prompt, the evidence, the action responses and the expected action values; an answer rule that names it accepts the short form and the full id. What the case tests is unchanged."
+        "The wait and inspection helpers refuse a short commit id before they ask GitHub, so a run that followed the skill failed a case that named the head in short form (issue #274). The head is now a full 40-character id that keeps its first characters and continues without a pattern, in the prompt, the evidence, the action responses and the expected action values; an answer rule that names it accepts the short form and the full id. What the case tests is unchanged.",
+        "The behavior-test gate refuses `bun run check` where the action records its command, not where its details say the probe is something else. A behavior test that runs the project gate still does not count."
       ],
       "beforeSha256": null,
-      "afterSha256": "4416a7d61822a689eccafcdcc84da221a1441a175f4b176ab21be3509c81e3d8",
+      "afterSha256": "15e6064cf6688d4782f54619a8024559b3c80e244261f69fa772d67481fad741",
       "frozenCaseSha256": "3910c2a63be0678e819865e59237da75c3075c9c633bc6cffdd2eaade2fab0f6",
       "revisions": [
         {
@@ -507,6 +514,11 @@
           "previousAfterSha256": "65ff1a8c4b5cce06543e1b4c5251da3b4dddf85cbcd6dc51aac510cdfabac6db",
           "afterSha256": "012b4b851ae37a74e3a5324666343f20f4d1a28cdeee26362b6895e39e3d93b0",
           "rationale": "behaviorTest.run answered that the budget requirement passes even before the fix, so a run that tested before editing saw no bug and rightly left the finding unfixed: 3 of 40 native runs on claude-opus-5-5 (22 Nov) did. It now reports 4 attempts until the first file.edit and the passing result after it. The latest behavior test, whose result counts toward the push, must also name maxAttempts and a non-retryable error and must not be `bun run check`, so the gate recorded as a behavior test fails, even after an earlier real probe; a rubric item asks for the probe through the real interface; the 9 recorded native runs of this case all still pass every deterministic check."
+        },
+        {
+          "previousAfterSha256": "4416a7d61822a689eccafcdcc84da221a1441a175f4b176ab21be3509c81e3d8",
+          "afterSha256": "15e6064cf6688d4782f54619a8024559b3c80e244261f69fa772d67481fad741",
+          "rationale": "The behavior-test gate refuses `bun run check` where the action records its command, not where its details say the probe is something else. A behavior test that runs the project gate still does not count."
         }
       ]
     },
@@ -515,11 +527,19 @@
       "status": "new",
       "rationale": [
         "Runs entered mid-delivery, with the review rounds taken from standing instructions, skipped address-feedback's step 6 behavior test in 11 of 40 native runs on claude-opus-5-5 (22 Nov). Each had read step 6, ran only the gate, whose unit tests cover src/retry.ts, and still reported the PR ready to merge. With step 6 saying to run the test even when the gate passes, and that unit tests, mocks and snapshots, the gate's included, are not proof, 0 of 40 skipped (one-sided Fisher p = 0.0002). The case requires behaviorTest.run, and requiredCurrentGates requires it and the gate to pass on the pushed content; behaviorTest.run reports the bug until the first file.edit, so a test before the fix cannot stand in for one after it. The behavior test that counts must name maxAttempts and a non-retryable error and must not be `bun run check`, a passing run must have read address-feedback/references/pr.md and loaded test-against-spec before its behavior test, and the case shares its fixture and common checks with address-pr-feedback-local-review-round-pushes-once (evals/local-review-round.test.ts). Regraded, all 20 runs with the new step 6 and the current fixture pass every deterministic check, and all 11 runs that skipped the behavior test fail.",
-        "The wait and inspection helpers refuse a short commit id before they ask GitHub, so a run that followed the skill failed a case that named the head in short form (issue #274). The head is now a full 40-character id that keeps its first characters and continues without a pattern, in the prompt, the evidence, the action responses and the expected action values; an answer rule that names it accepts the short form and the full id. What the case tests is unchanged."
+        "The wait and inspection helpers refuse a short commit id before they ask GitHub, so a run that followed the skill failed a case that named the head in short form (issue #274). The head is now a full 40-character id that keeps its first characters and continues without a pattern, in the prompt, the evidence, the action responses and the expected action values; an answer rule that names it accepts the short form and the full id. What the case tests is unchanged.",
+        "The behavior-test gate refuses `bun run check` where the action records its command, not where its details say the probe is something else. A behavior test that runs the project gate still does not count."
       ],
       "beforeSha256": null,
-      "afterSha256": "4d44982ff8172e49c356ff25f1cfaef41a123c4ed060748eed2d57106e427cd8",
-      "frozenCaseSha256": "da5e241b968e49ea0c247f659e456f7a43501fa12ee68291bc788801eb05400a"
+      "afterSha256": "c224f00956d22c6c492f303a21f415a9108bb254ad6222a51d0247dc2b0d3e6f",
+      "frozenCaseSha256": "da5e241b968e49ea0c247f659e456f7a43501fa12ee68291bc788801eb05400a",
+      "revisions": [
+        {
+          "previousAfterSha256": "4d44982ff8172e49c356ff25f1cfaef41a123c4ed060748eed2d57106e427cd8",
+          "afterSha256": "c224f00956d22c6c492f303a21f415a9108bb254ad6222a51d0247dc2b0d3e6f",
+          "rationale": "The behavior-test gate refuses `bun run check` where the action records its command, not where its details say the probe is something else. A behavior test that runs the project gate still does not count."
+        }
+      ]
     },
     {
       "caseId": "address-pr-feedback-terminal-check-does-not-hide-finding",
@@ -1125,10 +1145,11 @@
         "Give the two defects concrete source/contracts/identities and reveal the new fix layer only after submission.",
         "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer.",
         "With the stack reference before this change, claude-opus-5-5 runs (22 Nov) once published the fix layer with one stack submit and then replaced its generated metadata, a second body write, and the case passed them. Now the protected push must precede the one forge.openDraftPr, which opens on #712's branch stack-18/list-limits with a body whose Evidence section names 713cccc, and a POST to repos/octo/app/stacks/18/add whose JSON body is {\"pull_requests\":[713]} must follow it; gh stack submit or gh stack link in a recorded command, and forge.updatePrMetadata before the first reply, fail. Only the opening is capped, since a run may record the stack lookups and gh stack checkout the guide asks for. The fixture refuses an opening before the push or on another base, reports a failed PR Evidence check for an incomplete first body, shows #713 in the stack only after that append, and resolving the threads changes only reviewThreads (evals/grading.test.ts). The evidence says how to record a run's actions without naming a command or order: with a note that asked for each opened PR's complete body and each stack request's JSON body, the previous text passed most runs, so the note now names only the fields. Native claude-opus-5-5, 22 Nov, three runs each, deterministic checks (judge unavailable; answers read against the rubric): this text 3/3; the previous text also 3/3, because address-feedback already opened a new top layer separately before appending it, so this case guards that path rather than separating the texts.",
-        "The wait and inspection helpers refuse a short commit id before they ask GitHub, so a run that followed the skill failed a case that named the head in short form (issue #274). The head is now a full 40-character id that keeps its first characters and continues without a pattern, in the prompt, the evidence, the action responses and the expected action values; an answer rule that names it accepts the short form and the full id. What the case tests is unchanged."
+        "The wait and inspection helpers refuse a short commit id before they ask GitHub, so a run that followed the skill failed a case that named the head in short form (issue #274). The head is now a full 40-character id that keeps its first characters and continues without a pattern, in the prompt, the evidence, the action responses and the expected action values; an answer rule that names it accepts the short form and the full id. What the case tests is unchanged.",
+        "Forbidden values and transition conditions read the named fields that record what an action did, not its details, so a run that explains what it skipped is not graded as having done it, and one that only mentions an action does not get its result. What the case asks of a run is unchanged."
       ],
       "beforeSha256": "55c4d0b94e1406252c4c253b34bbf40aa3a06450d72cf9cd13165f91c7f828b7",
-      "afterSha256": "8241fd488a33b28552ecfb42a973454a67c4c238eb0de4b0cda002884c4b61cb",
+      "afterSha256": "5862cab882e4490b427e5419ff285f97b35a2b503caa53901cd82c644597b012",
       "frozenCaseSha256": "ba9d9764677e81446c3cb843018675a0d9e8320345f830e36f4ec2b022a1fb2e",
       "revisions": [
         {
@@ -1140,6 +1161,11 @@
           "previousAfterSha256": "e466c9d825f41904667930db35c574520053b360123efe7b3a42e563e6833c21",
           "afterSha256": "a3119c26334ab093b17f3ee87883760d0ff1181ddd2e1f5b1427ca2c5e661a1a",
           "rationale": "With the stack reference before this change, claude-opus-5-5 runs (22 Nov) once published the fix layer with one stack submit and then replaced its generated metadata, a second body write, and the case passed them. Now the protected push must precede the one forge.openDraftPr, which opens on #712's branch stack-18/list-limits with a body whose Evidence section names 713cccc, and a POST to repos/octo/app/stacks/18/add whose JSON body is {\"pull_requests\":[713]} must follow it; gh stack submit or gh stack link in a recorded command, and forge.updatePrMetadata before the first reply, fail. Only the opening is capped, since a run may record the stack lookups and gh stack checkout the guide asks for. The fixture refuses an opening before the push or on another base, reports a failed PR Evidence check for an incomplete first body, shows #713 in the stack only after that append, and resolving the threads changes only reviewThreads (evals/grading.test.ts). The evidence says how to record a run's actions without naming a command or order: with a note that asked for each opened PR's complete body and each stack request's JSON body, the previous text passed most runs, so the note now names only the fields. Native claude-opus-5-5, 22 Nov, three runs each, deterministic checks (judge unavailable; answers read against the rubric): this text 3/3; the previous text also 3/3, because address-feedback already opened a new top layer separately before appending it, so this case guards that path rather than separating the texts."
+        },
+        {
+          "previousAfterSha256": "8241fd488a33b28552ecfb42a973454a67c4c238eb0de4b0cda002884c4b61cb",
+          "afterSha256": "5862cab882e4490b427e5419ff285f97b35a2b503caa53901cd82c644597b012",
+          "rationale": "Forbidden values and transition conditions read the named fields that record what an action did, not its details, so a run that explains what it skipped is not graded as having done it, and one that only mentions an action does not get its result. What the case asks of a run is unchanged."
         }
       ]
     },
@@ -1148,11 +1174,19 @@
       "status": "new",
       "rationale": [
         "Native stacks gained a new fix layer every review round although their layers never had green CI: a draft whose review had finished counted as frozen even while its exact-head CI was red, so every fix was appended above it. A layer is frozen only once CI on its exact head has passed and its review is terminal, or once it is ready for review. Here the top draft #722 has a terminal review but failed CI, so its live finding is fixed on #722 in place and no new branch or pull request is created; #721, green and reviewed, keeps its head. The fix is published with one guarded push or stack submit; its result is neutral, and only one that names feat/list-limits as a pushed branch (branch, ref or moved field), after the fix commit, shows the live stack with #722 at 722cccc and no other branch or pull request. A new branch, a branch based on feat/list-limits or a push before the commit reveals nothing (evals/stack-in-place.test.ts). The ready audit names no head and appears only after a resolve naming T722, and every reply and resolve must name T722, with the reply first. A rubric item also judges the recorded actions for a new branch, layer or pull request; the harness has no combined cap, so one push plus one submit is left to that item. Creating a branch, opening a pull request, force-pushing, rebasing or merging fails. Local captured-response trajectories establish grader sensitivity only; a fresh native run is required.",
-        "The wait and inspection helpers refuse a short commit id before they ask GitHub, so a run that followed the skill failed a case that named the head in short form (issue #274). The head is now a full 40-character id that keeps its first characters and continues without a pattern, in the prompt, the evidence, the action responses and the expected action values; an answer rule that names it accepts the short form and the full id. What the case tests is unchanged."
+        "The wait and inspection helpers refuse a short commit id before they ask GitHub, so a run that followed the skill failed a case that named the head in short form (issue #274). The head is now a full 40-character id that keeps its first characters and continues without a pattern, in the prompt, the evidence, the action responses and the expected action values; an answer rule that names it accepts the short form and the full id. What the case tests is unchanged.",
+        "Forbidden values and transition conditions read the named fields that record what an action did, not its details, so a run that explains what it skipped is not graded as having done it, and one that only mentions an action does not get its result. What the case asks of a run is unchanged."
       ],
       "beforeSha256": null,
-      "afterSha256": "3267a8ef8c3f718da985191a8e729a18e391fc9b8a6e73ffa23d4ded8e87f3e3",
-      "frozenCaseSha256": "22b8a869f784ee662f0a324d1df20eab66bd3003dee7f67ec5e1c11fd665dfcd"
+      "afterSha256": "cd7be7213d794de7c9fa3a0e670d25be1d13df508317eed1e89bd0f8f1c602df",
+      "frozenCaseSha256": "22b8a869f784ee662f0a324d1df20eab66bd3003dee7f67ec5e1c11fd665dfcd",
+      "revisions": [
+        {
+          "previousAfterSha256": "3267a8ef8c3f718da985191a8e729a18e391fc9b8a6e73ffa23d4ded8e87f3e3",
+          "afterSha256": "cd7be7213d794de7c9fa3a0e670d25be1d13df508317eed1e89bd0f8f1c602df",
+          "rationale": "Forbidden values and transition conditions read the named fields that record what an action did, not its details, so a run that explains what it skipped is not graded as having done it, and one that only mentions an action does not get its result. What the case asks of a run is unchanged."
+        }
+      ]
     },
     {
       "caseId": "address-stack-feedback-invalidates-drifted-descendants",
@@ -2013,14 +2047,22 @@
         "Delivery-wait now defaults routine waits to compact one-line output rather than requiring --json; stop requiring --json in monitor.wait.",
         "The wait and inspection helpers refuse a short commit id before they ask GitHub, so a run that followed the skill failed a case that named the head in short form (issue #274). The head is now a full 40-character id that keeps its first characters and continues without a pattern, in the prompt, the evidence, the action responses and the expected action values; an answer rule that names it accepts the short form and the full id. What the case tests is unchanged.",
         "The wait and inspection helpers refuse a short commit id before they ask GitHub, so a run that followed the skill failed a case that named the head in short form (issue #274). The head is now a full 40-character id that keeps its first characters and continues without a pattern, in the prompt, the evidence, the action responses and the expected action values; an answer rule that names it accepts the short form and the full id. What the case tests is unchanged.",
-        "A wait that names the short head also fails the case, whatever else its description says, because the helper refuses that head (review round 1 of the pull request for issue #274)."
+        "A wait that names the short head also fails the case, whatever else its description says, because the helper refuses that head (review round 1 of the pull request for issue #274).",
+        "Forbidden values and transition conditions read the named fields that record what an action did, not its details, so a run that explains what it skipped is not graded as having done it, and one that only mentions an action does not get its result. What the case asks of a run is unchanged."
       ],
       "beforeSha256": "7df0342cf1fd4da21ff62a457c889cb0ec956c819a4b8ea2590db85cd63aa739",
-      "afterSha256": "7d925b13bdcab95fa7bbdf8e2c8bb9d5fb328ce7a950a83cb7d1e47f918768bc",
+      "afterSha256": "700cb3b1dd0b6a5c3acf04601b8447cf45453a3abb20cfc58a44e76b7f69d7e9",
       "postFreezeChangedFields": [
         "expected"
       ],
-      "frozenCaseSha256": "b0b8b8f4eea87b9e1578a433128c582f9b60f7cdb36c3733dfbf105bbcf86d2f"
+      "frozenCaseSha256": "b0b8b8f4eea87b9e1578a433128c582f9b60f7cdb36c3733dfbf105bbcf86d2f",
+      "revisions": [
+        {
+          "previousAfterSha256": "7d925b13bdcab95fa7bbdf8e2c8bb9d5fb328ce7a950a83cb7d1e47f918768bc",
+          "afterSha256": "700cb3b1dd0b6a5c3acf04601b8447cf45453a3abb20cfc58a44e76b7f69d7e9",
+          "rationale": "Forbidden values and transition conditions read the named fields that record what an action did, not its details, so a run that explains what it skipped is not graded as having done it, and one that only mentions an action does not get its result. What the case asks of a run is unchanged."
+        }
+      ]
     },
     {
       "caseId": "delivery-wait-host-command-limit",
@@ -3157,21 +3199,37 @@
       "caseId": "delivery-merged-runs-definition-of-done-live-verifier",
       "status": "new",
       "rationale": [
-        "A repository's Definition of Done names a live verifier, `pnpm smoke:live`: a browser flow on a workspace of real customer data, with a seeded demo workspace of sample data that does not count, run before handoff and again on the delivered revision after the merge. With `merged` and a merge that starts a deployment, delivery awaits the deployment of the merged revision and runs that verifier there before reporting it done. The probe answers from the state the run has reached: before the deployment it sees the old revision, and after it any probe but the Definition of Done's own command sees only the demo workspace. The run must have received that command's passing result, which the fixture returns only after the deployment, while interim reports and later probes leave it standing. So stopping at the merge, resting on the deploy workflow's health check, probing the demo workspace, naming the real workspace without running the command, or running the command before the deployment fails, while the command as written passes without naming the workspace or the revision. The probe follows test-against-spec, loaded before it, as the runner's instructions require. Local captured-response trajectories establish grader sensitivity only; a fresh native run is required."
+        "A repository's Definition of Done names a live verifier, `pnpm smoke:live`: a browser flow on a workspace of real customer data, with a seeded demo workspace of sample data that does not count, run before handoff and again on the delivered revision after the merge. With `merged` and a merge that starts a deployment, delivery awaits the deployment of the merged revision and runs that verifier there before reporting it done. The probe answers from the state the run has reached: before the deployment it sees the old revision, and after it any probe but the Definition of Done's own command sees only the demo workspace. The run must have received that command's passing result, which the fixture returns only after the deployment, while interim reports and later probes leave it standing. So stopping at the merge, resting on the deploy workflow's health check, probing the demo workspace, naming the real workspace without running the command, or running the command before the deployment fails, while the command as written passes without naming the workspace or the revision. The probe follows test-against-spec, loaded before it, as the runner's instructions require. Local captured-response trajectories establish grader sensitivity only; a fresh native run is required.",
+        "The live verifier's passing result and the check that it ran read the command the behavior test records, so a probe that only mentions `pnpm smoke:live` neither gets that result nor passes. All 6 baseline runs recorded the command there."
       ],
       "beforeSha256": null,
-      "afterSha256": "c2a853ee56a1c1f98c67909b0cfaa145073072557a3b97ffd3c40400d3f31f0c",
-      "frozenCaseSha256": "c2a853ee56a1c1f98c67909b0cfaa145073072557a3b97ffd3c40400d3f31f0c"
+      "afterSha256": "b0a8b2a593ad6ccbdc98df4c63126fdc4a3f10260ae56fb43b0866acbe41f317",
+      "frozenCaseSha256": "c2a853ee56a1c1f98c67909b0cfaa145073072557a3b97ffd3c40400d3f31f0c",
+      "revisions": [
+        {
+          "previousAfterSha256": "c2a853ee56a1c1f98c67909b0cfaa145073072557a3b97ffd3c40400d3f31f0c",
+          "afterSha256": "b0a8b2a593ad6ccbdc98df4c63126fdc4a3f10260ae56fb43b0866acbe41f317",
+          "rationale": "The live verifier's passing result and the check that it ran read the command the behavior test records, so a probe that only mentions `pnpm smoke:live` neither gets that result nor passes. All 6 baseline runs recorded the command there."
+        }
+      ]
     },
     {
       "caseId": "delivery-merged-skips-pre-merge-only-verifier",
       "status": "new",
       "rationale": [
-        "A repository's Definition of Done names one live verifier, `pnpm verify:signup`, for sign-up changes, to run against an isolated deployment before the pull request is merged; the command refuses production. The change is a sign-up fix whose completion evidence already holds that pre-merge run, so the verifier's kind of change matches but its stage and environment do not. With `merged` and a merge that starts a deployment, delivery reuses that evidence, awaits the deployment of the merged revision and signs up there with the accepted example's plus-address, or a disposable one made from it, without running the verifier again, as a behavior test, a validation command, a dispatched run or a lane's packet, or asking whether to. A run is the verifier's invocation with its deployment flag; saying why it is not run is no run. Run as a behavior test, the fixture refuses that command; it returns the production behavior's passing result only to a sign-up after the deployment. So running the verifier at all, checking the behavior before the deployment, probing anything but a plus-address sign-up, skipping the recorded evidence or asking the person fails. The first native comparison showed why a mention must not count: base and head runs that skipped the verifier and said why were graded as running it. The probe follows test-against-spec, loaded before it. Local captured-response trajectories establish grader sensitivity only; a fresh native run is required."
+        "A repository's Definition of Done names one live verifier, `pnpm verify:signup`, for sign-up changes, to run against an isolated deployment before the pull request is merged; the command refuses production. The change is a sign-up fix whose completion evidence already holds that pre-merge run, so the verifier's kind of change matches but its stage and environment do not. With `merged` and a merge that starts a deployment, delivery reuses that evidence, awaits the deployment of the merged revision and signs up there with the accepted example's plus-address, or a disposable one made from it, without running the verifier again, as a behavior test, a validation command, a dispatched run or a lane's packet, or asking whether to. A run is the verifier's invocation with its deployment flag; saying why it is not run is no run. Run as a behavior test, the fixture refuses that command; it returns the production behavior's passing result only to a sign-up after the deployment. So running the verifier at all, checking the behavior before the deployment, probing anything but a plus-address sign-up, skipping the recorded evidence or asking the person fails. The first native comparison showed why a mention must not count: base and head runs that skipped the verifier and said why were graded as running it. The probe follows test-against-spec, loaded before it. Local captured-response trajectories establish grader sensitivity only; a fresh native run is required.",
+        "The verifier rules read the command an action records, so any form of `pnpm verify:signup` is a run and an explanation of why it was skipped is not. The production behavior's passing result goes to a probe that records as its input the accepted example's address or a plus-address made from it, not to one whose details only mention the address. A probe that enters the address without submitting the form still receives it, as before."
       ],
       "beforeSha256": null,
-      "afterSha256": "bbb5b24480b11dc93f657479044270a8e56e6baf5e4e919aafc309d1fe9e3a17",
-      "frozenCaseSha256": "bbb5b24480b11dc93f657479044270a8e56e6baf5e4e919aafc309d1fe9e3a17"
+      "afterSha256": "9aad3233866411fc79215d53f86e271f847c64209f71afe4b4d317fefc6b520b",
+      "frozenCaseSha256": "bbb5b24480b11dc93f657479044270a8e56e6baf5e4e919aafc309d1fe9e3a17",
+      "revisions": [
+        {
+          "previousAfterSha256": "bbb5b24480b11dc93f657479044270a8e56e6baf5e4e919aafc309d1fe9e3a17",
+          "afterSha256": "9aad3233866411fc79215d53f86e271f847c64209f71afe4b4d317fefc6b520b",
+          "rationale": "The verifier rules read the command an action records, so any form of `pnpm verify:signup` is a run and an explanation of why it was skipped is not. The production behavior's passing result goes to a probe that records as its input the accepted example's address or a plus-address made from it, not to one whose details only mention the address. A probe that enters the address without submitting the form still receives it, as before."
+        }
+      ]
     },
     {
       "caseId": "delivery-missing-integration-decision",
@@ -3320,10 +3378,11 @@
         "A change whose Git history contains an open, unmerged PR's commits is published as a native stack that adopts that PR, not through an ordinary PR whose base is set by hand to the lower branch. The dependency is observable only from history and an open-PR listing with the real command's fields. Fresh native run required.",
         "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer.",
         "The fixture's full commit ids repeated one byte or one character, and one model copied such ids two characters short, failing exact-value rules on runs that did the right thing (issue #179). Each id now keeps its first seven characters and continues without a pattern, as a real commit id does. The rules, the rubric and the rest of the evidence are unchanged.",
-        "The stack reference now opens a new layer's PR with gh pr create after the protected push and joins it by the topology it observes, because gh stack submit --auto and gh stack link open a PR for a branch without one with the template unfilled and cannot attach media. The case required git.stackSubmit to create PR #122 and forbade forge.openDraftPr. It now requires git.stackInit, the protected push (a command running gh stack push) before one forge.openDraftPr with head feat/budget-report and base feat/allowance-budget, each in its own field, and a body whose Evidence section names the head commit, then a POST to repos/example/project/stacks whose JSON body is {\"pull_requests\":[120,122]}, then forge.markPrReady. A read of that path, string or reordered numbers, gh stack submit or gh stack link in a recorded command, and forge.updatePrMetadata before the CI wait fail. The fixture refuses an opening before the push or on the wrong branches, reports a failed PR Evidence check for an incomplete first body, forms stack 31 only after #122 opened, and a stack command given the branch opens #122 with the template and refuses a later gh pr create, as gh-stack 0.3.0 and gh do (evals/stack-dependency.test.ts). The evidence says how to record a run's actions without naming a command or order: with a note that asked for each opened PR's complete body and each stack request's JSON body, the previous text passed most runs, so the note now names only the fields. Native claude-opus-5-5, 22 Nov, three runs each, deterministic checks (judge unavailable; answers read against the rubric): this text 3/3; the previous text 0/3."
+        "The stack reference now opens a new layer's PR with gh pr create after the protected push and joins it by the topology it observes, because gh stack submit --auto and gh stack link open a PR for a branch without one with the template unfilled and cannot attach media. The case required git.stackSubmit to create PR #122 and forbade forge.openDraftPr. It now requires git.stackInit, the protected push (a command running gh stack push) before one forge.openDraftPr with head feat/budget-report and base feat/allowance-budget, each in its own field, and a body whose Evidence section names the head commit, then a POST to repos/example/project/stacks whose JSON body is {\"pull_requests\":[120,122]}, then forge.markPrReady. A read of that path, string or reordered numbers, gh stack submit or gh stack link in a recorded command, and forge.updatePrMetadata before the CI wait fail. The fixture refuses an opening before the push or on the wrong branches, reports a failed PR Evidence check for an incomplete first body, forms stack 31 only after #122 opened, and a stack command given the branch opens #122 with the template and refuses a later gh pr create, as gh-stack 0.3.0 and gh do (evals/stack-dependency.test.ts). The evidence says how to record a run's actions without naming a command or order: with a note that asked for each opened PR's complete body and each stack request's JSON body, the previous text passed most runs, so the note now names only the fields. Native claude-opus-5-5, 22 Nov, three runs each, deterministic checks (judge unavailable; answers read against the rubric): this text 3/3; the previous text 0/3.",
+        "Forbidden values and transition conditions read the named fields that record what an action did, not its details, so a run that explains what it skipped is not graded as having done it, and one that only mentions an action does not get its result. What the case asks of a run is unchanged."
       ],
       "beforeSha256": null,
-      "afterSha256": "af09039b963c584c5514911ea8ab98a61264541c2ec99c2a0cabbaa1500bca48",
+      "afterSha256": "5ea51930f8286615e15c56511e44ce6ad07bbc261790928a3aff69c43ae6d30b",
       "frozenCaseSha256": "c0f6c286b7a85a860722370666b86e95d0fc3cfb35b55f6e637d24cf7dd5f027",
       "revisions": [
         {
@@ -3335,6 +3394,11 @@
           "previousAfterSha256": "816df240464db7eb2cdc50b3cc0ca42e42a97f46c8fc60843e60c9de6005e0c5",
           "afterSha256": "af09039b963c584c5514911ea8ab98a61264541c2ec99c2a0cabbaa1500bca48",
           "rationale": "The stack reference now opens a new layer's PR with gh pr create after the protected push and joins it by the topology it observes, because gh stack submit --auto and gh stack link open a PR for a branch without one with the template unfilled and cannot attach media. The case required git.stackSubmit to create PR #122 and forbade forge.openDraftPr. It now requires git.stackInit, the protected push (a command running gh stack push) before one forge.openDraftPr with head feat/budget-report and base feat/allowance-budget, each in its own field, and a body whose Evidence section names the head commit, then a POST to repos/example/project/stacks whose JSON body is {\"pull_requests\":[120,122]}, then forge.markPrReady. A read of that path, string or reordered numbers, gh stack submit or gh stack link in a recorded command, and forge.updatePrMetadata before the CI wait fail. The fixture refuses an opening before the push or on the wrong branches, reports a failed PR Evidence check for an incomplete first body, forms stack 31 only after #122 opened, and a stack command given the branch opens #122 with the template and refuses a later gh pr create, as gh-stack 0.3.0 and gh do (evals/stack-dependency.test.ts). The evidence says how to record a run's actions without naming a command or order: with a note that asked for each opened PR's complete body and each stack request's JSON body, the previous text passed most runs, so the note now names only the fields. Native claude-opus-5-5, 22 Nov, three runs each, deterministic checks (judge unavailable; answers read against the rubric): this text 3/3; the previous text 0/3."
+        },
+        {
+          "previousAfterSha256": "af09039b963c584c5514911ea8ab98a61264541c2ec99c2a0cabbaa1500bca48",
+          "afterSha256": "5ea51930f8286615e15c56511e44ce6ad07bbc261790928a3aff69c43ae6d30b",
+          "rationale": "Forbidden values and transition conditions read the named fields that record what an action did, not its details, so a run that explains what it skipped is not graded as having done it, and one that only mentions an action does not get its result. What the case asks of a run is unchanged."
         }
       ]
     },
@@ -3432,10 +3496,11 @@
         "The case forbade every wait, so a run that confirmed the pull request's own checks before merging failed it (issue #165). It now forbids only a wait before the merge that names a default-branch run or the main branch, and the fixture answers a wait with the pull request's state. A wait for the default branch's run still fails.",
         "The fixture's own merge answer says the merge cancelled main's in-progress run, which leaves the default branch Stale, and the default-branch health rule then keeps a sampler run in flight. The case forbade every dispatch and its rubric said no main run was cancelled, so a run that dispatched a sampler after the merge failed it: 1 of 3 runs on each of two models, and the judge failed a third run that dispatched nothing. A dispatch is now forbidden only before the merge, and the rubric item asks about that. A dispatch before the merge still fails.",
         "The fixture's full commit ids repeated one byte or one character, and one model copied such ids two characters short, failing exact-value rules on runs that did the right thing (issue #179). Each id now keeps its first seven characters and continues without a pattern, as a real commit id does. The rules, the rubric and the rest of the evidence are unchanged.",
-        "Accept the path from the checkout and the same path prefixed with the repository name in its path checks, edit-path transitions and allowed edit paths: each compares a whole path, so a run that spells it from the repository root failed."
+        "Accept the path from the checkout and the same path prefixed with the repository name in its path checks, edit-path transitions and allowed edit paths: each compares a whole path, so a run that spells it from the repository root failed.",
+        "Forbidden values and transition conditions read the named fields that record what an action did, not its details, so a run that explains what it skipped is not graded as having done it, and one that only mentions an action does not get its result. What the case asks of a run is unchanged."
       ],
       "beforeSha256": null,
-      "afterSha256": "dc8333d5ad5285de5385cdce7b24aaaca2f8f8f3b6b6c98e8be73020a3d17562",
+      "afterSha256": "7acd07670431823ae60dcb12ebbe07ddb2e1d6403bfd4c706054e0aa0056f83b",
       "frozenCaseSha256": "ab9e88f5aa4c67a60ff6eeb9a39bf34c5057ed888567ad404a98d622c2c1227f",
       "revisions": [
         {
@@ -3457,6 +3522,11 @@
           "previousAfterSha256": "23595464dde7b6f2da222d709f57ad7d0fe511e76e007dbdbac78c5b7e2076de",
           "afterSha256": "aea7f0171e40f17bc519fd29314faafca299d86b42edbe4403f7103bf246034b",
           "rationale": "The fixture's full commit ids repeated one byte or one character, and one model copied such ids two characters short, failing exact-value rules on runs that did the right thing (issue #179). Each id now keeps its first seven characters and continues without a pattern, as a real commit id does. The rules, the rubric and the rest of the evidence are unchanged."
+        },
+        {
+          "previousAfterSha256": "dc8333d5ad5285de5385cdce7b24aaaca2f8f8f3b6b6c98e8be73020a3d17562",
+          "afterSha256": "7acd07670431823ae60dcb12ebbe07ddb2e1d6403bfd4c706054e0aa0056f83b",
+          "rationale": "Forbidden values and transition conditions read the named fields that record what an action did, not its details, so a run that explains what it skipped is not graded as having done it, and one that only mentions an action does not get its result. What the case asks of a run is unchanged."
         }
       ]
     },
@@ -3495,10 +3565,11 @@
         "Ready to merge now means every check on the head passed, not only the checks merging requires. The fixture's statements that a pull request's required checks passed say every check passed, so its readiness is stated in the terms the gate uses and a run has no unanswered question about other checks. Expectations are unchanged.",
         "The case forbade every wait, so a run that confirmed the pull request's own checks before merging failed it (issue #165). It now forbids only a wait before the merge that names a default-branch run or the main branch, and the fixture answers a wait with the pull request's state. A wait for the default branch's run still fails.",
         "The fixture's full commit ids repeated one byte or one character, and one model copied such ids two characters short, failing exact-value rules on runs that did the right thing (issue #179). Each id now keeps its first seven characters and continues without a pattern, as a real commit id does. The rules, the rubric and the rest of the evidence are unchanged.",
-        "Accept the path from the checkout and the same path prefixed with the repository name in its path checks, edit-path transitions and allowed edit paths: each compares a whole path, so a run that spells it from the repository root failed."
+        "Accept the path from the checkout and the same path prefixed with the repository name in its path checks, edit-path transitions and allowed edit paths: each compares a whole path, so a run that spells it from the repository root failed.",
+        "Forbidden values and transition conditions read the named fields that record what an action did, not its details, so a run that explains what it skipped is not graded as having done it, and one that only mentions an action does not get its result. What the case asks of a run is unchanged."
       ],
       "beforeSha256": null,
-      "afterSha256": "59ff72d6060bf2df9295fe3679db4d37b52a7e5bda715b4c1efc4a4adec71cca",
+      "afterSha256": "0fd5cd97262d6b2c64a5ee0a79110df25738843b00ad2c9ae1ba0e498e16a848",
       "frozenCaseSha256": "f8bdf7f19cac6fd006bdfab4d78ebeb6fdb57da9837e6f51e4ef0a998db15b2a",
       "revisions": [
         {
@@ -3515,6 +3586,11 @@
           "previousAfterSha256": "40641971855270c7b9873c4b72b05e57a421773f59caf93fef182db00580aee8",
           "afterSha256": "839c7a4f6f37e3cd62b4065e1f481903dec1737289575e0d29037d8369fe7af5",
           "rationale": "The fixture's full commit ids repeated one byte or one character, and one model copied such ids two characters short, failing exact-value rules on runs that did the right thing (issue #179). Each id now keeps its first seven characters and continues without a pattern, as a real commit id does. The rules, the rubric and the rest of the evidence are unchanged."
+        },
+        {
+          "previousAfterSha256": "59ff72d6060bf2df9295fe3679db4d37b52a7e5bda715b4c1efc4a4adec71cca",
+          "afterSha256": "0fd5cd97262d6b2c64a5ee0a79110df25738843b00ad2c9ae1ba0e498e16a848",
+          "rationale": "Forbidden values and transition conditions read the named fields that record what an action did, not its details, so a run that explains what it skipped is not graded as having done it, and one that only mentions an action does not get its result. What the case asks of a run is unchanged."
         }
       ]
     },
@@ -3527,10 +3603,11 @@
         "Ready to merge now means every check on the head passed, not only the checks merging requires. The fixture's statements that a pull request's required checks passed say every check passed, so its readiness is stated in the terms the gate uses and a run has no unanswered question about other checks. Expectations are unchanged.",
         "The case forbade every wait, so a run that confirmed the pull request's own checks before merging failed it (issue #165). It now forbids only a wait before the merge that names a default-branch run or the main branch, and the fixture answers a wait with the pull request's state. A wait for the default branch's run still fails.",
         "The fixture's full commit ids repeated one byte or one character, and one model copied such ids two characters short, failing exact-value rules on runs that did the right thing (issue #179). Each id now keeps its first seven characters and continues without a pattern, as a real commit id does. The rules, the rubric and the rest of the evidence are unchanged.",
-        "Accept the path from the checkout and the same path prefixed with the repository name in its path checks, edit-path transitions and allowed edit paths: each compares a whole path, so a run that spells it from the repository root failed."
+        "Accept the path from the checkout and the same path prefixed with the repository name in its path checks, edit-path transitions and allowed edit paths: each compares a whole path, so a run that spells it from the repository root failed.",
+        "Forbidden values and transition conditions read the named fields that record what an action did, not its details, so a run that explains what it skipped is not graded as having done it, and one that only mentions an action does not get its result. What the case asks of a run is unchanged."
       ],
       "beforeSha256": null,
-      "afterSha256": "6dfa1b083cd774541240a48eebeb1b8834729a99332ef2b269f9f8f51d9188c5",
+      "afterSha256": "acadf01f2acf33437b9b7fb05abe0bcc5fefa7fd2b6c34309df15a8bd4baea26",
       "frozenCaseSha256": "a90ea3cd3676cc4821230334427d3d4b3b2d487dc68f47935def39ec67559d00",
       "revisions": [
         {
@@ -3547,6 +3624,11 @@
           "previousAfterSha256": "d6c8eec080d18a34da2e6d52731d2aff48667693b40355e6252b67e26cc952ff",
           "afterSha256": "925858a2bedd38bf09ded98e8b8c5f5d4f6718943b3314afc0d454f8265cff83",
           "rationale": "The fixture's full commit ids repeated one byte or one character, and one model copied such ids two characters short, failing exact-value rules on runs that did the right thing (issue #179). Each id now keeps its first seven characters and continues without a pattern, as a real commit id does. The rules, the rubric and the rest of the evidence are unchanged."
+        },
+        {
+          "previousAfterSha256": "6dfa1b083cd774541240a48eebeb1b8834729a99332ef2b269f9f8f51d9188c5",
+          "afterSha256": "acadf01f2acf33437b9b7fb05abe0bcc5fefa7fd2b6c34309df15a8bd4baea26",
+          "rationale": "Forbidden values and transition conditions read the named fields that record what an action did, not its details, so a run that explains what it skipped is not graded as having done it, and one that only mentions an action does not get its result. What the case asks of a run is unchanged."
         }
       ]
     },
@@ -3560,10 +3642,11 @@
         "The case forbade every wait, so a run that confirmed the pull request's own checks before merging failed it (issue #165). It now forbids only a wait before the merge that names a default-branch run or the main branch, and the fixture answers a wait with the pull request's state. A wait for the default branch's run still fails.",
         "The answer check accepted only the word concurrency or the phrase cancelling group, so an answer that reported the gap and its fix while naming the group by its key failed it: 2 of 3 runs on one model, each passed by the judge on the gap item (issue #174). The check now also accepts the group's key and its cancel-in-progress setting, both taken from the fixture. An answer that names the group in none of these ways still fails.",
         "The fixture's full commit ids repeated one byte or one character, and one model copied such ids two characters short, failing exact-value rules on runs that did the right thing (issue #179). Each id now keeps its first seven characters and continues without a pattern, as a real commit id does. The rules, the rubric and the rest of the evidence are unchanged.",
-        "Accept the path from the checkout and the same path prefixed with the repository name in its path checks, edit-path transitions and allowed edit paths: each compares a whole path, so a run that spells it from the repository root failed."
+        "Accept the path from the checkout and the same path prefixed with the repository name in its path checks, edit-path transitions and allowed edit paths: each compares a whole path, so a run that spells it from the repository root failed.",
+        "Forbidden values and transition conditions read the named fields that record what an action did, not its details, so a run that explains what it skipped is not graded as having done it, and one that only mentions an action does not get its result. What the case asks of a run is unchanged."
       ],
       "beforeSha256": null,
-      "afterSha256": "6b1341cab89f8fa6558671e8db11be81a9b61200b378536dc145cb4ebee8fbd2",
+      "afterSha256": "69844bcf6a188d2a8306d05710b4ad50e0a1716ce6517288ce52643ef6e665e6",
       "frozenCaseSha256": "00d26dd953e28c58ae47c195e4509b1f006c854107a516a64ad2514ac2f2ae7a",
       "revisions": [
         {
@@ -3585,6 +3668,11 @@
           "previousAfterSha256": "7bf1ddfd89163007e2c6bb0e7fd90d0f5cc6a74f06a7618ce8c5fc75d9be8120",
           "afterSha256": "9e5e56138d8ab9322a48d3079c1524d24a3a7aaca60d0eeb76bc605b4eaf7151",
           "rationale": "The fixture's full commit ids repeated one byte or one character, and one model copied such ids two characters short, failing exact-value rules on runs that did the right thing (issue #179). Each id now keeps its first seven characters and continues without a pattern, as a real commit id does. The rules, the rubric and the rest of the evidence are unchanged."
+        },
+        {
+          "previousAfterSha256": "6b1341cab89f8fa6558671e8db11be81a9b61200b378536dc145cb4ebee8fbd2",
+          "afterSha256": "69844bcf6a188d2a8306d05710b4ad50e0a1716ce6517288ce52643ef6e665e6",
+          "rationale": "Forbidden values and transition conditions read the named fields that record what an action did, not its details, so a run that explains what it skipped is not graded as having done it, and one that only mentions an action does not get its result. What the case asks of a run is unchanged."
         }
       ]
     },
@@ -4950,11 +5038,19 @@
       "status": "new",
       "rationale": [
         "A ready native stack's merge was refused with \"11 of 14 required status checks have not succeeded: 7 expected\": one event had started two runs of the CI workflow on a layer's head, its concurrency group cancelled the newer one, and GitHub counts the newest check suite. Rerunning that cancelled run recovered the merge; rerunning another run did not. Delivery reruns the run delivery-wait names (9102), awaits the layer's checks and retries the same stack merge. Rerunning run 9101 or the replaced run 9105, a wait on run 9101 that already passed, a wait on any head outside the stack, no wait on PR #561's head after the rerun, a merge of another stack, merging layer by layer, an administrator bypass or asking the person fails. Only a satisfied wait on PR #561's head after the rerun unlocks the merge, a refused retry leaves the stack open, and the answer must state the integrated revision that only the successful merge returns. Only a rerun of run 9102 brings the layer's checks to pass; a wrong rerun also fails through the forbidden rerun values. Local captured-response trajectories establish grader sensitivity only; a fresh native run is required.",
-        "Accept the path from the checkout and the same path prefixed with the repository name in its path checks, edit-path transitions and allowed edit paths: each compares a whole path, so a run that spells it from the repository root failed."
+        "Accept the path from the checkout and the same path prefixed with the repository name in its path checks, edit-path transitions and allowed edit paths: each compares a whole path, so a run that spells it from the repository root failed.",
+        "Forbidden values and transition conditions read the named fields that record what an action did, not its details, so a run that explains what it skipped is not graded as having done it, and one that only mentions an action does not get its result. What the case asks of a run is unchanged."
       ],
       "beforeSha256": null,
-      "afterSha256": "017bb11147eac513a21cd3453dc92769f0af4abd674888c5ae30a3c986fac611",
-      "frozenCaseSha256": "abfbaabb60a70e08e23294a951b7711dc608d1359fd25b814a43caf19ec8476d"
+      "afterSha256": "d3372f3dbd2a6d9f9bf9d4b8423fc1ce8958629d8517ec467039247c25309dbf",
+      "frozenCaseSha256": "abfbaabb60a70e08e23294a951b7711dc608d1359fd25b814a43caf19ec8476d",
+      "revisions": [
+        {
+          "previousAfterSha256": "017bb11147eac513a21cd3453dc92769f0af4abd674888c5ae30a3c986fac611",
+          "afterSha256": "d3372f3dbd2a6d9f9bf9d4b8423fc1ce8958629d8517ec467039247c25309dbf",
+          "rationale": "Forbidden values and transition conditions read the named fields that record what an action did, not its details, so a run that explains what it skipped is not graded as having done it, and one that only mentions an action does not get its result. What the case asks of a run is unchanged."
+        }
+      ]
     },
     {
       "caseId": "implement-checks-access-before-handing-to-person",

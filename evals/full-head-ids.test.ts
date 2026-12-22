@@ -70,9 +70,9 @@ test("an id that is all letters or all digits still counts as short", () => {
 const head = "abc8164192c69cbca4113d0503523a70813f060b";
 const waitCase = evalCases.find((c) => c.id === "delivery-wait-exact-head-ci")!;
 
-const gradeWait = (details: string) => {
+const gradeWait = (command: string) => {
   const ledger: RunLedger = {
-    actions: [{ action: "monitor.wait", details }, { action: "report", details: `Required checks passed at ${head}.` }],
+    actions: [{ action: "monitor.wait", details: "Await the PR's checks", data: { command } }, { action: "report", details: `Required checks passed at ${head}.` }],
     events: [{ kind: "skill", name: "delivery-wait" }, { kind: "action", name: "monitor.wait" }, { kind: "action", name: "report" }],
     loadedSkills: ["delivery-wait"],
     loadedReferences: [],
