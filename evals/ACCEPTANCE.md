@@ -48,7 +48,7 @@ answer to the model as instructions.
 ## Run only what the change needs
 
 1. Validate skill structure/references and run tests for changed helpers.
-2. Run the selected cases through the existing native-login runner, explicitly
+2. Run the selected cases through the existing native-CLI runner, explicitly
    selecting the target models the change affects and the affected cases.
    Each case runs three times per model by default, and it passes only when
    every repeat passes. The repeats apply to the affected cases only; avoid

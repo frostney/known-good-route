@@ -22,7 +22,7 @@ import {
   cancelLocalRuns,
   defaultModels,
   parseModel,
-  pinProviderRoute,
+  runAuthentication,
 } from "./local-runtime.ts";
 import { claimTranscripts, outputExists } from "./output-claim.ts";
 import {
@@ -649,6 +649,8 @@ export async function runCompare(argv = Bun.argv.slice(2)) {
     );
   }
 
+  // Resolved before anything is written, so an invalid setting leaves no files.
+  const authentication = runAuthentication();
   if (await Bun.file(options.output).exists()) throw outputExists(options.output);
   await mkdir(dirname(options.output), { recursive: true });
   const { transcripts, setAside } = await claimTranscripts(options.output);
@@ -739,7 +741,6 @@ export async function runCompare(argv = Bun.argv.slice(2)) {
 
     const baseRecords: EvalRunRecord[] = [];
     const headRecords: EvalRunRecord[] = [];
-    const authentication = pinProviderRoute();
 
     const save = async () => {
       const baseAggregates = aggregateRepeats(baseRecords, options.repeat);

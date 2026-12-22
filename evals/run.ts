@@ -32,7 +32,7 @@ import {
   defaultModels,
   parseModel,
   preflight,
-  pinProviderRoute,
+  runAuthentication,
   runLocal,
 } from "./local-runtime.ts";
 import { renderSummary } from "./reporting.ts";
@@ -454,6 +454,8 @@ export async function run() {
     );
     return;
   }
+  // Resolved before anything is written, so an invalid setting leaves no files.
+  const authentication = runAuthentication();
   if (await Bun.file(options.output).exists()) throw outputExists(options.output);
   await mkdir(dirname(options.output), { recursive: true });
   // A run that stopped before its first checkpoint leaves only its transcripts;
@@ -470,7 +472,6 @@ export async function run() {
     options.models,
     judgePlan,
   );
-  const authentication = pinProviderRoute();
   const save = () =>
     Bun.write(
       options.output,

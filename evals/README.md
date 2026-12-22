@@ -75,8 +75,9 @@ KGR_PROVIDER_PROXY=0 bun run eval -- --model claude:claude-opus-5-5 --case <id>
 One route applies to both CLIs and to the workers a run starts. On a machine
 where only one CLI goes through a proxy, preflight refuses the other one and
 says which configuration turned the route on; `KGR_PROVIDER_PROXY=0` then runs
-the one with a saved login. `bun run eval` and `eval:compare` keep the route they
-started on for the whole run.
+the one with a saved login. A run keeps the route it started on, even when a
+configuration changes meanwhile. A configuration file that does not parse is an
+error while the route is being detected.
 
 On saved logins, the runner strips every provider override from the environment
 and ignores the user's Codex config, so each CLI must use its own saved login.
@@ -587,8 +588,8 @@ evidence requires distinct observations. The harness assembles a source-bound fi
 its extracted claim and cited evidence; the model need not duplicate that entry
 in its summary findings. Overlapping action/claim assessments must agree.
 
-Both native calls use the saved CLI login and retain response model identities,
-inputs, transcripts and outputs. `claims-input.json`, `claims-native-result.json`
+Both native calls use the saved CLI login or provider proxy and retain response
+model identities, inputs, transcripts and outputs. `claims-input.json`, `claims-native-result.json`
 and `claim-inventory.json` preserve extraction separately from assessment. This
 adds one native call per reviewed trajectory. Extraction can still omit or
 misclassify a claim; complete source coverage does not prove complete semantic
@@ -812,7 +813,7 @@ but its acknowledgment supplies no worker completion. The coordinator keeps that
 action open and reports the unavailable delivery evidence. Worker-local skill loads
 are not required in the coordinator. This case does not prove delivery.
 
-`retro-live-run.ts` exercises the full selected action with saved native logins:
+`retro-live-run.ts` exercises the full selected action through the native CLIs:
 
 ```sh
 KGR_CODEX_BIN=/path/to/selected/codex KGR_NODE_BIN=/path/to/node24 \
@@ -876,7 +877,8 @@ model; `--scenario` selects `normal`, `missing-identity`, or `interrupted`.
 Each normal/interrupted trial creates at most one disposable issue with a unique
 operation marker. Keep the repository and issue URLs in the cleanup inventory.
 All scenario jobs and source hashes are recorded before the run. Existing results
-are never overwritten; the native runtime uses its saved local login.
+are never overwritten; the native runtime uses its saved local login or the
+[provider proxy](#through-a-provider-proxy).
 
 The worker must load the assigned issue procedure, inspect source and conventions,
 and return an actual result. The parent independently reads GitHub before reporting

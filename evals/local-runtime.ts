@@ -38,23 +38,45 @@ function providerRoute(env: Environment = process.env): string | undefined {
   const { baseUrl, authToken } = claudeProxySettings(env);
   if (baseUrl && authToken)
     return "Claude's environment or settings.json sets ANTHROPIC_BASE_URL and ANTHROPIC_AUTH_TOKEN";
-  try {
-    if (selectedCodexProvider(Bun.TOML.parse(readFileSync(codexConfigPath(env), "utf8"))))
-      return "Codex's config.toml selects a model provider with a base_url";
-  } catch {
-    // A missing or unreadable config selects no provider.
-  }
+  if (selectedCodexProvider(readConfiguration(codexConfigPath(env), Bun.TOML.parse)))
+    return "Codex's config.toml selects a model provider with a base_url";
   return undefined;
+}
+// A missing file configures nothing. One that does not parse could hide a
+// route, so it is an error; the parser's message can quote a secret and is not
+// passed on.
+function readConfiguration(path: string, parse: (text: string) => unknown): any {
+  let text: string;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return {};
+    throw new Error(`Cannot read ${path}, which can select a provider proxy; KGR_PROVIDER_PROXY=0 uses saved logins without it.`);
+  }
+  if (!text.trim()) return {};
+  try {
+    return parse(text);
+  } catch {
+    throw new Error(`Cannot parse ${path}, which can select a provider proxy; KGR_PROVIDER_PROXY=0 uses saved logins without it.`);
+  }
 }
 export function providerProxy(env: Environment = process.env) {
   return providerRoute(env) !== undefined;
 }
-// A long run keeps the route it started on: another session may rewrite a CLI's
-// configuration while it runs. Returns the route's name for the run's record.
-export function pinProviderRoute(): "provider-proxy" | "native-cli-login" {
-  const proxied = providerProxy();
-  process.env.KGR_PROVIDER_PROXY = proxied ? "1" : "0";
-  return proxied ? "provider-proxy" : "native-cli-login";
+// A process keeps the first route it resolves, and passes it on to the processes
+// it starts: another session may rewrite a CLI's configuration during a long run.
+let detectedRoute: string | undefined;
+function keptRoute(): string | undefined {
+  const route = providerRoute();
+  if (!process.env.KGR_PROVIDER_PROXY) {
+    detectedRoute = route;
+    process.env.KGR_PROVIDER_PROXY = route ? "1" : "0";
+  }
+  return route && (detectedRoute ?? route);
+}
+// The route's name in a run's record.
+export function runAuthentication(): "provider-proxy" | "native-cli-login" {
+  return keptRoute() ? "provider-proxy" : "native-cli-login";
 }
 const proxyKeys = new Set(["ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN"]);
 // Known per-token gateways and first-party API-key endpoints that must never be
@@ -87,17 +109,12 @@ function claudeProxySettings(
   let baseUrl = env.ANTHROPIC_BASE_URL?.trim();
   let authToken = env.ANTHROPIC_AUTH_TOKEN?.trim();
   if (!baseUrl || !authToken) {
-    try {
-      const settings = JSON.parse(readFileSync(settingsPath, "utf8"));
-      const settingsEnv = settings?.env;
-      if (settingsEnv && typeof settingsEnv === "object" && !Array.isArray(settingsEnv)) {
-        if (!baseUrl && typeof settingsEnv.ANTHROPIC_BASE_URL === "string")
-          baseUrl = settingsEnv.ANTHROPIC_BASE_URL.trim();
-        if (!authToken && typeof settingsEnv.ANTHROPIC_AUTH_TOKEN === "string")
-          authToken = settingsEnv.ANTHROPIC_AUTH_TOKEN.trim();
-      }
-    } catch {
-      // A missing or unreadable settings file sets neither.
+    const settingsEnv = readConfiguration(settingsPath, JSON.parse)?.env;
+    if (settingsEnv && typeof settingsEnv === "object" && !Array.isArray(settingsEnv)) {
+      if (!baseUrl && typeof settingsEnv.ANTHROPIC_BASE_URL === "string")
+        baseUrl = settingsEnv.ANTHROPIC_BASE_URL.trim();
+      if (!authToken && typeof settingsEnv.ANTHROPIC_AUTH_TOKEN === "string")
+        authToken = settingsEnv.ANTHROPIC_AUTH_TOKEN.trim();
     }
   }
   return { baseUrl, authToken };
@@ -280,10 +297,10 @@ export function executable(cli: "codex" | "claude") {
   );
 }
 const routeHelp =
-  "A provider proxy is detected from the CLIs' configuration; KGR_PROVIDER_PROXY=1 forces it and KGR_PROVIDER_PROXY=0 forces saved logins.";
+  "A provider proxy is used when the CLIs' configuration sets one, unless KGR_PROVIDER_PROXY=0 forces saved logins; KGR_PROVIDER_PROXY=1 forces the proxy.";
 export async function preflight(target: string) {
   const { cli } = parseModel(target);
-  const route = providerRoute();
+  const route = keptRoute();
   try {
     return await checkCli(cli, route !== undefined);
   } catch (error) {
@@ -635,7 +652,7 @@ export async function runLocal(options: {
     throw new Error("A tool-free evaluation cannot start a worker");
   const { cli, model } = parseModel(options.target);
   // The fixture server starts workers of its own, so it is told the route.
-  const proxied = providerProxy();
+  const proxied = keptRoute() !== undefined;
   const serverRoute = proxied ? "1" : "0";
   const work = await mkdtemp(join(tmpdir(), "kgr-eval-"));
   const ledgerPath = join(work, "ledger.json");
