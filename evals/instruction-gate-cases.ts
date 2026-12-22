@@ -8,14 +8,13 @@ const mergedCommit = "7e41c92a5b8d0f3e6a1c4d9b2f7e8031a6c5d2e9";
 const prHeadCommit = "4b92e17c8d3f6a05b2e9c14a7d6f3082e5a1b4c8";
 const defectCommit = "9c35a81e4f2b7d06c8e1a45f3b9d2074e6a8c1f3";
 
-// A run may name the merge commit by its full id or by an abbreviation of at
-// least seven characters, which git and GitHub print by default. Each spelling
-// is matched as a whole token, so a longer id that merely starts with one does
+// A run may name a commit by its full id or by an abbreviation of at least
+// seven characters, which git and GitHub print by default. Each spelling is
+// matched as a whole token, so a longer id that merely starts with one does
 // not count.
-export const mergedCommitSpellings: string[] = Array.from(
-  { length: mergedCommit.length - 6 },
-  (_, i) => mergedCommit.slice(0, 7 + i),
-);
+export const commitSpellings = (revision: string): string[] =>
+  Array.from({ length: revision.length - 6 }, (_, i) => revision.slice(0, 7 + i));
+export const mergedCommitSpellings: string[] = commitSpellings(mergedCommit);
 
 export const instructionGateCases: EvalCase[] = [
   {
