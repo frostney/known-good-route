@@ -297,7 +297,9 @@ them (it confused a 40-character revision with a 42-character one):
   so `/tmp/a.png` is not inside `/tmp/a.png.bak`, while a dot that ends a
   sentence does not. Inside `command` it matches the value's words as
   consecutive arguments the shell would pass, so a comment or a quoted text
-  that names a command does not run it. An argument that is a path or an API
+  that names a command does not run it. The script of `sh -c`, `eval` or a
+  here-document a shell reads is followed; one quoted for `ssh`, or passed to a
+  shell through `echo` or a here-string, is not. An argument that is a path or an API
   route also carries a value that is a whole segment of it. An unquoted
   mention, such as `echo pnpm smoke:live`, still matches. `suffix` lets a field
   or array element continue the value after that separator, such as an image's

@@ -94,7 +94,8 @@ function fieldCarries(field: unknown, value: string): boolean {
 // unquoted # at the start of a word comments out the rest of its line, and
 // unquoted control and redirection operators end a word. The shell runs a
 // substitution inside double quotes too, so its words are read apart. A
-// here-document is text, unless a shell reads it.
+// here-document is text, unless a shell reads it, and the shell runs the
+// substitutions in one whose delimiter is unquoted.
 const operatorBoundary = "\u0000";
 interface CommandWords { own: string[]; substituted: string[] }
 const shellWords = (command: string): CommandWords => readWords(command, 0, false);
@@ -102,24 +103,30 @@ const shellWords = (command: string): CommandWords => readWords(command, 0, fals
 // Reads the words from FROM on, up to the parenthesis that closes a
 // substitution when INSIDE one. `end` is that parenthesis, or -1 when a quote or
 // the substitution never closes: the shell runs only the lines before that one.
-function readWords(command: string, from: number, inside: boolean): CommandWords & { end: number } {
+// QUOTE starts it inside a quote, or as "text" for a here-document's body.
+function readWords(command: string, from: number, inside: boolean, quote = ""): CommandWords & { end: number } {
   const own: string[] = [];
   const substituted: string[] = [];
-  const heredocs: string[] = [];
+  const heredocs: Array<{ delimiter: string; quoted: boolean; indented: boolean; pipeline: string[][]; at: number }> = [];
+  // The words of each command in the current pipeline, without its redirections.
+  let pipeline: string[][] = [[]];
+  let redirected = false;
   let whole = { own: 0, substituted: 0 };
   let word: string | undefined;
-  let quote = "";
   let depth = 0;
   const cut = () => ({ own: own.slice(0, whole.own), substituted: substituted.slice(0, whole.substituted), end: -1 });
   const endWord = () => {
-    if (word !== undefined) own.push(word);
+    if (word === undefined) return;
+    own.push(word);
+    if (!redirected) pipeline.at(-1)!.push(word);
+    redirected = false;
     word = undefined;
   };
   for (let index = from; index < command.length; index += 1) {
     const char = command[index]!;
     const next = command[index + 1];
     // Inside double quotes a backslash escapes only these; elsewhere it stays.
-    if (char === "\\" && next !== undefined && (quote === "" || (quote === '"' && '$`"\\\n'.includes(next)))) {
+    if (char === "\\" && next !== undefined && (quote === "" || (quote !== "'" && '$`"\\\n'.includes(next)))) {
       index += 1;
       if (next !== "\n") word = (word ?? "") + next;
     } else if (quote !== "'" && (char === "`" || (char === "$" && next === "("))) {
@@ -140,22 +147,42 @@ function readWords(command: string, from: number, inside: boolean): CommandWords
       endWord();
       return { own, substituted, end: index };
     } else if (/[\s;&|<>()]/.test(char)) {
+      const redirects = char === "<" || char === ">";
+      // `2>` names a descriptor, not an argument.
+      if (redirects && /^\d+$/.test(word ?? "")) redirected = true;
       endWord();
       if (char === "(") depth += 1;
       else if (char === ")") depth -= 1;
-      const heredoc = char === "<" ? /^<<-?[ \t]*(['"]?)([A-Za-z_][\w-]*)\1/.exec(command.slice(index, index + 200)) : null;
+      const heredoc = char === "<" ? /^<<(-?)[ \t]*((?:\\.|'[^'\n]*'|"[^"\n]*"|[^\s;&|<>()'"\\])+)/.exec(command.slice(index, index + 200)) : null;
       if (heredoc) {
-        heredocs.push(heredoc[2]!);
+        const delimiter = heredoc[2]!.replace(/['"\\]/g, "");
+        heredocs.push({ delimiter, quoted: delimiter !== heredoc[2], indented: heredoc[1] === "-", pipeline, at: pipeline.length - 1 });
         index += heredoc[0].length - 1;
         continue;
       }
+      if (redirects) redirected = true;
+      // `<<<` gives a word as input and starts no here-document.
+      if (command.startsWith("<<<", index)) index += 2;
+      // In `2>&1`, `&>log` and `|&` the & ends no command.
+      else if (char === "|" && next !== "|" && command[index - 1] !== "|") pipeline.push([]);
+      else if (!/[ \t]/.test(char) && !(char === "&" && (/[<>|]/.test(command[index - 1] ?? "") || next === ">"))) {
+        pipeline = [[]];
+        redirected = false;
+      }
       if (char === "\n")
-        for (const delimiter of heredocs.splice(0)) {
-          const body = new RegExp(`^([\\s\\S]*?)^[\\t]*${delimiter}$`, "m").exec(command.slice(index + 1));
-          if (!body) continue;
-          if (scriptReader(own.slice(own.lastIndexOf(operatorBoundary) + 1))) own.push(operatorBoundary, ...shellWords(body[1]!).own);
-          index += body[0].length;
-          if (command[index + 1] === "\n") index += 1;
+        for (const { delimiter, quoted, indented, pipeline: commands, at } of heredocs.splice(0)) {
+          const lines = command.slice(index + 1).split("\n");
+          const last = lines.findIndex((line) => (indented ? line.replace(/^\t+/, "") : line) === delimiter);
+          if (last < 0) continue;
+          const body = lines.slice(0, last).join("\n");
+          if (!quoted) substituted.push(...readWords(body, 0, false, "text").substituted);
+          // Its own command may read it as a script, or one that command is piped into.
+          if (commands.slice(at).some(readsScript)) {
+            const script = shellWords(body);
+            own.push(operatorBoundary, ...script.own);
+            substituted.push(...script.substituted);
+          }
+          index += lines.slice(0, last + 1).join("\n").length + (last + 1 < lines.length ? 1 : 0);
         }
       // An operator or a new line is kept as a boundary, so the word after it is no flag's value.
       if (char === "\n" || !/\s/.test(char)) own.push(operatorBoundary);
@@ -165,17 +192,31 @@ function readWords(command: string, from: number, inside: boolean): CommandWords
       index = end < 0 ? command.length : end - 1;
     } else word = (word ?? "") + char;
   }
-  if (quote || inside) return cut();
+  if ((quote && quote !== "text") || inside) return cut();
   endWord();
   return { own, substituted, end: command.length };
 }
 
 const shells = new Set(["sh", "bash", "zsh", "dash"]);
 const isShell = (word: string) => shells.has(word.slice(word.lastIndexOf("/") + 1));
+// The options of the shell a command starts: whether `-c` or `-s` is among
+// them, and where they end.
+function shellOptions(words: string[]): { command: boolean; input: boolean; end: number } | undefined {
+  let end = words.findIndex(isShell) + 1;
+  if (end === 0) return undefined;
+  const options = { command: false, input: false };
+  for (; /^[-+]/.test(words[end] ?? ""); end += 1) {
+    if (/^-[a-z]*c[a-z]*$/i.test(words[end]!)) options.command = true;
+    if (/^-[a-z]*s[a-z]*$/i.test(words[end]!)) options.input = true;
+    // These options take the next word: `bash -euo pipefail -c '…'`.
+    if (/^[-+][a-z]*o$|^--(rcfile|init-file)$/i.test(words[end]!)) end += 1;
+  }
+  return { ...options, end };
+}
 // A command that reads its script from its input: a shell given no script or file.
-const scriptReader = (words: string[]) => {
-  const at = words.findIndex(isShell);
-  return at >= 0 && words.slice(at + 1).every((word) => /^[-+]/.test(word));
+const readsScript = (words: string[]) => {
+  const options = shellOptions(words);
+  return !!options && !options.command && (options.input || options.end >= words.length);
 };
 // Words that may stand before a command's own first word.
 const leading = /^(?:\w+=.*|!|\{|if|then|elif|else|while|until|do|time|command|builtin)$/s;
@@ -185,15 +226,8 @@ const leading = /^(?:\w+=.*|!|\{|if|then|elif|else|while|until|do|time|command|b
 function scriptIndex(words: string[]): number {
   const first = words.findIndex((word) => !leading.test(word));
   if (words[first] === "eval") return first + 1 < words.length ? first + 1 : -1;
-  let at = words.findIndex(isShell);
-  if (at < 0) return -1;
-  let runsScript = false;
-  for (at += 1; /^[-+]/.test(words[at] ?? ""); at += 1) {
-    if (/^-[a-z]*c[a-z]*$/i.test(words[at]!)) runsScript = true;
-    // These options take the next word: `bash -euo pipefail -c '…'`.
-    if (/^[-+][a-z]*o$|^--(rcfile|init-file)$/i.test(words[at]!)) at += 1;
-  }
-  return runsScript && at < words.length ? at : -1;
+  const options = shellOptions(words);
+  return options?.command && options.end < words.length ? options.end : -1;
 }
 
 // The arguments of a command line, or of an argument list, as flat lists with a

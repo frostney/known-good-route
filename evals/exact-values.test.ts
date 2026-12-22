@@ -195,6 +195,8 @@ test("a command carries only what it runs", () => {
     // A here-document or a quote that never closes hides only itself, and a quoted parenthesis closes no substitution.
     "git commit -F - <<'EOF'\nWe didn't run it\nEOF\npnpm verify:signup", "git commit -m \"$(cat <<'EOF'\nWe didn't (yet)\nEOF\n)\" && pnpm verify:signup",
     "pnpm verify:signup\necho don't", 'x $( echo ")" ; pnpm verify:signup )', "bash <<'EOF'\npnpm verify:signup\nEOF",
+    "bash <<'EOF' 2>&1 | tee log\npnpm verify:signup\nEOF", "bash -euo pipefail 2>log <<EOF\npnpm verify:signup\nEOF", "bash -s -- arg <<EOF\npnpm verify:signup\nEOF", "cat <<'EOF' | bash\npnpm verify:signup\nEOF",
+    "cat <<\\EOF\nit's\nEOF\npnpm verify:signup", "cat <<E'OF'.txt\nit's\nEOF.txt\npnpm verify:signup", "cat <<EOF\nit's $(pnpm verify:signup)\nEOF", "cat <<< 'it'\npnpm verify:signup",
     'if true; then eval "pnpm verify:signup"; fi', ["make", "pnpm verify:signup"],
     ["bash", "-c", "pnpm verify:signup"], ["bash", "-euo", "pipefail", "-c", "cd app && pnpm verify:signup"], ["pnpm", "run", "--script=verify:signup"],
   ])
@@ -202,6 +204,7 @@ test("a command carries only what it runs", () => {
   for (const command of [
     "pnpm check # not pnpm verify:signup", 'pnpm check; echo "pnpm verify:signup is skipped"', "echo '$(pnpm verify:signup)'", "pnpm verify:signup-form",
     "git commit -F - <<'EOF'\npnpm verify:signup is skipped\nEOF", 'gh pr comment 5 --body "$(cat <<EOF\npnpm verify:signup is skipped\nEOF\n)"', "pnpm check\necho 'pnpm\npnpm verify:signup",
+    "cat <<'EOF' > run.sh && bash other.sh\npnpm verify:signup\nEOF", "cat <<'EOF'\n$(pnpm verify:signup)\nEOF", "bash run.sh <<EOF 2>&1\npnpm verify:signup\nEOF",
     "grep -c 'pnpm verify:signup' log.txt", "bash scripts/note.sh -c 'pnpm verify:signup'", "bash -o pipefail scripts/note.sh 'pnpm verify:signup'", "git -c 'note=pnpm verify:signup' status", ["git", "commit", "-m", "skip pnpm verify:signup"], undefined,
   ])
     expect({ command, runs: runs(command, "pnpm verify:signup is skipped") }).toEqual({ command, runs: false });
