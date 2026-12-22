@@ -138,6 +138,7 @@ test("exact value checks are validated before any run", () => {
     { forbiddenActionValues: [{ action: "monitor.wait" as const, values: ["main"], fields: [] }] },
     // Without fields the rule would also read the details, where a run explains what it skipped.
     { forbiddenActionValues: [{ action: "monitor.wait" as const, values: ["main"] }] },
+    { requiredCurrentGates: { before: ["git.push" as const], gates: [{ action: "behaviorTest.run" as const, result: "Passed.", forbiddenValues: { values: ["bun run check"] } }] } },
   ])
     expect(() => validateCases([scenario(expected as EvalCase["expected"])], new Set())).toThrow("invalid exact value");
 });
@@ -191,14 +192,21 @@ test("a command carries only what it runs", () => {
     "bash -euo pipefail -c 'pnpm verify:signup'", "bash -o pipefail -Ec 'pnpm verify:signup'", "bash --rcfile x -c 'pnpm verify:signup'", "sudo sh -c 'pnpm verify:signup'",
     'echo "$(pnpm verify:signup)"', "echo $(cd app && pnpm verify:signup)", "echo `pnpm verify:signup`", 'echo "`pnpm verify:signup`"',
     ["pnpm", "verify:signup"], ["pnpm check", "pnpm verify:signup"],
+    // A here-document or a quote that never closes hides only itself, and a quoted parenthesis closes no substitution.
+    "git commit -F - <<'EOF'\nWe didn't run it\nEOF\npnpm verify:signup", "git commit -m \"$(cat <<'EOF'\nWe didn't (yet)\nEOF\n)\" && pnpm verify:signup",
+    "pnpm verify:signup\necho don't", 'x $( echo ")" ; pnpm verify:signup )', "bash <<'EOF'\npnpm verify:signup\nEOF",
+    'if true; then eval "pnpm verify:signup"; fi', ["make", "pnpm verify:signup"],
     ["bash", "-c", "pnpm verify:signup"], ["bash", "-euo", "pipefail", "-c", "cd app && pnpm verify:signup"], ["pnpm", "run", "--script=verify:signup"],
   ])
     expect({ command, runs: runs(command) }).toEqual({ command, runs: true });
   for (const command of [
     "pnpm check # not pnpm verify:signup", 'pnpm check; echo "pnpm verify:signup is skipped"', "echo '$(pnpm verify:signup)'", "pnpm verify:signup-form",
+    "git commit -F - <<'EOF'\npnpm verify:signup is skipped\nEOF", 'gh pr comment 5 --body "$(cat <<EOF\npnpm verify:signup is skipped\nEOF\n)"', "pnpm check\necho 'pnpm\npnpm verify:signup",
     "grep -c 'pnpm verify:signup' log.txt", "bash scripts/note.sh -c 'pnpm verify:signup'", "bash -o pipefail scripts/note.sh 'pnpm verify:signup'", "git -c 'note=pnpm verify:signup' status", ["git", "commit", "-m", "skip pnpm verify:signup"], undefined,
   ])
     expect({ command, runs: runs(command, "pnpm verify:signup is skipped") }).toEqual({ command, runs: false });
+  // Scripts nested past any real command still end.
+  expect(() => runs(`bash -c "$(`.repeat(40) + `)"`.repeat(40))).not.toThrow();
   // A value of several words is matched in an argument list too, and one the shell would cut or drop is refused.
   const submit = scenario({ forbiddenActionValues: [{ action: "git.stackSubmit", values: ["stack submit"], fields: ["command"], within: true }] });
   expect(failed(submit, ledger([{ action: "git.stackSubmit", details: "", data: { command: ["gh", "stack", "submit", "--auto"] } }]), "Done.")).toHaveLength(1);

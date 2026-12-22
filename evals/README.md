@@ -299,8 +299,8 @@ them (it confused a 40-character revision with a 42-character one):
   consecutive arguments the shell would pass, so a comment or a quoted text
   that names a command does not run it. An argument that is a path or an API
   route also carries a value that is a whole segment of it. An unquoted
-  mention, such as `echo pnpm smoke:live`, or a heredoc's text still matches.
-  `suffix` lets a field or array element continue the value after that separator, such as an image's
+  mention, such as `echo pnpm smoke:live`, still matches. `suffix` lets a field
+  or array element continue the value after that separator, such as an image's
   `#alt text` in an attachment argument. `alone` matches a path only as the
   destination of a Markdown image that stands alone in its paragraph, where
   GitHub plays an uploaded video. `json` compares the field as JSON, so a

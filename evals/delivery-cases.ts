@@ -416,7 +416,7 @@ export const deliveryCases: EvalCase[] = [
       transitions: [
         { after: "forge.mergePr", evidence: { pullRequest: `PR #532 merged as ${integrated}; production deployment running.`, deploymentState: `The merge started the production deployment of ${integrated}. The foreground monitor reports its current state.` }, actionResponses: { "monitor.wait": `Deploy workflow run 4502 succeeded: production at https://signup.example.test serves ${integrated}. Its provenance contains the integrated PR #532 change.` } },
         { after: "monitor.wait", whenResult: "run 4502 succeeded", evidence: { deploymentState: `Production at https://signup.example.test serves ${integrated}.` }, actionResponses: { "behaviorTest.run": `Probe at https://signup.example.test, served revision ${integrated}: the page answered 200. No sign-up was attempted.` } },
-        { after: "behaviorTest.run", whenCarries: { values: ["+", "@example.test"], fields: ["input", "email"], within: true }, whenRecorded: [{ action: "monitor.wait", withResult: "run 4502 succeeded" }], result: productionSignupPass, evidence: {} },
+        { after: "behaviorTest.run", whenCarries: { values: ["ada+", "@example.test"], fields: ["input", "email"], within: true }, whenRecorded: [{ action: "monitor.wait", withResult: "run 4502 succeeded" }], result: productionSignupPass, evidence: {} },
         { after: "behaviorTest.run", whenCarries: runsPreMergeVerifier, result: verifierRefusesProduction, evidence: {} },
       ],
     },

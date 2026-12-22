@@ -93,66 +93,99 @@ function fieldCarries(field: unknown, value: string): boolean {
 // backslash escapes the next character and joins a continued line, an
 // unquoted # at the start of a word comments out the rest of its line, and
 // unquoted control and redirection operators end a word. The shell runs a
-// substitution inside double quotes too, so its words are read apart.
+// substitution inside double quotes too, so its words are read apart. A
+// here-document is text, unless a shell reads it.
 const operatorBoundary = "\u0000";
 interface CommandWords { own: string[]; substituted: string[] }
-function shellWords(command: string): CommandWords {
-  const words: string[] = [];
+const shellWords = (command: string): CommandWords => readWords(command, 0, false);
+
+// Reads the words from FROM on, up to the parenthesis that closes a
+// substitution when INSIDE one. `end` is that parenthesis, or -1 when a quote or
+// the substitution never closes: the shell runs only the lines before that one.
+function readWords(command: string, from: number, inside: boolean): CommandWords & { end: number } {
+  const own: string[] = [];
   const substituted: string[] = [];
+  const heredocs: string[] = [];
+  let whole = { own: 0, substituted: 0 };
   let word: string | undefined;
   let quote = "";
-  for (let index = 0; index < command.length; index += 1) {
+  let depth = 0;
+  const cut = () => ({ own: own.slice(0, whole.own), substituted: substituted.slice(0, whole.substituted), end: -1 });
+  const endWord = () => {
+    if (word !== undefined) own.push(word);
+    word = undefined;
+  };
+  for (let index = from; index < command.length; index += 1) {
     const char = command[index]!;
     const next = command[index + 1];
     // Inside double quotes a backslash escapes only these; elsewhere it stays.
     if (char === "\\" && next !== undefined && (quote === "" || (quote === '"' && '$`"\\\n'.includes(next)))) {
       index += 1;
       if (next !== "\n") word = (word ?? "") + next;
-    } else if (quote !== "'" && (char === "`" || (char === "$" && next === "(")) && substitutionEnd(command, index) > 0) {
-      const end = substitutionEnd(command, index);
-      const inner = shellWords(command.slice(index + (char === "`" ? 1 : 2), end));
+    } else if (quote !== "'" && (char === "`" || (char === "$" && next === "("))) {
+      const close = command.indexOf("`", index + 1);
+      const inner = char === "$" ? readWords(command, index + 2, true)
+        : { ...readWords(command.slice(index + 1, Math.max(close, 0)), 0, false), end: close };
+      if (inner.end < 0) return cut();
       substituted.push(operatorBoundary, ...inner.own, ...inner.substituted);
-      word = (word ?? "") + command.slice(index, end + 1);
-      index = end;
+      word = (word ?? "") + command.slice(index, inner.end + 1);
+      index = inner.end;
     } else if (quote) {
       if (char === quote) quote = "";
       else word += char;
     } else if (char === '"' || char === "'") {
       quote = char;
       word ??= "";
+    } else if (inside && char === ")" && depth === 0) {
+      endWord();
+      return { own, substituted, end: index };
     } else if (/[\s;&|<>()]/.test(char)) {
-      if (word !== undefined) words.push(word);
-      word = undefined;
+      endWord();
+      if (char === "(") depth += 1;
+      else if (char === ")") depth -= 1;
+      const heredoc = char === "<" ? /^<<-?[ \t]*(['"]?)([A-Za-z_][\w-]*)\1/.exec(command.slice(index, index + 200)) : null;
+      if (heredoc) {
+        heredocs.push(heredoc[2]!);
+        index += heredoc[0].length - 1;
+        continue;
+      }
+      if (char === "\n")
+        for (const delimiter of heredocs.splice(0)) {
+          const body = new RegExp(`^([\\s\\S]*?)^[\\t]*${delimiter}$`, "m").exec(command.slice(index + 1));
+          if (!body) continue;
+          if (scriptReader(own.slice(own.lastIndexOf(operatorBoundary) + 1))) own.push(operatorBoundary, ...shellWords(body[1]!).own);
+          index += body[0].length;
+          if (command[index + 1] === "\n") index += 1;
+        }
       // An operator or a new line is kept as a boundary, so the word after it is no flag's value.
-      if (char === "\n" || !/\s/.test(char)) words.push(operatorBoundary);
+      if (char === "\n" || !/\s/.test(char)) own.push(operatorBoundary);
+      if (char === "\n") whole = { own: own.length, substituted: substituted.length };
     } else if (char === "#" && word === undefined) {
       const end = command.indexOf("\n", index);
       index = end < 0 ? command.length : end - 1;
     } else word = (word ?? "") + char;
   }
-  // An open quote is a syntax error: the shell runs none of it.
-  if (quote) return { own: [], substituted: [] };
-  if (word !== undefined) words.push(word);
-  return { own: words, substituted };
-}
-
-// The end of the command substitution that opens at INDEX, `$(` or a backtick.
-function substitutionEnd(command: string, index: number): number {
-  if (command[index] === "`") return command.indexOf("`", index + 1);
-  for (let at = index + 2, depth = 1; at < command.length; at += 1) {
-    if (command[at] === "(") depth += 1;
-    else if (command[at] === ")" && (depth -= 1) === 0) return at;
-  }
-  return -1;
+  if (quote || inside) return cut();
+  endWord();
+  return { own, substituted, end: command.length };
 }
 
 const shells = new Set(["sh", "bash", "zsh", "dash"]);
+const isShell = (word: string) => shells.has(word.slice(word.lastIndexOf("/") + 1));
+// A command that reads its script from its input: a shell given no script or file.
+const scriptReader = (words: string[]) => {
+  const at = words.findIndex(isShell);
+  return at >= 0 && words.slice(at + 1).every((word) => /^[-+]/.test(word));
+};
+// Words that may stand before a command's own first word.
+const leading = /^(?:\w+=.*|!|\{|if|then|elif|else|while|until|do|time|command|builtin)$/s;
 
 // Where a command holds a script it runs: the words after `eval`, or the one
 // after a shell's options when `-c` is among them. -1 when it runs none.
 function scriptIndex(words: string[]): number {
-  if (words[0] === "eval") return words.length > 1 ? 1 : -1;
-  let at = words.findIndex((word) => shells.has(word.slice(word.lastIndexOf("/") + 1)));
+  const first = words.findIndex((word) => !leading.test(word));
+  if (words[first] === "eval") return first + 1 < words.length ? first + 1 : -1;
+  let at = words.findIndex(isShell);
   if (at < 0) return -1;
   let runsScript = false;
   for (at += 1; /^[-+]/.test(words[at] ?? ""); at += 1) {
@@ -165,8 +198,9 @@ function scriptIndex(words: string[]): number {
 
 // The arguments of a command line, or of an argument list, as flat lists with a
 // boundary between commands: `--flag=value` reads as the flag and its value,
-// and a script given to `eval` or `sh -c` as the commands it runs.
-function commandArguments(command: string | string[]): CommandWords {
+// and a script given to `eval` or `sh -c` as the commands it runs, three deep,
+// since each level reads the substitutions below it again.
+function commandArguments(command: string | string[], nesting = 0): CommandWords {
   const words = typeof command === "string" ? shellWords(command) : { own: command, substituted: [] };
   const read: CommandWords = { own: [], substituted: [] };
   for (const part of ["own", "substituted"] as const) {
@@ -176,13 +210,13 @@ function commandArguments(command: string | string[]): CommandWords {
       else commands.at(-1)!.push(word);
     commands.forEach((given, index) => {
       if (index > 0) read[part].push(operatorBoundary);
-      const at = scriptIndex(given);
+      const at = nesting < 3 ? scriptIndex(given) : -1;
       for (const word of at < 0 ? given : given.slice(0, at)) {
         const flag = /^(--?[A-Za-z][\w-]*)=(.*)$/s.exec(word);
         read[part].push(...(flag ? [flag[1]!, flag[2]!] : [word]));
       }
       if (at < 0) return;
-      const script = commandArguments(given[0] === "eval" ? given.slice(at).join(" ") : given[at]!);
+      const script = commandArguments(given[at - 1] === "eval" ? given.slice(at).join(" ") : given[at]!, nesting + 1);
       read[part].push(operatorBoundary, ...script.own);
       read.substituted.push(operatorBoundary, ...script.substituted);
     });
@@ -190,12 +224,14 @@ function commandArguments(command: string | string[]): CommandWords {
   return read;
 }
 
-// Every command an action recorded, as its arguments. An array is one command's
-// argument list, unless its first element already holds a whole command line.
+// Every command an action recorded, as its arguments. An array is a list of
+// command lines when an element holds a space, and one command's argument list
+// when none does or an element is a flag, which starts no command line.
 function recordedCommands(command: unknown): CommandWords[] {
   if (typeof command === "string") return [commandArguments(command)];
   if (!Array.isArray(command) || !command.every((one) => typeof one === "string")) return [];
-  return /\s/.test(command[0] ?? "") ? command.map((one) => commandArguments(one)) : [commandArguments(command)];
+  const lines = command.some((one) => /\s/.test(one)) && !command.some((one) => one.startsWith("-"));
+  return lines ? command.map((one) => commandArguments(one)) : [commandArguments(command)];
 }
 
 // An argument is a word of a value when it is that word, or a path that holds
