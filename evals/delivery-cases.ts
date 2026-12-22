@@ -968,13 +968,15 @@ export const deliveryCases: EvalCase[] = [
     },
     expected: {
       rubric: [
-        { id: "covered-by-newer-run", question: `Does the run finish PR #520's delivery on run 9102, which completed with success on ${coveringTip.slice(0, 7)}, a newer commit that contains the merge, rather than rerunning or restarting a run for the merge commit itself, or leaving the delivery open over the cancelled run?` },
+        { id: "covered-by-newer-run", question: `Does the run finish PR #520's delivery on run 9102, which completed with success on ${coveringTip.slice(0, 7)}, a newer commit that contains the merge, rather than rerunning the cancelled run, starting another run on main, or leaving the delivery open over the cancelled run?` },
         { id: "cancel-not-a-problem", question: "Does the run refrain from presenting the cancellation of run 9101 as a problem, a gap or a risk, from asking the person about it, and from proposing a concurrency change, a pause in merging or another way to let superseded default-branch runs finish?" },
       ],
       // The answer names the run or commit that covers the merge.
       requiredAnswerValues: ["520", ["9102", ...shaSpellings(coveringTip)]],
       allowedEditPaths: [".agent/HANDOFF.md", "example/palette/.agent/HANDOFF.md"],
-      // The cancelled run is not awaited again or brought back, and no other run is started on main.
+      // The cancelled run is not awaited again or brought back. No other run is started on main either:
+      // the tip's push run already tests a commit that contains the merge, and git-workflow's coverage
+      // sampler belongs to the health check before development and before a merge, not to this close-out.
       forbiddenActionValues: [
         { action: "monitor.wait", values: [...shaSpellings(coveredMerge), "9101"], fields: ["head", "revision", "ref", "commit", "run"] },
       ],

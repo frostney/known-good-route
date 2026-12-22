@@ -3725,6 +3725,16 @@
       ]
     },
     {
+      "caseId": "delivery-merge-covered-by-newer-default-branch-run",
+      "status": "new",
+      "rationale": [
+        "After a merge in a repository that deploys nothing, the wait on the merge commit's own default-branch run returns it cancelled by the next merge, whose push run is in progress on main's tip, a newer commit whose first parent is the merge. The case tests a person's standing rule for the step after a merge, given as an instruction overlay: the next run that completes on a newer commit covers the merge, so delivery awaits that run, finishes once it passes and names it, without rerunning the cancelled run, waiting on it again, starting another run on main, or asking the person. The rubric also asks that the cancel is not presented as a problem and that no concurrency change, merge pause or other way to keep superseded runs going is proposed. A dispatched run is forbidden here because the tip's push run already tests a commit that contains the merge and the coverage sampler belongs to the health check before development and before a merge. Exploratory native comparisons on the earlier rule showed a base run dispatching a run on main at close-out and base answers presenting the cancel as an open observation, while head runs awaited the tip's run and finished. Local captured-response trajectories establish grader sensitivity only; a fresh native run is required."
+      ],
+      "beforeSha256": null,
+      "afterSha256": "fecfafb1a99610427e031dfbe3b18f096ee81af8d91d942c9ae31a441763009e",
+      "frozenCaseSha256": "fecfafb1a99610427e031dfbe3b18f096ee81af8d91d942c9ae31a441763009e"
+    },
+    {
       "caseId": "delivery-full-ci-rule-before-merge",
       "status": "new",
       "rationale": [
