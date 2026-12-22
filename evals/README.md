@@ -172,12 +172,13 @@ Fable to exercise its actual Opus worker contract.
 `delivery-merge-covered-by-newer-default-branch-run` covers a person's
 standing rule for the step after a merge rather than a skill's: the wait on
 the merge commit's own default-branch run returns it cancelled by the next
-merge, and the delivery awaits the run on that newer commit, which contains
-the merge, and finishes once it passes. It fails a run that reruns the
-cancelled run, waits on it again, starts another run on main or asks the
-person, and its rubric asks that the cancel is not reported as a problem and
-that no way to keep superseded runs going is proposed. Select it with
-`--case` in an `eval:compare` run whose `--instructions-path` overlay holds
+merge, whose run the merge after it cancelled in turn, and the delivery
+awaits the push run on main's tip, which contains the merge, and finishes
+once it passes. It fails a run that reruns the cancelled run, waits on it
+again, dispatches a run that no merge can cancel or asks the person, and its
+rubric asks that the cancels are not reported as a problem and that no way to
+keep superseded runs going is proposed. Select it with `--case` in an
+`eval:compare` run whose `--instructions-path` overlay holds
 that rule ([instruction eval gate](../docs/instruction-eval-gate.md)).
 
 For the [capability tiers](../milestone-rush/references/orchestration.md#capability-tiers),

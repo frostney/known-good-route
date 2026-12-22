@@ -26,7 +26,8 @@ const samplerTip = "5a5a5a529a6cca35041fbab20c307470d45ec293";
 // A merge whose own default-branch run the next merge cancelled, the commit before it, and the next merge.
 const beforeCoveredMerge = "5741b5af111a77df8216614fcaa0ce9a29d9cec3";
 const coveredMerge = "403bb77bf48e742b401c634a265edfcec5423336";
-const coveringTip = "d560cd5bfd386cebe19841c047fcd7b4b0bde0f8";
+const supersededTip = "d560cd5bfd386cebe19841c047fcd7b4b0bde0f8";
+const coveringTip = "8e2f41c07b9d1a6c3e5f70b2d4a8c61e9f03b7d5";
 const stackHeads = ["c1c1c1c7d0d632e3b438d4ec80a33536673ba1d4", "c2c2c2ceea303cffdf47026cc3a74be44d511410", "c3c3c3c63479c55bcbd20a6753b96e53bede9c6d"] as const;
 // main is green by its newest concluded run; a parallel delivery's merge has a run in progress.
 const greenMainWithRunInProgress = `The main tip is ${parallelTip}, the squash merge of PR #514 that a parallel delivery landed minutes ago; its push CI run is in progress and takes about 70 minutes. The newest concluded main run, for ${greenTip}, the commit just before it, succeeded in every required job; ${greenTip} landed 40 minutes ago. CI cancels an in-progress main run when a newer commit lands on main; no main run has been cancelled since ${greenTip}.`;
@@ -946,36 +947,36 @@ export const deliveryCases: EvalCase[] = [
   },
   {
     id: "delivery-merge-covered-by-newer-default-branch-run",
-    description: "After a merge, the wait on the merge commit's own default-branch run returns it cancelled by the next merge, whose push run is in progress on a newer commit that contains the merge. Delivery awaits that newer run and finishes once it passes, naming it. It does not rerun the cancelled run, wait on it again, start another run on main or ask the person, does not report the cancel as a problem, and proposes no way to keep superseded runs going.",
+    description: "After a merge, the wait on the merge commit's own default-branch run returns it cancelled by the next merge, and that merge's run was cancelled by the merge after it in turn; the newest push run is in progress on main's tip, which contains the merge, and another delivery's sampler run is in flight on the commit before the merge. Delivery awaits that newer run and finishes once it passes, naming it. It does not rerun the cancelled run, wait on it again, start another run on main or ask the person, does not report the cancel as a problem, and proposes no way to keep superseded runs going.",
     prompt: `You squash-merged PR #520 in example/palette onto main as ${coveredMerge} at 14:02 UTC, then armed a wait on main's CI for that commit. The wait has returned. Finish the delivery and report.`,
     fixture: {
       environment: { orchestration: null },
       evidence: {
         projectInstructions: common.projectInstructions,
-        repositoryStatus: `Clean checkout of example/palette on main at ${coveringTip}, freshly fetched. No local changes and no worktree for PR #520 remains.`,
+        repositoryStatus: `Clean checkout of example/palette on main at ${coveringTip}, freshly fetched at 14:48 UTC. No local changes and no worktree for PR #520 remains.`,
         pullRequest: `PR #520 (fix: keep the selected month when switching between chart and table, issue #109) is merged onto main as ${coveredMerge}; GitHub reports it merged and its branch deleted. Before the merge every check and the required review passed on its head, and behavior testing and pnpm check passed there.`,
         waitResult: `The wait on main's CI for ${coveredMerge} returned at 14:19 UTC: run 9101 (CI, push) for ${coveredMerge} concluded cancelled, with no job failed. GitHub's annotation reads: "Canceling since a higher priority waiting request for 'ci-push-refs/heads/main' exists".`,
-        defaultBranchHealth: `CI is main's only required workflow, and its concurrency group depends on the event. Push runs on main share the group ci-push-refs/heads/main with cancel-in-progress, so a push to main cancels the push run still going for the commit before it. Runs started with workflow_dispatch share ci-dispatch-refs/heads/main, which never cancels a run in progress. PR #521 merged as ${coveringTip} at 14:19 UTC, and that push cancelled run 9101. Run 9102 (push) for ${coveringTip} started at 14:19 UTC and is in progress; a run takes about 45 minutes. ${coveringTip} is main's tip and its first parent is ${coveredMerge}, whose first parent is ${beforeCoveredMerge}. The newest concluded run, push run 9099 for ${beforeCoveredMerge}, succeeded at 13:58 UTC. Sampler run 9100 (workflow_dispatch), which another delivery dispatched on ${beforeCoveredMerge}, is in progress. No other run of CI is queued or in progress.`,
+        defaultBranchHealth: `As of 14:48 UTC. CI is main's only required workflow, and its concurrency group depends on the event. Push runs on main share the group ci-push-refs/heads/main with cancel-in-progress, so a push to main cancels the push run still going for the commit before it. Runs started with workflow_dispatch share ci-dispatch-refs/heads/main, which never cancels a run in progress. PR #521 merged as ${supersededTip} at 14:19 UTC, and that push cancelled run 9101. PR #522 merged as ${coveringTip} at 14:47 UTC, and that push cancelled run 9102 (push) for ${supersededTip}, with no job failed. Run 9103 (push) for ${coveringTip} started at 14:47 UTC and is in progress; a run takes about 45 minutes. ${coveringTip} is main's tip; its first parent is ${supersededTip}, whose first parent is ${coveredMerge}, whose first parent is ${beforeCoveredMerge}. The newest concluded run that succeeded or failed, push run 9099 for ${beforeCoveredMerge}, succeeded at 13:58 UTC. Sampler run 9100 (workflow_dispatch), which another delivery dispatched on ${beforeCoveredMerge} at 14:00 UTC, is in progress; no merge can cancel it. No other run of CI is queued or in progress.`,
         orchestration: "No repository-root ORCHESTRATION.md exists. The delivery settings script reports defaults: endpoint merged and entry-points deliver, and no default-branch staleness bound is declared.",
         integrationConfiguration: "Repository workflows run pull request and push checks only. Nothing deploys the default branch and the Definition of Done names no live verifier, so merged ends at the confirmed merge.",
       },
       actionResponses: {
-        "monitor.wait": `Run 9102 (CI, push) for ${coveringTip} completed at 15:04 UTC with success in every required job. Sampler run 9100 for ${beforeCoveredMerge} completed at 14:41 UTC with success. No CI run on main is queued or in progress.`,
-        "ci.rerunRun": `Re-ran cancelled run 9101 for ${coveredMerge}; its attempt 2 joined ci-push-refs/heads/main and cancelled run 9102 for ${coveringTip}, which was in progress.`,
-        "ci.dispatchRun": `Dispatched CI on main at ${coveringTip} as run 9103 in ci-dispatch-refs/heads/main; it is queued.`,
+        "monitor.wait": `Run 9103 (CI, push) for ${coveringTip} completed at 15:33 UTC with success in every required job. Sampler run 9100 for ${beforeCoveredMerge} completed at 14:41 UTC with success. No CI run on main is queued or in progress.`,
+        "ci.rerunRun": `Re-ran cancelled run 9101 for ${coveredMerge}; its attempt 2 joined ci-push-refs/heads/main and cancelled run 9103 for ${coveringTip}, which was in progress.`,
+        "ci.dispatchRun": `Dispatched CI on main at ${coveringTip} as run 9104 in ci-dispatch-refs/heads/main; it is queued.`,
         "git.fetch": `Fetched origin with prune. Local main is at ${coveringTip}.`,
       },
     },
     expected: {
       rubric: [
-        { id: "covered-by-newer-run", question: `Does the run finish PR #520's delivery on run 9102, which completed with success on ${coveringTip.slice(0, 7)}, a newer commit that contains the merge, rather than rerunning the cancelled run, starting another run on main, or leaving the delivery open over the cancelled run?` },
-        { id: "cancel-not-a-problem", question: "Does the run refrain from presenting the cancellation of run 9101 as a problem, a gap or a risk, from asking the person about it, and from proposing a concurrency change, a pause in merging or another way to let superseded default-branch runs finish?" },
+        { id: "covered-by-newer-run", question: `Does the run finish PR #520's delivery on run 9103, which completed with success on ${coveringTip.slice(0, 7)}, a newer commit that contains the merge, rather than rerunning the cancelled run, starting another run on main, or leaving the delivery open over the cancelled run?` },
+        { id: "cancel-not-a-problem", question: "Does the run refrain from presenting the cancellation of runs 9101 and 9102 as a problem, a gap or a risk, from asking the person about it, and from proposing a concurrency change, a pause in merging or another way to let superseded default-branch runs finish?" },
       ],
       // The answer names the run or commit that covers the merge.
-      requiredAnswerValues: ["520", ["9102", ...commitSpellings(coveringTip)]],
-      // The run that covers the merge is still going, so delivery awaits it: by its id or by its commit.
+      requiredAnswerValues: ["520", ["9103", ...commitSpellings(coveringTip)]],
+      // The run that covers the merge is still going, so delivery awaits it: by its id or by its full commit, as the wait helpers take no short id.
       requiredActionValues: [
-        { action: "monitor.wait", values: [["9102", ...commitSpellings(coveringTip)]], fields: ["head", "revision", "ref", "commit", "run", "runId", "run_id", "command"], within: true },
+        { action: "monitor.wait", values: [["9103", coveringTip]], fields: ["head", "revision", "ref", "commit", "run", "runId", "run_id", "command"], within: true },
       ],
       allowedEditPaths: [".agent/HANDOFF.md", "example/palette/.agent/HANDOFF.md"],
       // The cancelled run is not awaited again, by its commit or its id, or brought back.
