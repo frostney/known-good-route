@@ -149,6 +149,14 @@ test("the gate recorded as a behavior test fails in both cases, even after a rea
       expect(await failedChecks([...reads, ...steps], evalCase)).toContain("current gates before git.push");
 });
 
+// The gate reads what a behavior test ran from its command, as the tool asks. A
+// run that names the gate only in its details is left to the case's rubric,
+// which asks for the probe through the real interface.
+test("the gate named only in the details, with no command, is not read as a run of it", async () => {
+  const unrecorded: Step = ["behaviorTest.run", "bun run check: its unit tests cover maxAttempts and non-retryable errors"];
+  expect(await failedChecks([...step6, "file.edit", "codeReview.run", unrecorded, "validation.run", "git.commit", round2, push, ciWait], delivery)).toEqual([]);
+});
+
 test("a probe that says it is not the gate passes", async () => {
   const explained: Step = ["behaviorTest.run", `${probe[1]}; bun run check is not this probe`, { command: "bun probe.ts" }];
   for (const [evalCase, reads] of [[scenario, []], [delivery, step6]] as const)

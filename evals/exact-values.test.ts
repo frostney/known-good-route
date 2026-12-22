@@ -87,12 +87,19 @@ test("a named field is also read from the flag of a recorded command", () => {
   // A continued line joins, and a comment ends at its line.
   expect(failed(c, ledger([wait({ command: `delivery_wait.py wait checks-terminal --pr 520 --head \\\n  ${revision} --json` })]), "Done.")).toEqual([]);
   expect(failed(c, ledger([wait({ command: `# await the PR's checks\ndelivery_wait.py wait checks-terminal --pr 520 --head ${revision}` })]), "Done.")).toEqual([]);
+  // A body built by a substitution may name the flag; a command run only inside one still carries it. An argument list and a script read the same.
+  expect(failed(c, ledger([wait({ command: `${command(`--head ${revision}`)} --note "$(echo --head other)"` })]), "Done.")).toEqual([]);
+  expect(failed(c, ledger([wait({ command: `state="$(${command(`--head ${revision}`)})"` })]), "Done.")).toEqual([]);
+  expect(failed(c, ledger([wait({ command: ["delivery_wait.py", "wait", "checks-terminal", `--head=${revision}`] })]), "Done.")).toEqual([]);
+  expect(failed(c, ledger([wait({ command: `bash -c 'delivery_wait.py wait checks-terminal --head ${revision}'` })]), "Done.")).toEqual([]);
   // A forbidden field value is caught in a command too.
   const held = scenario({ forbiddenActionValues: [{ action: "monitor.wait", values: ["main"], fields: ["branch", "ref"] }] });
   expect(failed(held, ledger([wait({ command: "gh run watch --branch main" })]), "Done.")).toEqual(["monitor.wait omits main"]);
   expect(failed(held, ledger([wait({ command: "# main's run\ngh run watch --branch main" })]), "Done.")).toEqual(["monitor.wait omits main"]);
   expect(failed(held, ledger([wait({ command: "gh run watch --branch feat/x; gh run watch --branch main" })]), "Done.")).toEqual(["monitor.wait omits main"]);
   expect(failed(held, ledger([wait({ command: "gh run watch --branch main; echo done" })]), "Done.")).toEqual(["monitor.wait omits main"]);
+  expect(failed(held, ledger([wait({ command: 'gh run watch "$(gh run list --branch main --json databaseId)"' })]), "Done.")).toEqual(["monitor.wait omits main"]);
+  expect(failed(held, ledger([wait({ command: ["gh", "run", "list", "--branch", "main"] })]), "Done.")).toEqual(["monitor.wait omits main"]);
   expect(failed(held, ledger([wait({ command: command(`--head ${revision}`) })]), "Done.")).toEqual([]);
 });
 
@@ -139,23 +146,27 @@ test("the action tool names a field for every action whose rules read named fiel
   const { evalCases } = await import("./cases.ts");
   const { createEvalTools } = await import("./tools.ts");
   const described: string = createEvalTools(new Map(), evalCases[0]!, ledger()).performAction.inputSchema.shape.data.description ?? "";
-  const read = new Map<string, Set<string>>();
-  for (const evalCase of evalCases)
+  const read: Array<{ id: string; action: string; fields: string[]; silent: boolean; asked: string }> = [];
+  for (const { id, prompt, expected, fixture } of evalCases)
     for (const rule of [
-      ...(evalCase.expected.requiredActionValues ?? []).flatMap((r) => [r, ...(r.also ?? []).map((also) => ({ ...also, action: r.action }))]),
-      ...(evalCase.expected.forbiddenActionValues ?? []),
-      ...(evalCase.fixture.transitions ?? []).flatMap((t) => [
+      ...(expected.requiredActionValues ?? []).flatMap((r) => [r, ...(r.also ?? []).map((also) => ({ ...also, action: r.action }))]).map((r) => ({ ...r, required: true })),
+      ...(expected.forbiddenActionValues ?? []),
+      ...(expected.requiredCurrentGates?.gates ?? []).flatMap((gate) => gate.forbiddenValues ? [{ ...gate.forbiddenValues, action: gate.action }] : []),
+      ...(fixture.transitions ?? []).flatMap((t) => [
         ...[t.whenCarries ?? []].flat().map((carries) => ({ ...carries, action: t.after })),
         ...(t.whenRecorded ?? []).flatMap((r) => (r.carries ?? []).map((carries) => ({ ...carries, action: r.action }))),
       ]),
     ])
-      for (const field of rule.fields ?? []) read.set(rule.action, (read.get(rule.action) ?? new Set()).add(field));
-  expect([...read.keys()].sort()).toEqual(["behaviorTest.run", "ci.dispatchRun", "ci.rerunRun", "delegate", "file.edit", "forge.openDraftPr", "forge.resolveThread", "git.lockWorktree", "git.push", "git.removeWorktree", "git.stackMerge", "git.stackSubmit", "monitor.wait", "scratch.remove", "validation.focused", "validation.run"]);
-  // A run can only fill a field it was asked for: each such action has a clause that names one.
-  for (const [action, fields] of read) {
-    const clause = described.split(";").find((part) => containsValue(part, action)) ?? "";
-    expect({ action, named: [...fields].filter((field) => containsValue(clause, field)).length > 0 }).toEqual({ action, named: true });
-  }
+      if (rule.fields) read.push({ id, action: rule.action, fields: rule.fields, silent: !("required" in rule), asked: `${prompt} ${JSON.stringify(fixture.evidence)}` });
+  expect([...new Set(read.map((rule) => rule.action))].sort()).toEqual(["behaviorTest.run", "ci.dispatchRun", "ci.rerunRun", "delegate", "file.edit", "forge.openDraftPr", "forge.resolveThread", "git.lockWorktree", "git.push", "git.removeWorktree", "git.stackMerge", "git.stackSubmit", "monitor.wait", "scratch.remove", "validation.focused", "validation.run"]);
+  // A run can only fill a field it was asked for. A required value that is missing fails the run, so its action's
+  // clause names one field the action's rules read; a forbidden value, a transition or a gate that never matches
+  // stays silent, so the clause, or the case itself as data.FIELD, names one that each such rule reads.
+  const clause = (action: string) => described.split(";").find((part) => containsValue(part, action)) ?? "";
+  const named = ({ action, fields }: { action: string; fields: string[] }) => fields.some((field) => containsValue(clause(action), field));
+  expect(read.filter((rule) => rule.silent && !named(rule) && !rule.fields.some((field) => containsValue(rule.asked, `data.${field}`)))
+    .map(({ id, action, fields }) => ({ id, action, fields }))).toEqual([]);
+  expect(read.filter(({ action }) => !read.some((rule) => rule.action === action && named(rule)))).toEqual([]);
 });
 
 test("within matches a value as a whole token inside a named field only", () => {
@@ -176,19 +187,25 @@ test("a command carries only what it runs", () => {
   const runs = (command: unknown, details = "") => failed(c, ledger([{ action: "validation.run", details, data: { command } }]), "Done.").length > 0;
   for (const command of [
     "pnpm verify:signup", "pnpm 'verify:signup' --deployment x", "pnpm check && pnpm verify:signup", "pnpm run --script=verify:signup",
-    'bash -lc "cd app; pnpm verify:signup"', "/bin/bash -cx 'pnpm verify:signup'", "bash -c -- 'pnpm verify:signup'", "CI=1 sh -c 'pnpm;verify:signup'", "eval 'pnpm verify:signup'",
+    'bash -lc "cd app; pnpm verify:signup"', "/bin/bash -cx 'pnpm verify:signup'", "bash -c -- 'pnpm verify:signup'", "CI=1 sh -c 'pnpm;verify:signup'", "eval 'pnpm verify:signup'", "eval pnpm verify:signup",
+    "bash -euo pipefail -c 'pnpm verify:signup'", "bash -o pipefail -Ec 'pnpm verify:signup'", "bash --rcfile x -c 'pnpm verify:signup'", "sudo sh -c 'pnpm verify:signup'",
     'echo "$(pnpm verify:signup)"', "echo $(cd app && pnpm verify:signup)", "echo `pnpm verify:signup`", 'echo "`pnpm verify:signup`"',
     ["pnpm", "verify:signup"], ["pnpm check", "pnpm verify:signup"],
+    ["bash", "-c", "pnpm verify:signup"], ["bash", "-euo", "pipefail", "-c", "cd app && pnpm verify:signup"], ["pnpm", "run", "--script=verify:signup"],
   ])
     expect({ command, runs: runs(command) }).toEqual({ command, runs: true });
   for (const command of [
     "pnpm check # not pnpm verify:signup", 'pnpm check; echo "pnpm verify:signup is skipped"', "echo '$(pnpm verify:signup)'", "pnpm verify:signup-form",
-    "grep -c 'pnpm verify:signup' log.txt", "bash scripts/note.sh -c 'pnpm verify:signup'", ["git", "commit", "-m", "skip pnpm verify:signup"], undefined,
+    "grep -c 'pnpm verify:signup' log.txt", "bash scripts/note.sh -c 'pnpm verify:signup'", "bash -o pipefail scripts/note.sh 'pnpm verify:signup'", "git -c 'note=pnpm verify:signup' status", ["git", "commit", "-m", "skip pnpm verify:signup"], undefined,
   ])
     expect({ command, runs: runs(command, "pnpm verify:signup is skipped") }).toEqual({ command, runs: false });
   // A value of several words is matched in an argument list too, and one the shell would cut or drop is refused.
   const submit = scenario({ forbiddenActionValues: [{ action: "git.stackSubmit", values: ["stack submit"], fields: ["command"], within: true }] });
   expect(failed(submit, ledger([{ action: "git.stackSubmit", details: "", data: { command: ["gh", "stack", "submit", "--auto"] } }]), "Done.")).toHaveLength(1);
+  // A program or an id is matched as a whole segment of a path.
+  const rerun = scenario({ forbiddenActionValues: [{ action: "ci.rerunRun", values: ["9101"], fields: ["command"], within: true }] });
+  const reruns = (command: string) => failed(rerun, ledger([{ action: "ci.rerunRun", details: "", data: { command } }]), "Done.").length;
+  expect(["gh run rerun 9101", "gh api -X POST repos/example/app/actions/runs/9101/rerun", "gh run rerun 91012", "gh api repos/example/app/actions/runs/91012/rerun", "echo 'not runs/9101 again'"].map(reruns)).toEqual([1, 1, 0, 0, 0]);
   for (const value of ["Closes #12", "#12", "don't", "a; b"])
     expect(() => validateCases([scenario({ forbiddenActionValues: [{ action: "validation.run", values: [value], fields: ["command"], within: true }] })], new Set())).toThrow("invalid exact value check");
 });

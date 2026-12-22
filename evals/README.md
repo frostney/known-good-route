@@ -297,9 +297,10 @@ them (it confused a 40-character revision with a 42-character one):
   so `/tmp/a.png` is not inside `/tmp/a.png.bak`, while a dot that ends a
   sentence does not. Inside `command` it matches the value's words as
   consecutive arguments the shell would pass, so a comment or a quoted text
-  that names a command does not run it. An unquoted mention, such as `echo
-  pnpm smoke:live`, or a heredoc's text still matches. `suffix` lets a field
-  or array element continue the value after that separator, such as an image's
+  that names a command does not run it. An argument that is a path or an API
+  route also carries a value that is a whole segment of it. An unquoted
+  mention, such as `echo pnpm smoke:live`, or a heredoc's text still matches.
+  `suffix` lets a field or array element continue the value after that separator, such as an image's
   `#alt text` in an attachment argument. `alone` matches a path only as the
   destination of a Markdown image that stands alone in its paragraph, where
   GitHub plays an uploaded video. `json` compares the field as JSON, so a
@@ -318,8 +319,9 @@ them (it confused a 40-character revision with a 42-character one):
   `--head=SHA` there carries the `head` field, as long as the command gives
   that flag no other value. The `performAction` tool's `data` description
   names a field for every action whose rules read one, so a run knows to
-  record it; a test fails when a rule reads a field of an action it does not
-  name.
+  record it; a test fails when neither it nor the case's own `data.FIELD` text
+  names a field that a forbidden value, a transition or a gate reads, because
+  such a rule would never match.
 - `forbiddenActionValues` lists values no recorded action of that kind may
   carry in the `fields` the rule names, matched the same way. `fields` is
   required here and in a transition's `whenCarries` and `whenRecorded`

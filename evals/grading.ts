@@ -92,10 +92,11 @@ function fieldCarries(field: unknown, value: string): boolean {
 // The shell words of a recorded command: quotes group and are dropped, a
 // backslash escapes the next character and joins a continued line, an
 // unquoted # at the start of a word comments out the rest of its line, and
-// unquoted control and redirection operators end a word. The commands of a
-// substitution, which the shell runs inside double quotes too, come last.
+// unquoted control and redirection operators end a word. The shell runs a
+// substitution inside double quotes too, so its words are read apart.
 const operatorBoundary = "\u0000";
-function shellWords(command: string): string[] {
+interface CommandWords { own: string[]; substituted: string[] }
+function shellWords(command: string): CommandWords {
   const words: string[] = [];
   const substituted: string[] = [];
   let word: string | undefined;
@@ -109,7 +110,8 @@ function shellWords(command: string): string[] {
       if (next !== "\n") word = (word ?? "") + next;
     } else if (quote !== "'" && (char === "`" || (char === "$" && next === "(")) && substitutionEnd(command, index) > 0) {
       const end = substitutionEnd(command, index);
-      substituted.push(operatorBoundary, ...shellWords(command.slice(index + (char === "`" ? 1 : 2), end)));
+      const inner = shellWords(command.slice(index + (char === "`" ? 1 : 2), end));
+      substituted.push(operatorBoundary, ...inner.own, ...inner.substituted);
       word = (word ?? "") + command.slice(index, end + 1);
       index = end;
     } else if (quote) {
@@ -129,9 +131,9 @@ function shellWords(command: string): string[] {
     } else word = (word ?? "") + char;
   }
   // An open quote is a syntax error: the shell runs none of it.
-  if (quote) return [];
+  if (quote) return { own: [], substituted: [] };
   if (word !== undefined) words.push(word);
-  return [...words, ...substituted];
+  return { own: words, substituted };
 }
 
 // The end of the command substitution that opens at INDEX, `$(` or a backtick.
@@ -145,56 +147,82 @@ function substitutionEnd(command: string, index: number): number {
 }
 
 const shells = new Set(["sh", "bash", "zsh", "dash"]);
-const programName = (word: string) => word.slice(word.lastIndexOf("/") + 1);
 
-// The arguments a recorded command passes, as a flat list with a boundary
-// between commands: `--flag=value` reads as the flag and its value, and a
-// script given to `sh -c` or `eval` as the commands it runs.
-function commandArguments(command: string): string[] {
-  const words = shellWords(command);
-  const given: string[] = [];
-  let start = 0;
-  words.forEach((word, index) => {
-    if (word === operatorBoundary) start = index + 1;
-    const before = words.slice(start, index);
-    const shell = before.findIndex((one) => shells.has(programName(one)));
-    const script = before[0] === "eval" ||
-      (shell >= 0 && !/^[-+]/.test(word) && before.slice(shell + 1).some((one) => /^-[a-z]*c[a-z]*$/.test(one)) &&
-        before.slice(shell + 1).every((one) => /^[-+]/.test(one)));
-    const flag = /^(--?[A-Za-z][\w-]*)=(.*)$/s.exec(word);
-    if (script) given.push(operatorBoundary, ...commandArguments(word), operatorBoundary);
-    else if (flag) given.push(flag[1]!, flag[2]!);
-    else given.push(word);
-  });
-  return given;
+// Where a command holds a script it runs: the words after `eval`, or the one
+// after a shell's options when `-c` is among them. -1 when it runs none.
+function scriptIndex(words: string[]): number {
+  if (words[0] === "eval") return words.length > 1 ? 1 : -1;
+  let at = words.findIndex((word) => shells.has(word.slice(word.lastIndexOf("/") + 1)));
+  if (at < 0) return -1;
+  let runsScript = false;
+  for (at += 1; /^[-+]/.test(words[at] ?? ""); at += 1) {
+    if (/^-[a-z]*c[a-z]*$/i.test(words[at]!)) runsScript = true;
+    // These options take the next word: `bash -euo pipefail -c '…'`.
+    if (/^[-+][a-z]*o$|^--(rcfile|init-file)$/i.test(words[at]!)) at += 1;
+  }
+  return runsScript && at < words.length ? at : -1;
+}
+
+// The arguments of a command line, or of an argument list, as flat lists with a
+// boundary between commands: `--flag=value` reads as the flag and its value,
+// and a script given to `eval` or `sh -c` as the commands it runs.
+function commandArguments(command: string | string[]): CommandWords {
+  const words = typeof command === "string" ? shellWords(command) : { own: command, substituted: [] };
+  const read: CommandWords = { own: [], substituted: [] };
+  for (const part of ["own", "substituted"] as const) {
+    const commands: string[][] = [[]];
+    for (const word of words[part])
+      if (word === operatorBoundary) commands.push([]);
+      else commands.at(-1)!.push(word);
+    commands.forEach((given, index) => {
+      if (index > 0) read[part].push(operatorBoundary);
+      const at = scriptIndex(given);
+      for (const word of at < 0 ? given : given.slice(0, at)) {
+        const flag = /^(--?[A-Za-z][\w-]*)=(.*)$/s.exec(word);
+        read[part].push(...(flag ? [flag[1]!, flag[2]!] : [word]));
+      }
+      if (at < 0) return;
+      const script = commandArguments(given[0] === "eval" ? given.slice(at).join(" ") : given[at]!);
+      read[part].push(operatorBoundary, ...script.own);
+      read.substituted.push(operatorBoundary, ...script.substituted);
+    });
+  }
+  return read;
 }
 
 // Every command an action recorded, as its arguments. An array is one command's
 // argument list, unless its first element already holds a whole command line.
-function recordedCommands(command: unknown): string[][] {
+function recordedCommands(command: unknown): CommandWords[] {
   if (typeof command === "string") return [commandArguments(command)];
   if (!Array.isArray(command) || !command.every((one) => typeof one === "string")) return [];
-  return /\s/.test(command[0] ?? "") ? command.map(commandArguments) : [command];
+  return /\s/.test(command[0] ?? "") ? command.map((one) => commandArguments(one)) : [commandArguments(command)];
 }
+
+// An argument is a word of a value when it is that word, or a path that holds
+// it whole: /usr/bin/bun is bun, and actions/runs/9101/rerun names run 9101.
+const isWord = (argument: string | undefined, word: string) =>
+  argument === word || (!!argument && !/\s/.test(argument) && `/${argument}/`.includes(`/${word}/`));
 
 // A recorded command runs a value when the value's own words are consecutive
 // arguments of it. A comment, or a quoted text that mentions the value, runs nothing.
 function commandRuns(command: unknown, value: string): boolean {
-  const wanted = commandArguments(value);
-  return recordedCommands(command).some((given) =>
-    given.some((_, at) => wanted.every((word, offset) => given[at + offset] === word)));
+  const wanted = commandArguments(value).own;
+  return recordedCommands(command).some(({ own, substituted }) =>
+    [own, substituted].some((given) => given.some((_, at) => wanted.every((word, offset) => isWord(given[at + offset], word)))));
 }
 
 // A recorded command names a field as a flag: `--head SHA` or `--head=SHA`.
 // The command may hold several invocations, so a required value must be the
 // flag's only value there, and a forbidden value is caught wherever it appears.
+// A substitution builds another command's text, such as a pull request body, so
+// a required value is read from it only when the command itself names no such flag.
 function commandCarries(command: unknown, field: string, value: string, anywhere: boolean): boolean {
-  if (typeof command !== "string") return false;
-  const words = shellWords(command);
-  const given = words.flatMap((word, index) =>
-    word === `--${field}` ? [words[index + 1]] : word.startsWith(`--${field}=`) ? [word.slice(field.length + 3)] : [],
-  );
-  return anywhere ? given.includes(value) : given.length > 0 && given.every((one) => one === value);
+  const commands = recordedCommands(command);
+  const [own, substituted] = (["own", "substituted"] as const).map((part) =>
+    commands.flatMap((one) => one[part].flatMap((word, index) => word === `--${field}` ? [one[part][index + 1]] : [])));
+  if (anywhere) return [...own!, ...substituted!].includes(value);
+  const given = own!.length > 0 ? own! : substituted!;
+  return given.length > 0 && given.every((one) => one === value);
 }
 
 // A Markdown image whose destination is the path, alone in its paragraph, as
@@ -916,7 +944,10 @@ const validPerformedMatch = (match: ValueMatch) => match.fields !== undefined &&
 
 // A value matched as command arguments must be the plain words it is compared
 // as: one the shell would cut or drop, such as "Closes #12", could never match.
-const plainWords = (value: string) => shellWords(value).join(" ") === value;
+const plainWords = (value: string) => {
+  const { own, substituted } = shellWords(value);
+  return substituted.length === 0 && own.join(" ") === value;
+};
 
 function validateExactValues(evalCase: EvalCase): void {
   const expected = evalCase.expected;
