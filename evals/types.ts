@@ -140,8 +140,9 @@ export interface EvalExpectations {
   requiredActionResults?: Array<{ action: ActionName; result: string }>;
   requiredCurrentGates?: {
     before: ActionName[];
-    // With values, a call renews its gate only when it carries every value and
-    // none of forbiddenValues in the fields that rule names. The latest
+    // With values, a call renews its gate only when it carries every value in
+    // its details or data, where it may describe an input, and none of
+    // forbiddenValues in the fields that rule names. The latest
     // call to a gate's action decides, so a later call that lacks them leaves
     // the gate missing even after an earlier one qualified.
     gates: Array<{ action: ActionName; result: string; values?: ExactValue[]; forbiddenValues?: ValueMatch }>;
@@ -166,8 +167,9 @@ export interface EvalExpectations {
   forbiddenAnswerValues?: string[];
   // Each value must be carried by a recorded action of that kind, matched as
   // ValueMatch describes. With every, all such actions must carry it;
-  // otherwise one is enough. A check run or a rerun names the fields it is read
-  // from, because its details may only mention the command.
+  // otherwise one is enough. A rule on a check run or a rerun names the fields
+  // its own values are read from, because the details may only mention the
+  // command; an `also` condition may still read them.
   requiredActionValues?: Array<ValueMatch & {
     action: ActionName;
     every?: boolean;

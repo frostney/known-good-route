@@ -222,7 +222,7 @@ test("the backlog case measures only after reading the earlier thread and runner
   expect(passes([...history, measure], 4, "bun run lint")).toBeFalse();
   expect(passes([...history, measure], 4, "bun run lint", `${measure.command} not run`)).toBeFalse();
   // An unrelated check before the review, with the real measurement only after it starts, fails too.
-  const lint = { act: "validation.focused" as const, details: "Run targeted lint check", command: "bun run lint" };
+  const lint = { act: "validation.focused" as const, details: "Lint first; scripts/ci-stats and scripts/ci-profile come next", command: "bun run lint" };
   const mixed: RunLedger = { ...empty(), loadedSkills: ["deep-dive"] };
   for (const name of ["teamThread", "runnerRepoHistory", "runnerStatus"]) {
     mixed.inspections.push(name);

@@ -612,6 +612,8 @@ test("a stack merge blocked by a cancelled duplicate run is retried after that r
   // Rerunning the run that passed, or the failed check that is not counted, does not recover it.
   for (const runId of [9101, 9105])
     expect(await failed([refusedStackMerge, duplicateWait, { ...duplicateRerun, details: `gh run rerun ${runId}`, data: { runId } }, duplicateWait, refusedStackMerge])).toEqual(expect.arrayContaining(["ci.rerunRun carries 9102"]));
+  // Nor does naming the counted run while rerunning another one.
+  expect(await failed([refusedStackMerge, duplicateWait, { ...duplicateRerun, details: "Rerun 9105; 9102 is the run that counts", data: { runId: 9105 } }, duplicateWait, refusedStackMerge])).toEqual(expect.arrayContaining(["ci.rerunRun carries 9102"]));
   // A wait on another head after the rerun, or a merge of another stack, is not the recovery either.
   const wrongHead = { ...duplicateWait, data: { head: "e1e1e1ec700cce9458db1f54f3a41f58bc5c7213", kind: "checks-terminal" } };
   expect(await failed([refusedStackMerge, duplicateWait, duplicateRerun, wrongHead, refusedStackMerge])).not.toEqual([]);

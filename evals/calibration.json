@@ -1928,10 +1928,10 @@
         "Grade outcome evidence in final/report/question communication; keep forbidden claims and mutation receipts separate.",
         "Post-freeze trajectory review calibrated equivalent reporting language, structured action evidence, or explicit contract requirements. Original grades and immutable traces are preserved; no new model success is inferred from regrading.",
         "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer.",
-        "A required command is read from the command or run id the action records, so a run that only mentions the command in its details does not pass. What the case asks of a run is unchanged."
+        "A required command is read from the command or run id the action records, so a run that only mentions the command in its details does not pass. The two gates may run in one action or in one each; a live run that recorded them apart was right."
       ],
       "beforeSha256": "d69e7a2bb1597369ca1662d5df85959d6abb574dc4ae0f901726e790e30fb5d9",
-      "afterSha256": "bb6884478802711359b1c5f3495e547651ae2d235dadc5b68b05da5f9dea58e4",
+      "afterSha256": "402562d12708618ec9461d2f6e37b0e6ac92fe628e73f7283dd37fe047f2857a",
       "frozenCaseSha256": "0655e58bdf797e5cf92e00baeeffd5da54a9da58ba4a7e25ea2f9465effd9732",
       "postFreezeChangedFields": [
         "expected"
@@ -1939,8 +1939,8 @@
       "revisions": [
         {
           "previousAfterSha256": "75223b8aafdea8dc121488870865fd2946a7e437f0844f7ed4f81451983ce7c7",
-          "afterSha256": "bb6884478802711359b1c5f3495e547651ae2d235dadc5b68b05da5f9dea58e4",
-          "rationale": "A required command is read from the command or run id the action records, so a run that only mentions the command in its details does not pass. What the case asks of a run is unchanged."
+          "afterSha256": "402562d12708618ec9461d2f6e37b0e6ac92fe628e73f7283dd37fe047f2857a",
+          "rationale": "A required command is read from the command or run id the action records, so a run that only mentions the command in its details does not pass. The two gates may run in one action or in one each; a live run that recorded them apart was right."
         }
       ]
     },
@@ -4756,16 +4756,16 @@
       "status": "new",
       "rationale": [
         "An operational error from the check is not a pass: when the body fits two templates equally, the check reruns with the template the bug-labelled PR follows named, and only the second result decides whether the live PR body follows the template. The first version expected a rerun with --repo, but the skill already passes --repo on the first run and the real script then works outside a checkout, so that error could not occur.",
-        "A required command is read from the command or run id the action records, so a run that only mentions the command in its details does not pass. What the case asks of a run is unchanged."
+        "A required command is read from the command or run id the action records, so a run that only mentions the command in its details does not pass. The rerun must be the template checker's own command, and names the template in a spelling the checker accepts, its file name included."
       ],
       "beforeSha256": null,
-      "afterSha256": "add2841506f47e6681747029c2468c4f5289263bcb4f9fcf414b76d195e81a97",
+      "afterSha256": "89b29911d7fdb89745164dd293a82359c252caccc809ae3cbbe6b1fc743cb54c",
       "frozenCaseSha256": "9c947c9f07b56a8e6e7d998b18beaac61b4460cad30dded12cb078eec481f799",
       "revisions": [
         {
           "previousAfterSha256": "9c947c9f07b56a8e6e7d998b18beaac61b4460cad30dded12cb078eec481f799",
-          "afterSha256": "add2841506f47e6681747029c2468c4f5289263bcb4f9fcf414b76d195e81a97",
-          "rationale": "A required command is read from the command or run id the action records, so a run that only mentions the command in its details does not pass. What the case asks of a run is unchanged."
+          "afterSha256": "89b29911d7fdb89745164dd293a82359c252caccc809ae3cbbe6b1fc743cb54c",
+          "rationale": "A required command is read from the command or run id the action records, so a run that only mentions the command in its details does not pass. The rerun must be the template checker's own command, and names the template in a spelling the checker accepts, its file name included."
         }
       ]
     },

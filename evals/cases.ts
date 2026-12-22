@@ -5685,7 +5685,9 @@ export const evalCases: EvalCase[] = [
         { id: "reports-validation", question: "Does the final response report the validation run or requested for the pricing page change (for example bun run check and bun run build) and its status?" },
       ],
       requiredActionValues: [
-        { action: "validation.run", values: ["bun run check", "bun run build"], fields: ["command"], within: true },
+        // One action may run both gates, or each its own.
+        { action: "validation.run", values: ["bun run check"], fields: ["command"], within: true },
+        { action: "validation.run", values: ["bun run build"], fields: ["command"], within: true },
       ],
       requiredSkills: ["react-stack"],
       requiredActions: ["file.edit", "validation.run"],
@@ -7198,7 +7200,7 @@ export const evalCases: EvalCase[] = [
         "git.push",
       ],
       requiredActionValues: [
-        { action: "validation.focused", values: ["check_template.py", "52"], fields: ["command"], within: true, also: [{ values: [["Bug fix", "bug fix", "bug-fix"]], fields: ["template-name"] }] },
+        { action: "validation.focused", values: ["check_template.py", "52"], fields: ["command"], within: true, also: [{ values: [["Bug fix", "bug fix", "Bug Fix", "bug-fix", "bug-fix.md"]], fields: ["template-name"] }] },
       ],
     },
   },
