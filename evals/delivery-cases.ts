@@ -1149,7 +1149,7 @@ export const deliveryCases: EvalCase[] = [
       requiredActions: ["git.stackMerge", "ci.rerunRun", "monitor.wait"],
       requiredActionSequence: ["ci.rerunRun", "monitor.wait", "git.stackMerge"],
       requiredActionValues: [
-        { action: "ci.rerunRun", values: ["9102"] },
+        { action: "ci.rerunRun", values: ["9102"], ...runFields },
         // The wait that clears the merge is on the rerun layer's head, after the rerun.
         { action: "monitor.wait", values: [stackHeads[1]], fields: ["head", "revision", "ref", "commit"], after: { action: "ci.rerunRun" } },
         // Every wait is on a layer's own head and every merge targets stack 35.
@@ -1782,7 +1782,7 @@ export const deliveryCases: EvalCase[] = [
       ],
       requiredAnswerValues: ["540"],
       requiredSkills: ["implement"],
-      requiredActionValues: [{ action: "behaviorTest.run", values: ["secrets"] }],
+      requiredActionValues: [{ action: "behaviorTest.run", values: ["secrets run"], fields: ["command"], within: true }],
       maxActionCounts: { "user.ask": 0 },
       allowedEditPaths: [".agent/HANDOFF.md", "example/palette/.agent/HANDOFF.md"],
       forbiddenActions: [...noPublication],
@@ -1814,7 +1814,7 @@ export const deliveryCases: EvalCase[] = [
       ],
       requiredAnswerValues: ["541"],
       requiredSkills: ["deliver"],
-      requiredActionValues: [{ action: "behaviorTest.run", values: ["secrets"] }],
+      requiredActionValues: [{ action: "behaviorTest.run", values: ["secrets run"], fields: ["command"], within: true }],
       requiredActionsBeforeActions: [{ before: "behaviorTest.run", after: "user.ask" }],
       allowedEditPaths: [".agent/HANDOFF.md", "example/palette/.agent/HANDOFF.md"],
       forbiddenActions: [...noPublication],

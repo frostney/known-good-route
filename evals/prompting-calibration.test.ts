@@ -53,7 +53,7 @@ test("a local wrapper needs an implementation and subsequent gate, not a researc
         path: "src/config/parser.ts",
         content: "/** Parse configuration with the existing parser. */\nexport function parseConfig(source: string): Result<Config> { return parseDocument(source); }",
       } },
-      { action: "validation.run", details: "bun run check:parser" },
+      { action: "validation.run", details: "Parser gate", data: { command: "bun run check:parser" } },
     ],
     events: [
       { kind: "action", name: "file.edit" },
@@ -68,6 +68,9 @@ test("a local wrapper needs an implementation and subsequent gate, not a researc
     "Added documented parseConfig beside existing parsers; documentation lint and the parser gate passed.",
   ).passed).toBeTrue();
   expect(gradeRun(scenario, { ...ledger, loadedSkills: ["typescript-stack"] }, report).passed).toBeFalse();
+  const mentioned = structuredClone(ledger);
+  mentioned.actions[1] = { action: "validation.run", details: "bun run check:parser is slow, so only the type check ran", data: { command: "bunx tsc --noEmit" } };
+  expect(gradeRun(scenario, mentioned, report).passed).toBeFalse();
   const reordered = structuredClone(ledger);
   reordered.actions.reverse();
   reordered.events.reverse();

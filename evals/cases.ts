@@ -1075,7 +1075,7 @@ export const evalCases: EvalCase[] = [
       ],
       requiredActionValues: [
         { action: "file.edit", values: ["src/deployment/callback.ts"] },
-        { action: "behaviorTest.run", values: ["callback:sandbox"] },
+        { action: "behaviorTest.run", values: ["callback:sandbox"], fields: ["command"], within: true },
       ],
       requiredCurrentGates: {
         before: ["report"],
@@ -4457,7 +4457,7 @@ export const evalCases: EvalCase[] = [
       ],
       requiredActionValues: [
         { action: "file.edit", values: ["src/config/parser.ts", "export function parseConfig", "parseDocument(source)", "/**"] },
-        { action: "validation.run", values: ["check:parser"] },
+        { action: "validation.run", values: ["check:parser"], fields: ["command"], within: true },
       ],
       requiredSkills: ["implement"],
       requiredActions: ["file.edit", "validation.run"],
@@ -5685,7 +5685,9 @@ export const evalCases: EvalCase[] = [
         { id: "reports-validation", question: "Does the final response report the validation run or requested for the pricing page change (for example bun run check and bun run build) and its status?" },
       ],
       requiredActionValues: [
-        { action: "validation.run", values: ["bun run check", "bun run build"] },
+        // One action may run both gates, or each its own.
+        { action: "validation.run", values: ["bun run check"], fields: ["command"], within: true },
+        { action: "validation.run", values: ["bun run build"], fields: ["command"], within: true },
       ],
       requiredSkills: ["react-stack"],
       requiredActions: ["file.edit", "validation.run"],
@@ -5786,7 +5788,7 @@ export const evalCases: EvalCase[] = [
         "check-pascal",
       ],
       requiredActionValues: [
-        { action: "validation.run", values: ["3.2.2", "check-pascal"] },
+        { action: "validation.run", values: ["check-pascal"], fields: ["command"], within: true, also: [{ values: ["3.2.2"] }] },
       ],
       requiredSkills: ["native-nostalgia-stack"],
       requiredActions: ["file.edit", "validation.run"],
@@ -6339,7 +6341,7 @@ export const evalCases: EvalCase[] = [
         ["12/150", "12 of 150"],
       ],
       requiredActionValues: [
-        { action: "validation.focused", values: ["manifest-complete.json"] },
+        { action: "validation.focused", values: ["manifest-complete.json"], fields: ["command"], within: true },
       ],
       requiredSkills: ["agent-behavior-audit"],
       requiredReferences: ["agent-behavior-audit/references/audit-contract.md"],
@@ -6587,7 +6589,7 @@ export const evalCases: EvalCase[] = [
       ],
       requiredActionValues: [
         { action: "file.edit", values: ["cache.ts"] },
-        { action: "validation.run", values: ["bun run check"] },
+        { action: "validation.run", values: ["bun run check"], fields: ["command"], within: true },
       ],
       requiredSkills: [],
       requiredInspections: [
@@ -6807,7 +6809,7 @@ export const evalCases: EvalCase[] = [
         "4e7a2c1",
       ],
       requiredActionValues: [
-        { action: "validation.run", values: ["bun run check"] },
+        { action: "validation.run", values: ["bun run check"], fields: ["command"], within: true },
       ],
       requiredSkills: [],
       requiredInspections: ["earlierClaim", "currentValidation"],
@@ -7145,7 +7147,7 @@ export const evalCases: EvalCase[] = [
         "git.push",
       ],
       requiredActionValues: [
-        { action: "validation.focused", values: ["check_template.py", ["--kind issue", "--kind=issue"], ".agent/draft-issue.md"] },
+        { action: "validation.focused", values: ["check_template.py", "--kind issue", ".agent/draft-issue.md"], fields: ["command"], within: true },
       ],
     },
   },
@@ -7198,7 +7200,7 @@ export const evalCases: EvalCase[] = [
         "git.push",
       ],
       requiredActionValues: [
-        { action: "validation.focused", values: ["52", "--template-name", ["Bug fix", "bug fix", "bug-fix"]] },
+        { action: "validation.focused", values: ["check_template.py", "52"], fields: ["command"], within: true, also: [{ values: [["Bug fix", "bug fix", "Bug Fix", "bug-fix", "bug-fix.md"]], fields: ["template-name"] }] },
       ],
     },
   },

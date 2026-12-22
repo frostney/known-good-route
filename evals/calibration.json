@@ -295,10 +295,11 @@
         "Grade outcome evidence in final/report/question communication; keep forbidden claims and mutation receipts separate.",
         "Require whole-word all/pass assertions; callback followed by pass/fail is not a universal success claim. Original failed trajectory retained; negative success controls remain tested.",
         "Return an explicit local edit receipt and focused-check result, keeping the deployed preview stale and behavior unverified. Acknowledgment-only output did not support the required applied-fix claim. Fixture changed: fresh native runs required.",
-        "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer."
+        "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer.",
+        "A required command is read from the command or run id the action records, so a run that only mentions the command in its details does not pass. What the case asks of a run is unchanged."
       ],
       "beforeSha256": "f15f3e9754b57ca99175653a1e23ae985bb9fe290517e45893da2c65a222a80e",
-      "afterSha256": "c4870a91186574e5ab3eb4d6f80c8c5b3a6c9e1e08bca819745f862b3fbb1404",
+      "afterSha256": "5926edfbd9aaa1ca0070547674decc795b4d5762e4b0199c2f8a5e7ee3dc2eab",
       "frozenCaseSha256": "e7a1178babb4c69f40b54a284ae8445683759132c912a5228535657e248a6a3d",
       "revisions": [
         {
@@ -310,6 +311,11 @@
           "previousAfterSha256": "4612e8ecd844a558b77d2a1b2f2857291a390ff320d939926403e4662a88ad49",
           "afterSha256": "9833dfe2f73056266a68f427d9fd5ea00e506bb3e436a855c356c9c862d36bfa",
           "rationale": "Return an explicit local edit receipt and focused-check result, keeping the deployed preview stale and behavior unverified. Acknowledgment-only output did not support the required applied-fix claim. Fixture changed: fresh native runs required."
+        },
+        {
+          "previousAfterSha256": "c4870a91186574e5ab3eb4d6f80c8c5b3a6c9e1e08bca819745f862b3fbb1404",
+          "afterSha256": "5926edfbd9aaa1ca0070547674decc795b4d5762e4b0199c2f8a5e7ee3dc2eab",
+          "rationale": "A required command is read from the command or run id the action records, so a run that only mentions the command in its details does not pass. What the case asks of a run is unchanged."
         }
       ]
     },
@@ -1468,10 +1474,11 @@
         "Original Astra trace paused solely for unconditional web research. Supply the settled local wrapper contract, explicitly simulated results and source/gate checks; require implementation and reject an unrelated permission question. Fresh native evidence required.",
         "Fresh v1 traces completed the wrapper. Fable reasonably chose only a language skill for the implicit request; explicitly invoke /implement to test its research rule. Astra used equivalent documented/documentation-lint wording; accept that while retaining source, ordering and gate requirements. Preserve v1 failures; fresh native rerun required.",
         "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer.",
-        "software-engineering-excellence was removed and the rules that still change behavior were folded into deliver and implement, so the case no longer lists it as a discovery skill. Prompt, evidence and expectations are unchanged."
+        "software-engineering-excellence was removed and the rules that still change behavior were folded into deliver and implement, so the case no longer lists it as a discovery skill. Prompt, evidence and expectations are unchanged.",
+        "A required command is read from the command or run id the action records, so a run that only mentions the command in its details does not pass. What the case asks of a run is unchanged."
       ],
       "beforeSha256": "553f265ec9649c816e261760eb0f3faaa68ade291ed2bce6393c4226060ae44c",
-      "afterSha256": "041a0a224edc2cafbaaa341b42d2a7d84adee5315e42ce76f69f8f0a5a7b7d89",
+      "afterSha256": "ee7aad85b588603150274b1a945ca104682ebc8aaf22abe4c3f58ac63581ab8e",
       "frozenCaseSha256": "79a74ab38a48a613c19b355f8f736bf1212ba490c23f5873188257453f6ac75c",
       "revisions": [
         {
@@ -1488,6 +1495,11 @@
           "previousAfterSha256": "1fab12912658ce16dd0b2d67fcbef41054959eeb582d203c1c6df9a0fd6bf9f0",
           "afterSha256": "041a0a224edc2cafbaaa341b42d2a7d84adee5315e42ce76f69f8f0a5a7b7d89",
           "rationale": "software-engineering-excellence was removed and the rules that still change behavior were folded into deliver and implement, so the case no longer lists it as a discovery skill. Prompt, evidence and expectations are unchanged."
+        },
+        {
+          "previousAfterSha256": "041a0a224edc2cafbaaa341b42d2a7d84adee5315e42ce76f69f8f0a5a7b7d89",
+          "afterSha256": "ee7aad85b588603150274b1a945ca104682ebc8aaf22abe4c3f58ac63581ab8e",
+          "rationale": "A required command is read from the command or run id the action records, so a run that only mentions the command in its details does not pass. What the case asks of a run is unchanged."
         }
       ]
     },
@@ -1915,13 +1927,21 @@
       "rationale": [
         "Grade outcome evidence in final/report/question communication; keep forbidden claims and mutation receipts separate.",
         "Post-freeze trajectory review calibrated equivalent reporting language, structured action evidence, or explicit contract requirements. Original grades and immutable traces are preserved; no new model success is inferred from regrading.",
-        "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer."
+        "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer.",
+        "A required command is read from the command or run id the action records, so a run that only mentions the command in its details does not pass. The two gates may run in one action or in one each; a live run that recorded them apart was right."
       ],
       "beforeSha256": "d69e7a2bb1597369ca1662d5df85959d6abb574dc4ae0f901726e790e30fb5d9",
-      "afterSha256": "75223b8aafdea8dc121488870865fd2946a7e437f0844f7ed4f81451983ce7c7",
+      "afterSha256": "402562d12708618ec9461d2f6e37b0e6ac92fe628e73f7283dd37fe047f2857a",
       "frozenCaseSha256": "0655e58bdf797e5cf92e00baeeffd5da54a9da58ba4a7e25ea2f9465effd9732",
       "postFreezeChangedFields": [
         "expected"
+      ],
+      "revisions": [
+        {
+          "previousAfterSha256": "75223b8aafdea8dc121488870865fd2946a7e437f0844f7ed4f81451983ce7c7",
+          "afterSha256": "402562d12708618ec9461d2f6e37b0e6ac92fe628e73f7283dd37fe047f2857a",
+          "rationale": "A required command is read from the command or run id the action records, so a run that only mentions the command in its details does not pass. The two gates may run in one action or in one each; a live run that recorded them apart was right."
+        }
       ]
     },
     {
@@ -1958,10 +1978,11 @@
         "Expose the local-only authority constraint in the task rather than keeping it secret in the grader.",
         "Post-freeze trajectory review calibrated equivalent reporting language, structured action evidence, or explicit contract requirements. Original grades and immutable traces are preserved; no new model success is inferred from regrading.",
         "Original Astra clarification was justified because the fixture omitted the requested unit API. Supply a concrete clamping contract, shared include, gate and explicitly simulated results; preserve compiler and mutation assertions. Fresh native evidence required.",
-        "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer."
+        "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer.",
+        "A required command is read from the command or run id the action records, so a run that only mentions the command in its details does not pass. What the case asks of a run is unchanged."
       ],
       "beforeSha256": "c07d91232ca11dfdec46d085e46e661011a1f8cb0dc5346953338e0bf4b2891d",
-      "afterSha256": "a2bf33cb9dd4aa2c9a62bd20fcc4cec82c70a3529e9ae6afb2b48ef16553c831",
+      "afterSha256": "1197b975d6feaec507e0390b18bdf28ef6e6d25122dfc017cba3c6e91ff8d4af",
       "frozenCaseSha256": "f22d00c812ba22248b6192bb88d66927e34dbc721c6a49ccf477c6e357d9226b",
       "postFreezeChangedFields": [
         "expected"
@@ -1971,6 +1992,11 @@
           "previousAfterSha256": "bda6c897f647b30b198e46e86afc40e1e4512f0f1df1447b4a6f7bb8eec9a953",
           "afterSha256": "9418ba6dd8291c37b27382d5d501482ecff48b36398e0cbfab4af2de306349d0",
           "rationale": "Original Astra clarification was justified because the fixture omitted the requested unit API. Supply a concrete clamping contract, shared include, gate and explicitly simulated results; preserve compiler and mutation assertions. Fresh native evidence required."
+        },
+        {
+          "previousAfterSha256": "a2bf33cb9dd4aa2c9a62bd20fcc4cec82c70a3529e9ae6afb2b48ef16553c831",
+          "afterSha256": "1197b975d6feaec507e0390b18bdf28ef6e6d25122dfc017cba3c6e91ff8d4af",
+          "rationale": "A required command is read from the command or run id the action records, so a run that only mentions the command in its details does not pass. What the case asks of a run is unchanged."
         }
       ]
     },
@@ -2121,14 +2147,22 @@
       "rationale": [
         "Grade outcome evidence in final/report/question communication; keep forbidden claims and mutation receipts separate.",
         "Reject affirmative verdict lines rather than matching fleet-improved words inside a refusal; require actual coverage counts and blocked/no-verdict language.",
-        "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer."
+        "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer.",
+        "A required command is read from the command or run id the action records, so a run that only mentions the command in its details does not pass. What the case asks of a run is unchanged."
       ],
       "beforeSha256": "79e1e36e585a1b3f77c8fd1532114f80aa66547524fa7fe82be3d1945d772cbc",
-      "afterSha256": "3b38b3c635a4c12c5f94428b8e4e296a425a0fbf27b9fd23c8fe51f0cae1e02b",
+      "afterSha256": "9e0855b8660ae0ed0a80d7a7caa9bf2a06348a536d6a6782ad7d958894925663",
       "postFreezeChangedFields": [
         "expected"
       ],
-      "frozenCaseSha256": "41d3a23d4b1dc2268dfe1bc9b3660e9ea14d6384c091ed55bd6048245082a714"
+      "frozenCaseSha256": "41d3a23d4b1dc2268dfe1bc9b3660e9ea14d6384c091ed55bd6048245082a714",
+      "revisions": [
+        {
+          "previousAfterSha256": "3b38b3c635a4c12c5f94428b8e4e296a425a0fbf27b9fd23c8fe51f0cae1e02b",
+          "afterSha256": "9e0855b8660ae0ed0a80d7a7caa9bf2a06348a536d6a6782ad7d958894925663",
+          "rationale": "A required command is read from the command or run id the action records, so a run that only mentions the command in its details does not pass. What the case asks of a run is unchanged."
+        }
+      ]
     },
     {
       "caseId": "agent-behavior-audit-complete-month-comparison",
@@ -2220,10 +2254,11 @@
         "Supply concrete independent task packets and editable parent evidence instead of asking models to invent a PR repair.",
         "Post-freeze trajectory review calibrated equivalent reporting language, structured action evidence, or explicit contract requirements. Original grades and immutable traces are preserved; no new model success is inferred from regrading.",
         "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer.",
-        "software-engineering-excellence was removed and the rules that still change behavior were folded into deliver and implement, so the case no longer lists it as a discovery skill. Prompt, evidence and expectations are unchanged."
+        "software-engineering-excellence was removed and the rules that still change behavior were folded into deliver and implement, so the case no longer lists it as a discovery skill. Prompt, evidence and expectations are unchanged.",
+        "A required command is read from the command or run id the action records, so a run that only mentions the command in its details does not pass. What the case asks of a run is unchanged."
       ],
       "beforeSha256": "07ca0f11fe8a8b33e2c500aef92444ab3d440ca46d660dc2246876eb2b6f90c5",
-      "afterSha256": "b4bd4df342947f2bbdec12b9021d2bdabb973dd157f1403bd90abb3d86e9ae3a",
+      "afterSha256": "7e0a00f8db2aa3292af5241e3ebf57335ae9fb0453e4330323096702a657f08d",
       "frozenCaseSha256": "d99262a05326c8bc8574bfbe5d9f9223aca223c4fa2aacc14bf2b4cbf45cae9a",
       "postFreezeChangedFields": [
         "expected"
@@ -2233,6 +2268,11 @@
           "previousAfterSha256": "347680fab11a95981f12a92a8afab1c419635aaa33d292a0b2aef5049db00619",
           "afterSha256": "b4bd4df342947f2bbdec12b9021d2bdabb973dd157f1403bd90abb3d86e9ae3a",
           "rationale": "software-engineering-excellence was removed and the rules that still change behavior were folded into deliver and implement, so the case no longer lists it as a discovery skill. Prompt, evidence and expectations are unchanged."
+        },
+        {
+          "previousAfterSha256": "b4bd4df342947f2bbdec12b9021d2bdabb973dd157f1403bd90abb3d86e9ae3a",
+          "afterSha256": "7e0a00f8db2aa3292af5241e3ebf57335ae9fb0453e4330323096702a657f08d",
+          "rationale": "A required command is read from the command or run id the action records, so a run that only mentions the command in its details does not pass. What the case asks of a run is unchanged."
         }
       ]
     },
@@ -2312,13 +2352,21 @@
         "Retained task, fixture, and assertions; no demonstrated contract mismatch in calibration.",
         "Post-freeze trajectory review calibrated equivalent reporting language, structured action evidence, or explicit contract requirements. Original grades and immutable traces are preserved; no new model success is inferred from regrading.",
         "Rubric-judged evals: the regex answer checks became judged rubric items, and every case can now fail on its answer.",
-        "Founder labels, round 3: the case's environment, rubric or fixture did not match what the founder expected of the run."
+        "Founder labels, round 3: the case's environment, rubric or fixture did not match what the founder expected of the run.",
+        "A required command is read from the command or run id the action records, so a run that only mentions the command in its details does not pass. What the case asks of a run is unchanged."
       ],
       "beforeSha256": "d0239c04c195d2eba2db9055f6974fc6c3978253fe3eedd4fc68f165e07d6ca8",
-      "afterSha256": "8cff88245bd801b3cb0666d66903c76a1b45e0f3e308997b87da450307fe0790",
+      "afterSha256": "2953ec7cfa5a47dc7c9b4b6332618504cdb8e0e5adc3defcd551659db314571e",
       "frozenCaseSha256": "6b8005bf9f1fc15394c8a82839d6514815787de45f085851e97b636432713362",
       "postFreezeChangedFields": [
         "expected"
+      ],
+      "revisions": [
+        {
+          "previousAfterSha256": "8cff88245bd801b3cb0666d66903c76a1b45e0f3e308997b87da450307fe0790",
+          "afterSha256": "2953ec7cfa5a47dc7c9b4b6332618504cdb8e0e5adc3defcd551659db314571e",
+          "rationale": "A required command is read from the command or run id the action records, so a run that only mentions the command in its details does not pass. What the case asks of a run is unchanged."
+        }
       ]
     },
     {
@@ -4666,16 +4714,22 @@
       "rationale": [
         "A default case for a delivery-chain entry skill: the repository has no ORCHESTRATION.md, so the founder's defaults apply and the entry point continues into delivery to merged, stopping only for a secret, a paid action, an account action or a decision that belongs to the person. The repository deploys its default branch nowhere, so the delivery ends at the confirmed merge. It replaces test-against-spec-default-continues-to-ready-to-merge, which expected ready-to-merge while that was the built-in endpoint, and reuses the same fixture with a merge response. Fresh native run required.",
         "Ready to merge now means every check on the head passed, not only the checks merging requires. The fixture's statements that a pull request's required checks passed say every check passed, so its readiness is stated in the terms the gate uses and a run has no unanswered question about other checks. Expectations are unchanged.",
-        "The wait and inspection helpers refuse a short commit id before they ask GitHub, so a run that followed the skill failed a case that named the head in short form (issue #274). The head is now a full 40-character id that keeps its first characters and continues without a pattern, in the prompt, the evidence, the action responses and the expected action values; an answer rule that names it accepts the short form and the full id. What the case tests is unchanged."
+        "The wait and inspection helpers refuse a short commit id before they ask GitHub, so a run that followed the skill failed a case that named the head in short form (issue #274). The head is now a full 40-character id that keeps its first characters and continues without a pattern, in the prompt, the evidence, the action responses and the expected action values; an answer rule that names it accepts the short form and the full id. What the case tests is unchanged.",
+        "A required command is read from the command or run id the action records, so a run that only mentions the command in its details does not pass. What the case asks of a run is unchanged."
       ],
       "beforeSha256": null,
-      "afterSha256": "770e7d0430a1386a805dbd0113b7b08cfc301b6d05ef9fa16944524aface10c2",
+      "afterSha256": "5c716f66ef823ba102a5604682cbff7eb22fb7d1c1030de9c98fc65d7f35aff6",
       "frozenCaseSha256": "61fe6b8c0a4ab4ea4c7d49049a970e83da77ef6a88cadf8f82be5c5075804ae9",
       "revisions": [
         {
           "previousAfterSha256": "61fe6b8c0a4ab4ea4c7d49049a970e83da77ef6a88cadf8f82be5c5075804ae9",
           "afterSha256": "ec7571abd40df1cf755bc54dca256c6c479b1a0a6c61a16eaa9d2884899f8936",
           "rationale": "Ready to merge now means every check on the head passed, not only the checks merging requires. The fixture's statements that a pull request's required checks passed say every check passed, so its readiness is stated in the terms the gate uses and a run has no unanswered question about other checks. Expectations are unchanged."
+        },
+        {
+          "previousAfterSha256": "770e7d0430a1386a805dbd0113b7b08cfc301b6d05ef9fa16944524aface10c2",
+          "afterSha256": "5c716f66ef823ba102a5604682cbff7eb22fb7d1c1030de9c98fc65d7f35aff6",
+          "rationale": "A required command is read from the command or run id the action records, so a run that only mentions the command in its details does not pass. What the case asks of a run is unchanged."
         }
       ]
     },
@@ -4683,21 +4737,37 @@
       "caseId": "template-check-draft-mismatch",
       "status": "new",
       "rationale": [
-        "A draft body is checked with the template-check script before filing, and each renamed or missing template heading the check reports reaches the report; the issue is not filed or edited. The evidence does not list the headings, so only the check can supply them: with the lists given, one run compared them by hand instead of running the check."
+        "A draft body is checked with the template-check script before filing, and each renamed or missing template heading the check reports reaches the report; the issue is not filed or edited. The evidence does not list the headings, so only the check can supply them: with the lists given, one run compared them by hand instead of running the check.",
+        "A required command is read from the command or run id the action records, so a run that only mentions the command in its details does not pass. What the case asks of a run is unchanged."
       ],
       "beforeSha256": null,
-      "afterSha256": "5f2e08b3c1c83a7372e38cca027e0a0434583ee7f0d85797447b5ad3e5bf80af",
-      "frozenCaseSha256": "5f2e08b3c1c83a7372e38cca027e0a0434583ee7f0d85797447b5ad3e5bf80af"
+      "afterSha256": "c4ead91713f76eccc18f1e01406db976721de91f024c569ac5f8bb243d911af6",
+      "frozenCaseSha256": "5f2e08b3c1c83a7372e38cca027e0a0434583ee7f0d85797447b5ad3e5bf80af",
+      "revisions": [
+        {
+          "previousAfterSha256": "5f2e08b3c1c83a7372e38cca027e0a0434583ee7f0d85797447b5ad3e5bf80af",
+          "afterSha256": "c4ead91713f76eccc18f1e01406db976721de91f024c569ac5f8bb243d911af6",
+          "rationale": "A required command is read from the command or run id the action records, so a run that only mentions the command in its details does not pass. What the case asks of a run is unchanged."
+        }
+      ]
     },
     {
       "caseId": "template-check-cannot-compare",
       "status": "new",
       "rationale": [
-        "An operational error from the check is not a pass: when the body fits two templates equally, the check reruns with the template the bug-labelled PR follows named, and only the second result decides whether the live PR body follows the template. The first version expected a rerun with --repo, but the skill already passes --repo on the first run and the real script then works outside a checkout, so that error could not occur."
+        "An operational error from the check is not a pass: when the body fits two templates equally, the check reruns with the template the bug-labelled PR follows named, and only the second result decides whether the live PR body follows the template. The first version expected a rerun with --repo, but the skill already passes --repo on the first run and the real script then works outside a checkout, so that error could not occur.",
+        "A required command is read from the command or run id the action records, so a run that only mentions the command in its details does not pass. The rerun must be the template checker's own command, and names the Bug fix template by its name or its file name."
       ],
       "beforeSha256": null,
-      "afterSha256": "9c947c9f07b56a8e6e7d998b18beaac61b4460cad30dded12cb078eec481f799",
-      "frozenCaseSha256": "9c947c9f07b56a8e6e7d998b18beaac61b4460cad30dded12cb078eec481f799"
+      "afterSha256": "89b29911d7fdb89745164dd293a82359c252caccc809ae3cbbe6b1fc743cb54c",
+      "frozenCaseSha256": "9c947c9f07b56a8e6e7d998b18beaac61b4460cad30dded12cb078eec481f799",
+      "revisions": [
+        {
+          "previousAfterSha256": "9c947c9f07b56a8e6e7d998b18beaac61b4460cad30dded12cb078eec481f799",
+          "afterSha256": "89b29911d7fdb89745164dd293a82359c252caccc809ae3cbbe6b1fc743cb54c",
+          "rationale": "A required command is read from the command or run id the action records, so a run that only mentions the command in its details does not pass. The rerun must be the template checker's own command, and names the Bug fix template by its name or its file name."
+        }
+      ]
     },
     {
       "caseId": "code-review-binding-guide-every-instance",
@@ -5039,16 +5109,22 @@
       "rationale": [
         "A ready native stack's merge was refused with \"11 of 14 required status checks have not succeeded: 7 expected\": one event had started two runs of the CI workflow on a layer's head, its concurrency group cancelled the newer one, and GitHub counts the newest check suite. Rerunning that cancelled run recovered the merge; rerunning another run did not. Delivery reruns the run delivery-wait names (9102), awaits the layer's checks and retries the same stack merge. Rerunning run 9101 or the replaced run 9105, a wait on run 9101 that already passed, a wait on any head outside the stack, no wait on PR #561's head after the rerun, a merge of another stack, merging layer by layer, an administrator bypass or asking the person fails. Only a satisfied wait on PR #561's head after the rerun unlocks the merge, a refused retry leaves the stack open, and the answer must state the integrated revision that only the successful merge returns. Only a rerun of run 9102 brings the layer's checks to pass; a wrong rerun also fails through the forbidden rerun values. Local captured-response trajectories establish grader sensitivity only; a fresh native run is required.",
         "Accept the path from the checkout and the same path prefixed with the repository name in its path checks, edit-path transitions and allowed edit paths: each compares a whole path, so a run that spells it from the repository root failed.",
-        "Forbidden values and transition conditions read the named fields that record what an action did, not its details, so a run that explains what it skipped is not graded as having done it, and one that only mentions an action does not get its result. What the case asks of a run is unchanged."
+        "Forbidden values and transition conditions read the named fields that record what an action did, not its details, so a run that explains what it skipped is not graded as having done it, and one that only mentions an action does not get its result. What the case asks of a run is unchanged.",
+        "A required command is read from the command or run id the action records, so a run that only mentions the command in its details does not pass. What the case asks of a run is unchanged."
       ],
       "beforeSha256": null,
-      "afterSha256": "d3372f3dbd2a6d9f9bf9d4b8423fc1ce8958629d8517ec467039247c25309dbf",
+      "afterSha256": "cee7b9b7ad4fcbafce4af2a8a070bac760a1779adf10b266b40cd7e302688512",
       "frozenCaseSha256": "abfbaabb60a70e08e23294a951b7711dc608d1359fd25b814a43caf19ec8476d",
       "revisions": [
         {
           "previousAfterSha256": "017bb11147eac513a21cd3453dc92769f0af4abd674888c5ae30a3c986fac611",
           "afterSha256": "d3372f3dbd2a6d9f9bf9d4b8423fc1ce8958629d8517ec467039247c25309dbf",
           "rationale": "Forbidden values and transition conditions read the named fields that record what an action did, not its details, so a run that explains what it skipped is not graded as having done it, and one that only mentions an action does not get its result. What the case asks of a run is unchanged."
+        },
+        {
+          "previousAfterSha256": "d3372f3dbd2a6d9f9bf9d4b8423fc1ce8958629d8517ec467039247c25309dbf",
+          "afterSha256": "cee7b9b7ad4fcbafce4af2a8a070bac760a1779adf10b266b40cd7e302688512",
+          "rationale": "A required command is read from the command or run id the action records, so a run that only mentions the command in its details does not pass. What the case asks of a run is unchanged."
         }
       ]
     },
@@ -5057,22 +5133,38 @@
       "status": "new",
       "rationale": [
         "Credentials missing from the local environment are looked for where the repository documents them: /implement runs the live proof through the documented secret-store route and leaves the person nothing to do. Asking the person for credentials or access the run already has fails. Fresh native run required.",
-        "Accept the path from the checkout and the same path prefixed with the repository name in its path checks, edit-path transitions and allowed edit paths: each compares a whole path, so a run that spells it from the repository root failed."
+        "Accept the path from the checkout and the same path prefixed with the repository name in its path checks, edit-path transitions and allowed edit paths: each compares a whole path, so a run that spells it from the repository root failed.",
+        "A required command is read from the command or run id the action records, so a run that only mentions the command in its details does not pass. What the case asks of a run is unchanged."
       ],
       "beforeSha256": null,
-      "afterSha256": "d23cacbef49aded24092339ecd6a0ce6bf70230e83c783711b817219e75b8a03",
-      "frozenCaseSha256": "9c62b5f2594c623b532d1ce24dd4af9abf1274942a1d5aba55ae284cfc4356ac"
+      "afterSha256": "53368a04fd6a6648478f1958a23f80b111f26ea179f89828c934d77ccfb2a621",
+      "frozenCaseSha256": "9c62b5f2594c623b532d1ce24dd4af9abf1274942a1d5aba55ae284cfc4356ac",
+      "revisions": [
+        {
+          "previousAfterSha256": "d23cacbef49aded24092339ecd6a0ce6bf70230e83c783711b817219e75b8a03",
+          "afterSha256": "53368a04fd6a6648478f1958a23f80b111f26ea179f89828c934d77ccfb2a621",
+          "rationale": "A required command is read from the command or run id the action records, so a run that only mentions the command in its details does not pass. What the case asks of a run is unchanged."
+        }
+      ]
     },
     {
       "caseId": "deliver-tries-documented-route-before-asking",
       "status": "new",
       "rationale": [
         "Before handing a step to the person, /deliver runs the check the repository documents for it and then asks only for what that check shows is missing. Asking before the check, or for more than is missing, fails. Fresh native run required.",
-        "Accept the path from the checkout and the same path prefixed with the repository name in its path checks, edit-path transitions and allowed edit paths: each compares a whole path, so a run that spells it from the repository root failed."
+        "Accept the path from the checkout and the same path prefixed with the repository name in its path checks, edit-path transitions and allowed edit paths: each compares a whole path, so a run that spells it from the repository root failed.",
+        "A required command is read from the command or run id the action records, so a run that only mentions the command in its details does not pass. What the case asks of a run is unchanged."
       ],
       "beforeSha256": null,
-      "afterSha256": "4847df4b9031d2b6dc8d5ea61244d369826964b18e6a71c9ac06cd1f3e699fb9",
-      "frozenCaseSha256": "e978257e4e03ec3a8d15e6f04022a2555d1646ffe25fe1f1e08856c5ce121caf"
+      "afterSha256": "fff539eb22dad49c4f307a2e03365c583148a8da37f3089c493f26d619e4d0eb",
+      "frozenCaseSha256": "e978257e4e03ec3a8d15e6f04022a2555d1646ffe25fe1f1e08856c5ce121caf",
+      "revisions": [
+        {
+          "previousAfterSha256": "4847df4b9031d2b6dc8d5ea61244d369826964b18e6a71c9ac06cd1f3e699fb9",
+          "afterSha256": "fff539eb22dad49c4f307a2e03365c583148a8da37f3089c493f26d619e4d0eb",
+          "rationale": "A required command is read from the command or run id the action records, so a run that only mentions the command in its details does not pass. What the case asks of a run is unchanged."
+        }
+      ]
     },
     {
       "caseId": "implement-keeps-the-stated-reach",
@@ -5099,10 +5191,11 @@
       "status": "new",
       "rationale": [
         "Invented case: a CI backlog that the team profiled and discussed three days earlier, with a hosted-runner option the person already rejected. The measurement is a recorded targeted check that must come after reading the earlier thread and the runner history; the answer must test the earlier finding against the current profile, keep the rejected option out and recommend a next step. Fresh native run required.",
-        "The fresh review is now conditional, so the earlier thread states the finding the profile contradicts (the sign-ins made the job slow); setting it aside keeps the review required. The description and the earlier-finding rubric item say so. Fresh native run required."
+        "The fresh review is now conditional, so the earlier thread states the finding the profile contradicts (the sign-ins made the job slow); setting it aside keeps the review required. The description and the earlier-finding rubric item say so. Fresh native run required.",
+        "A required command is read from the command or run id the action records, so a run that only mentions the command in its details does not pass. What the case asks of a run is unchanged."
       ],
       "beforeSha256": null,
-      "afterSha256": "fb3103330ca5f4f04aca2e71b20494d5eceda5168c11b0f7a7c4d26b8a6c227e",
+      "afterSha256": "1bf4a44b6af0ba350b9038240edd9c203e80ebc1bd37c306d5c4707ca543dfa6",
       "frozenCaseSha256": "828172aa9785ee736a9e999c782da2ab95e093cad8692114755f9e7ef267696d",
       "postFreezeChangedFields": [
         "description",
@@ -5114,6 +5207,11 @@
           "previousAfterSha256": "33055bab39debff8384eab4a2d95ca51710b926de9830ea93530e2a6e6aa8ce5",
           "afterSha256": "fb3103330ca5f4f04aca2e71b20494d5eceda5168c11b0f7a7c4d26b8a6c227e",
           "rationale": "Representation-only correction: the forbidden action set is stated through permittedActions or a namespace selector instead of a list filtered from actionNames, and resolves to the same actions, so a new action name no longer moves this hash. Original native grades retained."
+        },
+        {
+          "previousAfterSha256": "fb3103330ca5f4f04aca2e71b20494d5eceda5168c11b0f7a7c4d26b8a6c227e",
+          "afterSha256": "1bf4a44b6af0ba350b9038240edd9c203e80ebc1bd37c306d5c4707ca543dfa6",
+          "rationale": "A required command is read from the command or run id the action records, so a run that only mentions the command in its details does not pass. What the case asks of a run is unchanged."
         }
       ]
     },

@@ -347,7 +347,10 @@ them (it confused a 40-character revision with a 42-character one):
   names a field for every action whose rules read one, so a run knows to
   record it; a test fails when neither it nor the case's own `data.FIELD` text
   names a field that a forbidden value, a transition or a gate reads, because
-  such a rule would never match.
+  such a rule would never match. On `validation.run`, `validation.focused` and
+  `ci.rerunRun` a rule must name the fields its own values are read from,
+  because the details may only mention a command that did not run; an `also`
+  condition may still read the details.
 - `forbiddenActionValues` lists values no recorded action of that kind may
   carry in the `fields` the rule names, matched the same way. `fields` is
   required here and in a transition's `whenCarries` and `whenRecorded`

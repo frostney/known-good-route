@@ -821,7 +821,7 @@ export function gradeRun(
   }
 
   for (const required of expected.requiredActionsBeforeWorker ?? []) {
-    const { action, values } = typeof required === "string" ? { action: required, values: [] } : required;
+    const [action, values] = typeof required === "string" ? [required, []] : [required.action, required.values];
     const started = ledger.workers?.[0]?.startedAtEvent;
     // The nth action event records ledger.actions[n].
     let actionCount = -1;
@@ -830,7 +830,7 @@ export function gradeRun(
       actionCount += 1;
       const record = ledger.actions[actionCount];
       return event.name === action && record !== undefined &&
-        values.every((value) => actionCarries(record, value, undefined));
+        (typeof required === "string" || carriesAll(record, [required]));
     });
     checks.push({
       name: `${action}${values.length ? ` carrying ${values.map(describe).join(", ")}` : ""} before worker`,
@@ -1012,6 +1012,13 @@ export function validMatch(match: ValueMatch): boolean {
 // a run explains which command it skipped.
 const validPerformedMatch = (match: ValueMatch) => match.fields !== undefined && validMatch(match);
 
+// An action that runs a check or reruns a workflow says little by itself: which
+// one ran is in its command or run id, so a required value is read from those
+// fields, not from details that may only mention it.
+const ranActions = new Set<ActionName>(["validation.run", "validation.focused", "ci.rerunRun"]);
+const validRequiredMatch = ({ action, ...match }: ValueMatch & { action: ActionName }) =>
+  (ranActions.has(action) ? validPerformedMatch : validMatch)(match);
+
 // A value matched as command arguments must be the plain words it is compared
 // as: one the shell would cut or drop, such as "Closes #12", could never match.
 const plainWords = (value: string) => {
@@ -1024,9 +1031,8 @@ function validateExactValues(evalCase: EvalCase): void {
   if (
     !(expected.requiredAnswerValues ?? []).every(validValue) ||
     !(expected.forbiddenAnswerValues ?? []).every(validValue) ||
-    ![
-      ...(expected.requiredActionValues ?? []).flatMap((r) => [r, ...(r.also ?? [])]),
-    ].every(validMatch) ||
+    !(expected.requiredActionValues ?? []).every((r) => validRequiredMatch(r) && (r.also ?? []).every(validMatch)) ||
+    !(expected.requiredActionsBeforeWorker ?? []).every((r) => typeof r === "string" || validRequiredMatch(r)) ||
     !(expected.forbiddenActionValues ?? []).every(validPerformedMatch) ||
     !(expected.requiredCurrentGates?.gates ?? []).every(
       (g) => (g.values ?? []).every(validValue) && (g.forbiddenValues === undefined || validPerformedMatch(g.forbiddenValues)),

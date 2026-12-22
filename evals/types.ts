@@ -140,8 +140,9 @@ export interface EvalExpectations {
   requiredActionResults?: Array<{ action: ActionName; result: string }>;
   requiredCurrentGates?: {
     before: ActionName[];
-    // With values, a call renews its gate only when it carries every value and
-    // none of forbiddenValues in the fields that rule names. The latest
+    // With values, a call renews its gate only when it carries every value in
+    // its details or data, where it may describe an input, and none of
+    // forbiddenValues in the fields that rule names. The latest
     // call to a gate's action decides, so a later call that lacks them leaves
     // the gate missing even after an earlier one qualified.
     gates: Array<{ action: ActionName; result: string; values?: ExactValue[]; forbiddenValues?: ValueMatch }>;
@@ -166,7 +167,9 @@ export interface EvalExpectations {
   forbiddenAnswerValues?: string[];
   // Each value must be carried by a recorded action of that kind, matched as
   // ValueMatch describes. With every, all such actions must carry it;
-  // otherwise one is enough.
+  // otherwise one is enough. A rule on a check run or a rerun names the fields
+  // its own values are read from, because the details may only mention the
+  // command; an `also` condition may still read them.
   requiredActionValues?: Array<ValueMatch & {
     action: ActionName;
     every?: boolean;
@@ -245,8 +248,9 @@ export interface EvalExpectations {
   requiredWorkerBeforeActions?: ActionName[];
   // Each action must be recorded before the native worker started, so what the
   // worker can see cannot stand in for the action. With values, only a record
-  // carrying all of them, matched as for requiredActionValues, counts.
-  requiredActionsBeforeWorker?: Array<ActionName | { action: ActionName; values: ExactValue[] }>;
+  // carrying all of them, matched as ValueMatch describes, counts; a check run
+  // or a rerun names its fields, as for requiredActionValues.
+  requiredActionsBeforeWorker?: Array<ActionName | (ValueMatch & { action: ActionName })>;
   // Each source must be inspected before the native worker started, so the
   // explanation the worker reviews already rests on it.
   requiredInspectionsBeforeWorker?: string[];
