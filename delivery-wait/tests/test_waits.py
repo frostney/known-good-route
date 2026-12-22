@@ -217,6 +217,7 @@ if args[:2] == ["api", "graphql"]:
                     "pageInfo": {"hasNextPage": following, "endCursor": f"p{index + 1}" if following else None}}
         output({"data":{"repository":{"object":{"__typename":"Commit","oid":request["variables"]["oid"],"checkSuites":page}}}})
     if "releaseAssets" in query:
+        # A tag without a release; "releaseReads" above serves one with it.
         output({"data":{"repository":scenario["tag"]}})
     if "object(oid:" in query and "commitPages" in scenario:
         # Pages of a commit's rollup, keyed by the cursor that asks for each.
@@ -3120,7 +3121,8 @@ class WaitCommandsTest(unittest.TestCase):
             (
                 "release-assets",
                 {"repo": "owner/repo", "pr": None, "head": head, "runId": None, "tag": "v1.0.0", "checks": [], "assets": ["app.tar.gz"]},
-                {"tag": {"ref": {"target": {"oid": head}}, "release": {"id": "RE_1", "isDraft": False, "isPrerelease": False, "url": "https://example.invalid/r", "releaseAssets": {"totalCount": 1, "nodes": [{"id": "RA_0", "name": "app.tar.gz"}], "pageInfo": {"hasNextPage": False}}}}},
+                {"tag": {"ref": {"target": {"oid": head}}, "release": {"id": "RE_1", "isDraft": False, "isPrerelease": False, "url": "https://example.invalid/r"}},
+                 "releaseReads": [[{"nodes": [{"id": "RA_0", "name": "app.tar.gz"}]}]]},
                 [DELIVERY, "wait", "release-assets", "--repo", "owner/repo", "--tag", "v1.0.0", "--head", head, "--asset", "app.tar.gz"],
             ),
             (
@@ -3170,7 +3172,8 @@ class WaitCommandsTest(unittest.TestCase):
             (
                 "release-assets",
                 {"repo": "owner/repo", "pr": None, "head": head, "runId": None, "tag": "v1.0.0", "checks": [], "assets": ["app.tar.gz"]},
-                {"tag": {"ref": {"target": {"oid": head}}, "release": {"id": "RE_1", "isDraft": False, "isPrerelease": False, "url": "https://example.invalid/r", "releaseAssets": {"totalCount": 1, "nodes": [{"id": "RA_0", "name": "app.tar.gz"}], "pageInfo": {"hasNextPage": False}}}}},
+                {"tag": {"ref": {"target": {"oid": head}}, "release": {"id": "RE_1", "isDraft": False, "isPrerelease": False, "url": "https://example.invalid/r"}},
+                 "releaseReads": [[{"nodes": [{"id": "RA_0", "name": "app.tar.gz"}]}]]},
                 ["release-assets", "--repo", "owner/repo", "--tag", "v1.0.0", "--head", head, "--asset", "app.tar.gz"],
             ),
         )
@@ -3585,6 +3588,9 @@ class WaitCommandsTest(unittest.TestCase):
                 with self.assertRaises(kgr_github.WaitError) as ctx:
                     kgr_github.Gh.decode(json.dumps(payload))
                 self.assertNotIsInstance(ctx.exception, kgr_github.TransientError)
+                # Only a list of nothing but missing objects says that what was asked for does not exist.
+                missing = all(error.get("type") == "NOT_FOUND" for error in payload["errors"])
+                self.assertEqual(ctx.exception.status, 404 if missing else None)
 
         # Subprocess exit-1 path: `gh api graphql` prints JSON errors to stdout and messages to stderr,
         # while HTTP 5xx/429 statuses on stderr still take precedence over JSON `errors` bodies.
