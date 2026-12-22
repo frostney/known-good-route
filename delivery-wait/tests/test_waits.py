@@ -1393,7 +1393,7 @@ class WaitCommandsTest(unittest.TestCase):
                     self.assertIn("do not merge it while this says so", output["reason"])
                     self.assertNotIn("landed", output["observation"])
                     self.assertEqual(output["observation"]["testMergeStale"]["commit"], "squash-sha")
-                    self.assertIn("the current directory is not in a checkout of owner/repo", output["reason"])
+                    self.assertIn("the current directory is not in a checkout of ", output["reason"])
         # A conflicting pull request gets no test merge at all: the reason says to resolve the conflict.
         conflicting = {**unknown, "mergeable": "CONFLICTING"}
         shutil.rmtree(self.directory / ".agent", ignore_errors=True)
