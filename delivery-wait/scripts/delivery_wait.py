@@ -10,6 +10,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import Any, Callable
@@ -36,6 +37,7 @@ from kgr_github import (  # noqa: E402
     commit_sha,
     default_state_path,
     emit,
+    git_environment,
     held_result,
     load_state,
     not_found,
@@ -251,60 +253,80 @@ def pr_snapshot(
         return snapshot
 
 
-# The longest one Git command of a local test merge runs, its fetch included.
+# How long one Git command of a local test merge may take, such as its fetch.
 LOCAL_MERGE_TIMEOUT = 60
 
 
 def local_test_merge(
     repo: str, number: int, base: str, tip: str, head: str, deadline: float | None = None,
 ) -> tuple[str | None, str]:
-    """The tree of merging HEAD into TIP, computed in this checkout of REPO, or None and why it cannot be.
+    """The tree of merging HEAD into TIP, computed from this checkout of REPO, or None and why it cannot be.
 
-    It reads and, when a commit is missing, fetches commits by their full SHA,
-    so another repository's checkout cannot answer for this one. It writes
-    objects only: no ref, no index and no file. DEADLINE bounds it like the
+    When either commit is missing it fetches the base branch and the pull
+    request's head, which adds objects to the checkout and changes nothing
+    else. It then reads both by their full SHA, so another repository's
+    checkout can only leave the answer unknown. DEADLINE bounds it like the
     `gh` requests of the same observation.
-    """
-    env = {key: value for key, value in os.environ.items() if key not in ("GIT_DIR", "GIT_WORK_TREE")}
-    env.update({"LC_ALL": "C", "GIT_TERMINAL_PROMPT": "0", "GIT_NO_REPLACE_OBJECTS": "1"})
 
-    def git(*args: str) -> subprocess.CompletedProcess[str]:
+    The merge runs in an empty repository that borrows the checkout's objects:
+    a setting such as merge.directoryRenames=false, or an attribute such as
+    merge=ours, would otherwise give another tree than GitHub's merge, and so
+    a wrong answer either way.
+    """
+    def git(*args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
         left = LOCAL_MERGE_TIMEOUT if deadline is None else min(LOCAL_MERGE_TIMEOUT, deadline - time.time())
-        return run_present(["git", *args], capture_output=True, text=True, errors="replace", env=env,
-                           stdin=subprocess.DEVNULL, timeout=max(1, left))
+        # In a session of its own, ssh has no terminal to ask for a passphrase on.
+        return run_present(["git", *args], capture_output=True, text=True, errors="replace",
+                           env=env or git_environment(), stdin=subprocess.DEVNULL, timeout=max(1, left),
+                           start_new_session=True)
 
     def missing() -> list[str]:
         return [commit for commit in (tip, head) if git("cat-file", "-e", f"{commit}^{{commit}}").returncode != 0]
 
+    def said(result: subprocess.CompletedProcess[str]) -> str:
+        return next(iter(result.stderr.strip().splitlines()), f"exit {result.returncode}")
+
     try:
         shallow = git("rev-parse", "--is-shallow-repository")
         if shallow.returncode != 0:
-            return None, f"the current directory is not in a checkout of {repo}"
+            return None, f"the current directory is not in a checkout of {repo} ({said(shallow)})"
         if shallow.stdout.strip() != "false":
             # Cut-off history can hide the merge base, and with it what each side changed.
             return None, "this checkout is a shallow clone"
         if missing():
-            remotes = [
-                key[len("remote."):-len(".url")]
-                for key, _, url in (line.partition(" ") for line in git(
-                    "config", "--get-regexp", r"^remote\..*\.url$").stdout.splitlines())
+            urls = git("config", "--get-regexp", r"^remote\..*\.url$").stdout.splitlines()
+            remote = next((
+                key[len("remote."):-len(".url")] for key, _, url in (line.partition(" ") for line in urls)
                 if re.search(rf"[/:]{re.escape(repo)}(\.git)?/?$", url, re.IGNORECASE)
-            ]
-            if not remotes:
+            ), None)
+            if remote is None:
                 return None, f"the current directory is not in a checkout of {repo}"
-            git("fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules", "--refmap=",
-                remotes[0], f"refs/heads/{base}", f"refs/pull/{number}/head")
+            fetch = git("fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--no-auto-maintenance",
+                        "--no-recurse-submodules", "--refmap=", remote,
+                        f"refs/heads/{base}", f"refs/pull/{number}/head")
             absent = missing()
             if absent:
-                return None, f"commit {absent[0]} could not be fetched from {remotes[0]}"
-        merge = git("merge-tree", "--write-tree", tip, head)
+                why = f" ({said(fetch)})" if fetch.returncode != 0 else ""
+                return None, f"commit {absent[0]} could not be fetched from {remote}{why}"
+        objects = Path(git("rev-parse", "--git-path", "objects").stdout.rstrip("\n")).resolve()
+        with tempfile.TemporaryDirectory(prefix="delivery-wait-") as scratch:
+            # No system, user or caller configuration and attributes: only Git's defaults.
+            bare = {key: value for key, value in git_environment().items() if not key.startswith("GIT_")}
+            bare.update({"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_ATTR_NOSYSTEM": "1",
+                         "XDG_CONFIG_HOME": scratch})
+            created = git("init", "--quiet", "--bare", "--template=", scratch, env=bare)
+            if created.returncode != 0:
+                return None, f"no empty repository to merge in could be made ({said(created)})"
+            (Path(scratch) / "objects" / "info").mkdir(exist_ok=True)
+            (Path(scratch) / "objects" / "info" / "alternates").write_bytes(os.fsencode(objects) + b"\n")
+            merge = git("--git-dir", scratch, "merge-tree", "--write-tree", tip, head, env=bare)
     except (OSError, subprocess.SubprocessError) as error:
         return None, f"Git did not finish: {error}"
     if merge.returncode == 1:
         return None, "it conflicts"
     tree = merge.stdout.split("\n", 1)[0].strip()
     if merge.returncode != 0 or not re.fullmatch(r"[0-9a-f]{40,64}", tree):
-        return None, f"git merge-tree failed: {(merge.stderr.strip() or 'no tree').splitlines()[0]}"
+        return None, f"git merge-tree --write-tree, which needs Git 2.38 or newer, failed ({said(merge)})"
     return tree, ""
 
 
