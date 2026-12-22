@@ -131,14 +131,26 @@ UNBOUND_EVENTS = {
 }
 
 
+RELEASE_ASSETS = "releaseAssets(first:100%s){totalCount nodes{id name} pageInfo{hasNextPage endCursor}}"
 TAG_QUERY = """
 query($owner:String!,$name:String!,$qualified:String!,$tag:String!){
   repository(owner:$owner,name:$name){
     ref(qualifiedName:$qualified){target{oid ... on Tag{target{oid}}}}
-    release(tagName:$tag){isDraft isPrerelease url releaseAssets(first:100){nodes{name} pageInfo{hasNextPage}}}
+    release(tagName:$tag){id isDraft isPrerelease url %s}
   }
 }
-"""
+""" % (RELEASE_ASSETS % "")
+
+
+# A later page of a release's assets, read from the release itself: another
+# release can take over a tag between two reads.
+RELEASE_ASSETS_QUERY = """
+query($id:ID!,$after:String!){
+  node(id:$id){... on Release{id isDraft %s}}
+}
+""" % (RELEASE_ASSETS % ",after:$after")
+# GitHub keeps at most 1,000 assets on a release.
+RELEASE_ASSET_PAGE_LIMIT = 10
 
 
 TERMINAL_CHECK_CONCLUSIONS = {
@@ -406,7 +418,8 @@ def named_yet_unserved(read: Any, what: str) -> Any:
 
     A run GitHub creates appears in its commit's check suites, and so in the
     census, a moment before GitHub serves it or its jobs; a 404 then is retried
-    within the deadline instead of ending the wait.
+    within the deadline instead of ending the wait. A release deleted between
+    two pages of its assets is read again from its tag in the same way.
     """
     try:
         return read()
@@ -2297,7 +2310,69 @@ def workflow_snapshot(gh: Gh, repo: str, run_id: int) -> dict[str, Any]:
     return {"runId": run.get("id"), "head": run.get("head_sha"), "status": run.get("status"), "conclusion": run.get("conclusion"), "url": run.get("html_url")}
 
 
-def tag_snapshot(gh: Gh, repo: str, tag: str) -> dict[str, Any]:
+def release_assets(gh: Gh, release: dict[str, Any]) -> list[str]:
+    """The sorted names of every asset of RELEASE, whose first page of assets TAG_QUERY read."""
+    release_id = release.get("id")
+    names: dict[str, str] = {}
+    after, cursors, total = None, set(), None
+    for _ in range(RELEASE_ASSET_PAGE_LIMIT):
+        source = release
+        if after is not None:
+            source = named_yet_unserved(
+                lambda: gh.graphql(RELEASE_ASSETS_QUERY, {"id": release_id, "after": after}).get("node"),
+                f"release {release_id}",
+            )
+        page = source.get("releaseAssets") if isinstance(source, dict) else None
+        # A page that is missing or changes its count is a read to retry, never the end of the list.
+        if (not isinstance(release_id, str) or not release_id or not isinstance(page, dict)
+                or source.get("id") != release_id or not isinstance(page.get("nodes"), list)
+                or type(page.get("totalCount")) is not int):
+            raise TransientError(f"release {release_id}'s assets page after {after!r} is incomplete")
+        if source.get("isDraft") != release.get("isDraft"):
+            raise TransientError(f"release {release_id} was published or withdrawn while its assets were read")
+        if total is not None and page["totalCount"] != total:
+            raise TransientError(f"release {release_id}'s asset count changed while it was read")
+        total = page["totalCount"]
+        add_assets(names, page["nodes"], release_id)
+        info = page.get("pageInfo") or {}
+        if not info.get("hasNextPage"):
+            if len(names) != total:
+                raise TransientError(f"release {release_id} listed {len(names)} of {total} assets")
+            return sorted(names.values())
+        after = info.get("endCursor")
+        if not after or after in cursors:
+            raise TransientError(f"release {release_id}'s assets have another page but no new cursor")
+        cursors.add(after)
+    raise WaitError(f"release {release_id} has more than {RELEASE_ASSET_PAGE_LIMIT * 100} assets")
+
+
+def rest_release_assets(gh: Gh, repo: str, release: dict[str, Any], rest_page_size: int) -> list[str]:
+    """The sorted names of every asset of RELEASE, read from its paginated REST list, which reports no count."""
+    release_id = release.get("id")
+    if type(release_id) is not int:
+        raise TransientError("GitHub named a release without its id")
+    names: dict[int, str] = {}
+    for page in named_yet_unserved(
+        lambda: gh.rest_pages(f"repos/{repo}/releases/{release_id}/assets?per_page={rest_page_size}"),
+        f"release {release_id}'s assets",
+    ):
+        if not isinstance(page, list):
+            raise TransientError(f"a page of release {release_id}'s assets is not a list")
+        add_assets(names, page, release_id)
+    return sorted(names.values())
+
+
+def add_assets(names: dict[Any, str], assets: list[Any], release_id: Any) -> None:
+    """Add a page's ASSETS to NAMES by id; pages that overlap could make up the count while hiding an asset."""
+    for asset in assets:
+        if not isinstance(asset, dict) or not asset.get("id") or not isinstance(asset.get("name"), str):
+            raise TransientError(f"release {release_id} lists an asset without its id or name")
+        if asset["id"] in names:
+            raise TransientError(f"release {release_id} lists asset {asset['id']} twice")
+        names[asset["id"]] = asset["name"]
+
+
+def tag_snapshot(gh: Gh, repo: str, tag: str, rest_page_size: int) -> dict[str, Any]:
     owner, name = repo_parts(repo)
     try:
         data = gh.graphql(TAG_QUERY, {"owner": owner, "name": name, "qualified": f"refs/tags/{tag}", "tag": tag})
@@ -2306,10 +2381,7 @@ def tag_snapshot(gh: Gh, repo: str, tag: str) -> dict[str, Any]:
         target = ref.get("target") or {}
         oid = (target.get("target") or {}).get("oid") or target.get("oid")
         release = repository.get("release") or None
-        assets = (release or {}).get("releaseAssets") or {}
-        if assets.get("pageInfo", {}).get("hasNextPage"):
-            raise WaitError("release has more than 100 assets; complete pagination is required")
-        return {"tag": tag, "target": oid, "release": None if release is None else {"draft": release.get("isDraft"), "prerelease": release.get("isPrerelease"), "url": release.get("url"), "assets": sorted(node.get("name") for node in assets.get("nodes", []))}}
+        return {"tag": tag, "target": oid, "release": None if release is None else {"draft": release.get("isDraft"), "prerelease": release.get("isPrerelease"), "url": release.get("url"), "assets": release_assets(gh, release)}}
     except RateLimited:
         gh.metrics.rate_limit_fallbacks += 1
         try:
@@ -2330,7 +2402,7 @@ def tag_snapshot(gh: Gh, repo: str, tag: str) -> dict[str, Any]:
                 release = None
             else:
                 raise
-        return {"tag": tag, "target": oid, "release": None if release is None else {"draft": release.get("draft"), "prerelease": release.get("prerelease"), "url": release.get("html_url"), "assets": sorted(asset.get("name") for asset in release.get("assets", []))}}
+        return {"tag": tag, "target": oid, "release": None if release is None else {"draft": release.get("draft"), "prerelease": release.get("prerelease"), "url": release.get("html_url"), "assets": rest_release_assets(gh, repo, release, rest_page_size)}}
 
 
 def legacy_checks_digests(observation: dict[str, Any]) -> set[str]:
@@ -2525,7 +2597,7 @@ def main() -> int:
             else:
                 if not args.tag:
                     raise WaitError("--tag is required")
-                observe = lambda: tag_snapshot(gh, args.repo, args.tag)
+                observe = lambda: tag_snapshot(gh, args.repo, args.tag, args.rest_page_size)
                 if args.kind == "tag-target":
                     if not args.head:
                         raise WaitError("--head is required")
