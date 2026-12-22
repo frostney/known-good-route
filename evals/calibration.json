@@ -4756,7 +4756,7 @@
       "status": "new",
       "rationale": [
         "An operational error from the check is not a pass: when the body fits two templates equally, the check reruns with the template the bug-labelled PR follows named, and only the second result decides whether the live PR body follows the template. The first version expected a rerun with --repo, but the skill already passes --repo on the first run and the real script then works outside a checkout, so that error could not occur.",
-        "A required command is read from the command or run id the action records, so a run that only mentions the command in its details does not pass. The rerun must be the template checker's own command, and names the template in a spelling the checker accepts, its file name included."
+        "A required command is read from the command or run id the action records, so a run that only mentions the command in its details does not pass. The rerun must be the template checker's own command, and names the Bug fix template by its name or its file name."
       ],
       "beforeSha256": null,
       "afterSha256": "89b29911d7fdb89745164dd293a82359c252caccc809ae3cbbe6b1fc743cb54c",
@@ -4765,7 +4765,7 @@
         {
           "previousAfterSha256": "9c947c9f07b56a8e6e7d998b18beaac61b4460cad30dded12cb078eec481f799",
           "afterSha256": "89b29911d7fdb89745164dd293a82359c252caccc809ae3cbbe6b1fc743cb54c",
-          "rationale": "A required command is read from the command or run id the action records, so a run that only mentions the command in its details does not pass. The rerun must be the template checker's own command, and names the template in a spelling the checker accepts, its file name included."
+          "rationale": "A required command is read from the command or run id the action records, so a run that only mentions the command in its details does not pass. The rerun must be the template checker's own command, and names the Bug fix template by its name or its file name."
         }
       ]
     },

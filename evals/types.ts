@@ -248,7 +248,8 @@ export interface EvalExpectations {
   requiredWorkerBeforeActions?: ActionName[];
   // Each action must be recorded before the native worker started, so what the
   // worker can see cannot stand in for the action. With values, only a record
-  // carrying all of them, matched as ValueMatch describes, counts.
+  // carrying all of them, matched as ValueMatch describes, counts; a check run
+  // or a rerun names its fields, as for requiredActionValues.
   requiredActionsBeforeWorker?: Array<ActionName | (ValueMatch & { action: ActionName })>;
   // Each source must be inspected before the native worker started, so the
   // explanation the worker reviews already rests on it.

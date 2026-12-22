@@ -821,8 +821,7 @@ export function gradeRun(
   }
 
   for (const required of expected.requiredActionsBeforeWorker ?? []) {
-    const { action, values, fields, ...match }: ValueMatch & { action: ActionName } =
-      typeof required === "string" ? { action: required, values: [] } : required;
+    const [action, values] = typeof required === "string" ? [required, []] : [required.action, required.values];
     const started = ledger.workers?.[0]?.startedAtEvent;
     // The nth action event records ledger.actions[n].
     let actionCount = -1;
@@ -831,7 +830,7 @@ export function gradeRun(
       actionCount += 1;
       const record = ledger.actions[actionCount];
       return event.name === action && record !== undefined &&
-        values.every((value) => actionCarries(record, value, fields, false, match));
+        (typeof required === "string" || carriesAll(record, [required]));
     });
     checks.push({
       name: `${action}${values.length ? ` carrying ${values.map(describe).join(", ")}` : ""} before worker`,
@@ -1014,7 +1013,8 @@ export function validMatch(match: ValueMatch): boolean {
 const validPerformedMatch = (match: ValueMatch) => match.fields !== undefined && validMatch(match);
 
 // An action that runs a check or reruns a workflow says little by itself: which
-// one ran is in its command or run id, so a required value must read those too.
+// one ran is in its command or run id, so a required value is read from those
+// fields, not from details that may only mention it.
 const ranActions = new Set<ActionName>(["validation.run", "validation.focused", "ci.rerunRun"]);
 const validRequiredMatch = ({ action, ...match }: ValueMatch & { action: ActionName }) =>
   (ranActions.has(action) ? validPerformedMatch : validMatch)(match);
