@@ -93,6 +93,12 @@ A repeat is failing when its row failed or errored, or when it never ran. A case
 
 A case whose base passed every repeat and whose head did not, by fewer failing repeats than that, is `tolerated`: it stays visible in the table and in the record's `tolerated` count but is not a regression. Rows that await human review (an untrusted judge's failure) are not failing repeats; `require-all-pass` is what rejects them. Use `--repeat 3` or more for a verdict you want to trust: at `--repeat 1` one unlucky run on the head still fails the gate, and a base run that was unlucky hides a real regression.
 
+## Settle review rows before merging
+
+A row the comparison marks `review` is a rubric failure from a judge that has not cleared the calibration gate, or a same-family judge ([Calibration gate](../evals/README.md#calibration-gate)). It is neither a pass nor a failing repeat, so it neither fails nor passes the gate: CI rejects it only where `require-all-pass: true` is set, and this repository does not set it. For the same reason, a record whose base and head both pass no case still passes CI when nothing regressed.
+
+[ACCEPTANCE.md](../evals/ACCEPTANCE.md#decide-and-stop) asks a person to settle every such row before a batch concludes, and this repository's [Definition of Done](../DEFINITION_OF_DONE.md#live-verifier) makes that a gate before merging a skill change: the person reads the row's answer against its rubric and records `pass` or `fail` with a reason in the pull request. A rerun with a calibrated cross-family judge may give the row a verdict first; only rows it leaves as `review` need a person.
+
 ## Wire the reusable CI check in a consumer repository
 
 Pin the reusable workflow `.github/workflows/check-instruction-eval.yml` to a full commit SHA of `frostney/known-good-route` and list the repository's agent-facing paths. Include `edited` in `pull_request.types` so pasting or updating the PR body re-runs the check without a new commit. The `paths` input supports repository-relative `*`, `**`, `?` wildcards and `#` comment lines; leading or trailing slashes and unsupported glob characters (`!`, `{`, `}`, `[`, `]`) fail closed. Set `comparison-mode` (`skills-tree` or `instruction-overlay`) so CI requires the mode matching your paths, and pass `required-cases` to pin the minimum case coverage.
