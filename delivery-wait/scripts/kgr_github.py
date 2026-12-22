@@ -465,7 +465,11 @@ class Gh:
             for err in errors
         ):
             raise TransientError(f"GitHub GraphQL transient error: {message}")
-        raise WaitError(f"GitHub GraphQL error: {message}")
+        # GitHub words a missing object as "Not Found" or as "Could not resolve to a ...": the type says it, not the words.
+        missing = isinstance(errors, list) and all(
+            isinstance(err, dict) and str(err.get("type") or "").upper() == "NOT_FOUND" for err in errors
+        )
+        raise WaitError(f"GitHub GraphQL error: {message}", status=404 if missing else None)
 
     @staticmethod
     def fail(

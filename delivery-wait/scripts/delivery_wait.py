@@ -2347,7 +2347,12 @@ def release_assets(gh: Gh, release: dict[str, Any]) -> list[str]:
 
 
 def rest_release_assets(gh: Gh, repo: str, release: dict[str, Any], rest_page_size: int) -> list[str]:
-    """The sorted names of every asset of RELEASE, read from its paginated REST list, which reports no count."""
+    """The sorted names of every asset of RELEASE, read from its paginated REST list.
+
+    The list reports no count, so an asset deleted between two pages can hide
+    another one from this read. That can only keep a wait waiting: every name
+    returned was on the release.
+    """
     release_id = release.get("id")
     if type(release_id) is not int:
         raise TransientError("GitHub named a release without its id")

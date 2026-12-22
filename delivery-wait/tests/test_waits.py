@@ -154,8 +154,9 @@ if args[:2] == ["api", "graphql"]:
         index = int((after or "p0")[1:])
         page = pages[index]
         if page is None or (after is not None and request["variables"]["id"] != release["id"]):
-            print(json.dumps({"data": {"node": None}, "errors": [{"type": "NOT_FOUND", "path": ["node"], "message": "Not Found"}]}))
-            print("gh: Not Found", file=sys.stderr)
+            print(json.dumps({"data": {"node": None}, "errors": [{"type": "NOT_FOUND", "path": ["node"],
+                "message": f"Could not resolve to a node with the global id of '{release['id']}'."}]}))
+            print(f"gh: Could not resolve to a node with the global id of '{release['id']}'.", file=sys.stderr)
             sys.exit(1)
         following = index + 1 < len(pages)
         seen = {**release, "releaseAssets": {
@@ -3273,7 +3274,7 @@ class WaitCommandsTest(unittest.TestCase):
             "page is missing": ([first, {"nodes": None}], "incomplete"),
             "asset has no id": ([first, {"nodes": [{"name": "asset-100.zip"}], "totalCount": 146}], "without its id"),
             "release is withdrawn": ([first, self.release_page(100, 146, totalCount=146, isDraft=True)], "published or withdrawn"),
-            "release is gone": ([first, None], "RE_1"),
+            "release is gone": ([first, None], "does not serve release RE_1"),
         }
         for name, (pages, reason) in racing.items():
             with self.subTest(race=name):
@@ -3301,7 +3302,7 @@ class WaitCommandsTest(unittest.TestCase):
 
     def test_release_assets_are_paged_through_rest_while_graphql_is_rate_limited(self) -> None:
         assets = [{"id": number + 1, "name": f"asset-{number:03}.zip"} for number in range(146)]
-        # What the release itself embeds is not the paginated list.
+        # The release's own answer embeds fewer, so the names can only come from the paginated list.
         release = {"id": 77, "draft": False, "prerelease": False, "html_url": "https://example.invalid/r", "assets": assets[:30]}
         graphql_pages = [self.release_page(0, 100), self.release_page(100, 146)]
         for name, limited in (("from the start", {"graphqlRateLimited": True}), ("after a page", {"releasePagesRateLimited": True})):
