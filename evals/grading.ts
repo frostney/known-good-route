@@ -160,9 +160,9 @@ function readWords(command: string, from: number, inside: boolean, quote = ""): 
         index += heredoc[0].length - 1;
         continue;
       }
-      if (redirects) redirected = true;
       // `<<<` gives a word as input and starts no here-document.
       if (command.startsWith("<<<", index)) index += 2;
+      if (redirects) redirected = true;
       // In `2>&1`, `&>log` and `|&` the & ends no command.
       else if (char === "|" && next !== "|" && command[index - 1] !== "|") pipeline.push([]);
       else if (!/[ \t]/.test(char) && !(char === "&" && (/[<>|]/.test(command[index - 1] ?? "") || next === ">"))) {
