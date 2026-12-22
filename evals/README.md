@@ -76,8 +76,9 @@ One route applies to both CLIs and to the workers a run starts. On a machine
 where only one CLI goes through a proxy, preflight refuses the other one and
 says which configuration turned the route on; `KGR_PROVIDER_PROXY=0` then runs
 the one with a saved login. A run keeps the route it started on, even when a
-configuration changes meanwhile. A configuration file that does not parse is an
-error while the route is being detected.
+configuration changes meanwhile. The runner prints a line that names the
+configuration when it detects a proxy. A configuration file it needs that cannot
+be read or parsed is an error.
 
 On saved logins, the runner strips every provider override from the environment
 and ignores the user's Codex config, so each CLI must use its own saved login.
@@ -243,7 +244,9 @@ Ambient plugins, hooks, MCP servers, personal memory files, and host skill
 discovery are disabled. Models discover the supplied skill catalogue through
 fixture tools. Built-in shell and file tools are disabled; the native worker cases
 enable only the configured Claude Agent. The
-runner retains native authentication without reading or copying its secrets.
+runner uses saved logins without reading or copying their secrets. Through a
+[provider proxy](#through-a-provider-proxy), it reads the proxy's settings and
+passes its token to the CLI in the environment.
 API-key environment overrides are removed from child processes.
 
 Results are checkpointed after each row in ignored `.eval-results/` JSON files.

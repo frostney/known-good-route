@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { chmod, mkdtemp, readdir, rm } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
@@ -10,7 +10,7 @@ import {
   parseEvents,
   parseModel,
   preflight,
-  providerProxy,
+  providerRoute,
   transportPrompt,
   runLocal,
 } from "./local-runtime.ts";
@@ -149,7 +149,7 @@ describe("local authenticated evaluations", () => {
     const saved = process.env.ANTHROPIC_API_KEY;
     process.env.ANTHROPIC_API_KEY = "unit-test-sentinel";
     try {
-      expect(loginEnvironment().ANTHROPIC_API_KEY).toBeUndefined();
+      expect(loginEnvironment(false).ANTHROPIC_API_KEY).toBeUndefined();
       expect(process.env.ANTHROPIC_API_KEY).toBe("unit-test-sentinel");
     } finally {
       if (saved === undefined) delete process.env.ANTHROPIC_API_KEY;
@@ -157,7 +157,7 @@ describe("local authenticated evaluations", () => {
     }
   });
   test("the provider proxy route keeps only the proxy's endpoint and token", () => {
-    const keys = ["KGR_PROVIDER_PROXY", "ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "OPENAI_API_KEY"];
+    const keys = ["ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "OPENAI_API_KEY"];
     const saved = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
     try {
       process.env.ANTHROPIC_BASE_URL = "https://proxy.example.test";
@@ -165,11 +165,9 @@ describe("local authenticated evaluations", () => {
       process.env.ANTHROPIC_API_KEY = "api-sentinel";
       process.env.CLAUDE_CODE_OAUTH_TOKEN = "oauth-sentinel";
       process.env.OPENAI_API_KEY = "openai-sentinel";
-      process.env.KGR_PROVIDER_PROXY = "0";
-      expect(loginEnvironment().ANTHROPIC_BASE_URL).toBeUndefined();
-      expect(loginEnvironment().ANTHROPIC_AUTH_TOKEN).toBeUndefined();
-      process.env.KGR_PROVIDER_PROXY = "1";
-      const env = loginEnvironment();
+      expect(loginEnvironment(false).ANTHROPIC_BASE_URL).toBeUndefined();
+      expect(loginEnvironment(false).ANTHROPIC_AUTH_TOKEN).toBeUndefined();
+      const env = loginEnvironment(true);
       expect(env.ANTHROPIC_BASE_URL).toBe("https://proxy.example.test");
       expect(env.ANTHROPIC_AUTH_TOKEN).toBe("proxy-sentinel");
       expect(env.ANTHROPIC_API_KEY).toBeUndefined();
@@ -233,7 +231,7 @@ describe("local authenticated evaluations", () => {
       await Bun.write(path, ['model_provider = "proxy"', "[model_providers.proxy]", 'base_url = "https://proxy.example.test/v1"', 'experimental_bearer_token = "token-\\u0000-sentinel"'].join("\n"));
       // Some Bun versions refuse the escape when they parse the file.
       const refusal = await codexProxyConfig(path).then(() => "accepted", String);
-      expect(refusal).toMatch(/null bytes|readable/);
+      expect(refusal).toMatch(/null bytes|Cannot parse/);
       expect(refusal).not.toContain("sentinel");
       await Bun.write(path, ['model_provider = "gcp"', "[model_providers.gcp]", 'base_url = "https://proxy.example.test/v1"', "[model_providers.gcp.http_headers]", 'Authorization = "header-sentinel"'].join("\n"));
       await expect(codexProxyConfig(path)).rejects.toThrow("built-in gcp provider");
@@ -817,7 +815,7 @@ describe("the provider route", () => {
 
   test("Claude's settings.json turns the route on, and its endpoint and token reach the run", () =>
     onMachine({ claude: claudeRoute }, async (home) => {
-      expect(providerProxy()).toBeTrue();
+      expect(providerRoute()).toBeDefined();
       expect(await preflight(claude)).toBe("9.9.9 via provider proxy");
       const { run, server } = await fixtureRun(home, claude);
       expect(run.env).toEqual(claudeRoute.env);
@@ -825,8 +823,8 @@ describe("the provider route", () => {
     }));
   test("the environment turns the route on, alone or completed by settings.json", async () => {
     const { ANTHROPIC_BASE_URL, ANTHROPIC_AUTH_TOKEN } = claudeRoute.env;
-    await onMachine({ env: claudeRoute.env }, async () => expect(providerProxy()).toBeTrue());
-    await onMachine({ env: { ANTHROPIC_BASE_URL }, claude: { env: { ANTHROPIC_AUTH_TOKEN } } }, async () => expect(providerProxy()).toBeTrue());
+    await onMachine({ env: claudeRoute.env }, async () => expect(providerRoute()).toBeDefined());
+    await onMachine({ env: { ANTHROPIC_BASE_URL }, claude: { env: { ANTHROPIC_AUTH_TOKEN } } }, async () => expect(providerRoute()).toBeDefined());
   });
   test("Codex's selected model provider turns the route on, and its worker is told where both configurations are", () =>
     onMachine({ codex: codexRoute() }, async (home) => {
@@ -858,7 +856,7 @@ describe("the provider route", () => {
       { codex: '[model_providers.proxy]\nbase_url = "https://proxy.example.test/v1"\n' },
     ])
       await onMachine({ ...machine, loggedIn: true }, async () => {
-        expect(providerProxy(), JSON.stringify(machine)).toBeFalse();
+        expect(providerRoute(), JSON.stringify(machine)).toBeUndefined();
         expect(await preflight(claude)).toBe("9.9.9");
       });
   });
@@ -874,12 +872,12 @@ describe("the provider route", () => {
     }));
   test("KGR_PROVIDER_PROXY=1 forces the route, and empty detects it", async () => {
     await onMachine({ env: { KGR_PROVIDER_PROXY: "1" }, loggedIn: true }, async () => {
-      expect(providerProxy()).toBeTrue();
+      expect(providerRoute()).toBeDefined();
       await expect(preflight(claude)).rejects.toThrow("Claude provider proxy unavailable");
       await expect(preflight(codex)).rejects.toThrow("Codex provider proxy needs");
     });
-    await onMachine({ env: { KGR_PROVIDER_PROXY: "" }, claude: claudeRoute }, async () => expect(providerProxy()).toBeTrue());
-    await onMachine({ env: { KGR_PROVIDER_PROXY: "" } }, async () => expect(providerProxy()).toBeFalse());
+    await onMachine({ env: { KGR_PROVIDER_PROXY: "" }, claude: claudeRoute }, async () => expect(providerRoute()).toBeDefined());
+    await onMachine({ env: { KGR_PROVIDER_PROXY: "" } }, async () => expect(providerRoute()).toBeUndefined());
   });
   test("any other KGR_PROVIDER_PROXY value is refused with the valid ones", () =>
     onMachine({ env: { KGR_PROVIDER_PROXY: "true" }, loggedIn: true }, async () => {
@@ -898,7 +896,7 @@ describe("the provider route", () => {
   test("empty configuration files are not a route", () =>
     onMachine({ codex: "" }, async (home) => {
       await Bun.write(join(home, "settings.json"), "");
-      expect(providerProxy()).toBeFalse();
+      expect(providerRoute()).toBeUndefined();
     }));
   test("a configuration that does not parse is named, without its content, instead of read as no route", async () => {
     for (const [file, machine] of [
@@ -914,15 +912,20 @@ describe("the provider route", () => {
         expect(await preflight(claude)).toBe("9.9.9");
       });
   });
+  test("a configuration that cannot be read is named instead of read as no route", () =>
+    onMachine({ loggedIn: true }, async (home) => {
+      await mkdir(join(home, "settings.json"));
+      await expect(preflight(claude)).rejects.toThrow(`Cannot read ${join(home, "settings.json")} (EISDIR)`);
+    }));
   test("a process keeps its route, and the reason for it, when a CLI's configuration changes under it", () =>
     onMachine({ claude: claudeRoute, loggedIn: true }, async (home) => {
       expect(await preflight(claude)).toBe("9.9.9 via provider proxy");
       await rm(join(home, "settings.json"));
-      expect(providerProxy({ ...process.env, KGR_PROVIDER_PROXY: "" }), "detection now finds no route").toBeFalse();
+      expect(providerRoute({ ...process.env, KGR_PROVIDER_PROXY: "" }), "detection now finds no route").toBeUndefined();
       await expect(preflight(claude)).rejects.toThrow(/Claude provider proxy unavailable.*because Claude's environment or settings\.json/);
     }));
-  test("the runner records the route it detected, and refuses an invalid setting before it writes anything", async () => {
-    const run = async (home: string) => {
+  test("a runner names and records the route it detected, and refuses an invalid setting before it writes anything", async () => {
+    const run = async (home: string, runner = "run.ts", ...flags: string[]) => {
       const env: Record<string, string | undefined> = { ...process.env };
       // The fake CLI makes no model calls, so the runner's refusal of live runs in CI does not apply.
       delete env.CI;
@@ -932,7 +935,7 @@ describe("the provider route", () => {
       await chmod(failing, 0o700);
       const output = join(home, "results", "out.json");
       const proc = Bun.spawn(
-        [process.execPath, "run", resolve(import.meta.dir, "run.ts"), "--model", claude, "--case", "prompting-settled-implementation", "--repeat", "1", "--output", output],
+        [process.execPath, "run", resolve(import.meta.dir, runner), "--model", claude, "--case", "prompting-settled-implementation", "--repeat", "1", "--output", output, ...flags],
         { stdout: "pipe", stderr: "pipe", env: { ...env, KGR_CLAUDE_BIN: failing, KGR_CODEX_BIN: failing } },
       );
       const [, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
@@ -944,11 +947,15 @@ describe("the provider route", () => {
         const { output, stderr } = await run(home);
         expect(await Bun.file(output).exists(), stderr).toBeTrue();
         expect((await Bun.file(output).json()).authentication).toBe(authentication);
+        expect(stderr.includes("Using a provider proxy: Claude's environment or settings.json")).toBe(authentication === "provider-proxy");
+        expect(stderr).not.toContain("sentinel");
       });
     await onMachine({ env: { KGR_PROVIDER_PROXY: "true" } }, async (home) => {
-      const { stderr } = await run(home);
-      expect(stderr).toContain("KGR_PROVIDER_PROXY must be 1");
-      expect(await readdir(home)).not.toContain("results");
+      for (const [runner, ...flags] of [["run.ts"], ["compare.ts", "--base-ref", "HEAD", "--allow-identical"]] as const) {
+        const { stderr } = await run(home, runner, ...flags);
+        expect(stderr, runner).toContain("KGR_PROVIDER_PROXY must be 1");
+        expect(await readdir(home), runner).not.toContain("results");
+      }
     });
   });
 });

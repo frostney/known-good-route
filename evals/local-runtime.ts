@@ -27,7 +27,7 @@ type Environment = Record<string, string | undefined>;
 // uses the model provider its config selects. The CLIs' own configuration says
 // whether the machine uses one; KGR_PROVIDER_PROXY=1 or 0 overrides it. One
 // route applies to both CLIs. Returns why the route is on, or undefined.
-function providerRoute(env: Environment = process.env): string | undefined {
+export function providerRoute(env: Environment = process.env): string | undefined {
   const forced = env.KGR_PROVIDER_PROXY;
   if (forced === "1") return "KGR_PROVIDER_PROXY=1";
   if (forced === "0") return undefined;
@@ -50,8 +50,9 @@ function readConfiguration(path: string, parse: (text: string) => unknown): any 
   try {
     text = readFileSync(path, "utf8");
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return {};
-    throw new Error(`Cannot read ${path}, which can select a provider proxy; KGR_PROVIDER_PROXY=0 uses saved logins without it.`);
+    const { code } = error as NodeJS.ErrnoException;
+    if (code === "ENOENT") return {};
+    throw new Error(`Cannot read ${path} (${code}), which can select a provider proxy; KGR_PROVIDER_PROXY=0 uses saved logins without it.`);
   }
   if (!text.trim()) return {};
   try {
@@ -59,9 +60,6 @@ function readConfiguration(path: string, parse: (text: string) => unknown): any 
   } catch {
     throw new Error(`Cannot parse ${path}, which can select a provider proxy; KGR_PROVIDER_PROXY=0 uses saved logins without it.`);
   }
-}
-export function providerProxy(env: Environment = process.env) {
-  return providerRoute(env) !== undefined;
 }
 // A process keeps the first route it resolves, and passes it on to the processes
 // it starts: another session may rewrite a CLI's configuration during a long run.
@@ -71,6 +69,8 @@ function keptRoute(): string | undefined {
   if (!process.env.KGR_PROVIDER_PROXY) {
     detectedRoute = route;
     process.env.KGR_PROVIDER_PROXY = route ? "1" : "0";
+    if (route)
+      console.error(`Using a provider proxy: ${route}. KGR_PROVIDER_PROXY=0 forces saved logins.`);
   }
   return route && (detectedRoute ?? route);
 }
@@ -138,7 +138,7 @@ export async function claudeProxyConfig(
     },
   };
 }
-export function loginEnvironment(proxied = providerProxy()) {
+export function loginEnvironment(proxied: boolean) {
   const env = { ...process.env };
   const keep = proxied ? proxyKeys : new Set<string>();
   // Native CLIs resolve their own saved login unless the run is on the provider
@@ -213,13 +213,7 @@ function selectedCodexProvider(config: any): { id: string; provider: any } | und
     : undefined;
 }
 export async function codexProxyConfig(path = codexConfigPath(process.env)) {
-  let config: any;
-  try {
-    config = Bun.TOML.parse(await readFile(path, "utf8"));
-  } catch {
-    throw new Error(`Codex provider proxy needs a readable ${path}.`);
-  }
-  const selected = selectedCodexProvider(config);
+  const selected = selectedCodexProvider(readConfiguration(path, Bun.TOML.parse));
   if (!selected)
     throw new Error(
       "Codex provider proxy needs model_provider and its model_providers table with base_url in the Codex config.",
