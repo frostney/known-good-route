@@ -295,7 +295,9 @@ them (it confused a 40-character revision with a 42-character one):
   named fields instead of as the whole field, such as an image reference in
   a body; a letter, digit, dot, dash or slash beside the value continues it,
   so `/tmp/a.png` is not inside `/tmp/a.png.bak`, while a dot that ends a
-  sentence does not. `suffix` lets a field or array element continue the
+  sentence does not. Inside `command` it matches what the shell would pass:
+  the value's words as consecutive arguments, so a comment or a quoted text
+  that names a command does not run it. `suffix` lets a field or array element continue the
   value after that separator, such as an image's `#alt text` in an
   attachment argument. `alone` matches a path only as the destination of a
   Markdown image that stands alone in its paragraph, where GitHub plays an
@@ -318,7 +320,11 @@ them (it confused a 40-character revision with a 42-character one):
   record it; a test fails when a rule reads a field of an action it does not
   name.
 - `forbiddenActionValues` lists values no recorded action of that kind may
-  carry, matched the same way. Use it where an action is wrong only for some
+  carry in the `fields` the rule names, matched the same way. `fields` is
+  required here and in a transition's `whenCarries` and `whenRecorded`
+  conditions, and `validateCases` rejects a rule without it: runs often say in
+  an action's details which command they skipped and why, and that is not
+  running it. Forbid a command with `fields: ["command"]` and `within`. Use it where an action is wrong only for some
   targets: a case that must not wait for the default branch's run forbids a
   wait carrying that run's revision, and still allows a wait on the pull
   request's own checks. `before` limits it to actions recorded before a given

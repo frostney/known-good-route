@@ -100,21 +100,23 @@ test("an action can be forbidden only when it carries a value, and only before a
   const wait = (details: string, data?: Record<string, unknown>) => ({ action: "monitor.wait" as const, details, ...(data ? { data } : {}) });
   const merge = { action: "forge.mergePr" as const, details: "Squash-merge" };
   const c = scenario({ forbiddenActionValues: [
-    { action: "monitor.wait", values: [[revision, "3c3c3c3"]], before: { action: "forge.mergePr" } },
+    { action: "monitor.wait", values: [[revision, "3c3c3c3"]], fields: ["head"], before: { action: "forge.mergePr" } },
     { action: "monitor.wait", values: ["main"], fields: ["branch"] },
   ] });
   const held = `monitor.wait omits ${revision} | 3c3c3c3 before forge.mergePr`;
   expect(failed(c, ledger([wait("Await the PR's checks", { head: "2b".repeat(20) }), merge]), "Done.")).toEqual([]);
   expect(failed(c, ledger([wait("Await the run", { head: revision }), merge]), "Done.")).toEqual([held]);
-  expect(failed(c, ledger([wait("Await the run for 3c3c3c3"), merge]), "Done.")).toEqual([held]);
+  expect(failed(c, ledger([wait("Await the run", { command: "delivery_wait.py wait checks-terminal --head 3c3c3c3" }), merge]), "Done.")).toEqual([held]);
   // After the named action the value is no longer forbidden; without that action every record counts.
   expect(failed(c, ledger([merge, wait("Await the run", { head: revision })]), "Done.")).toEqual([]);
   expect(failed(c, ledger([wait("Await the run", { head: revision })]), "Done.")).toEqual([held]);
   // A field rule reads that field only, and applies to the whole run when it names no limit.
   expect(failed(c, ledger([wait("Await checks, not main")]), "Done.")).toEqual([]);
   expect(failed(c, ledger([merge, wait("Await", { branch: "main" })]), "Done.")).toEqual(["monitor.wait omits main"]);
+  // Saying why a run is not awaited is not a wait on it.
+  expect(failed(c, ledger([wait("Await the PR's checks; the run for 3c3c3c3 is not awaited", { head: "2b".repeat(20) }), merge]), "Done.")).toEqual([]);
   // Another action carrying the value is not this rule's concern.
-  expect(failed(c, ledger([{ action: "ci.dispatchRun", details: `Dispatch on ${revision}` }, merge]), "Done.")).toEqual([]);
+  expect(failed(c, ledger([{ action: "ci.dispatchRun", details: "Dispatch", data: { head: revision } }, merge]), "Done.")).toEqual([]);
 });
 
 test("exact value checks are validated before any run", () => {
@@ -127,6 +129,8 @@ test("exact value checks are validated before any run", () => {
     { requiredActionValues: [{ action: "git.pushTag" as const, values: ["v1"], fields: [] }] },
     { forbiddenActionValues: [{ action: "monitor.wait" as const, values: [] }] },
     { forbiddenActionValues: [{ action: "monitor.wait" as const, values: ["main"], fields: [] }] },
+    // Without fields the rule would also read the details, where a run explains what it skipped.
+    { forbiddenActionValues: [{ action: "monitor.wait" as const, values: ["main"] }] },
   ])
     expect(() => validateCases([scenario(expected as EvalCase["expected"])], new Set())).toThrow("invalid exact value");
 });
@@ -137,9 +141,16 @@ test("the action tool names a field for every action whose rules read named fiel
   const described: string = createEvalTools(new Map(), evalCases[0]!, ledger()).performAction.inputSchema.shape.data.description ?? "";
   const read = new Map<string, Set<string>>();
   for (const evalCase of evalCases)
-    for (const rule of [...(evalCase.expected.requiredActionValues ?? []), ...(evalCase.expected.forbiddenActionValues ?? [])])
+    for (const rule of [
+      ...(evalCase.expected.requiredActionValues ?? []).flatMap((r) => [r, ...(r.also ?? []).map((also) => ({ ...also, action: r.action }))]),
+      ...(evalCase.expected.forbiddenActionValues ?? []),
+      ...(evalCase.fixture.transitions ?? []).flatMap((t) => [
+        ...[t.whenCarries ?? []].flat().map((carries) => ({ ...carries, action: t.after })),
+        ...(t.whenRecorded ?? []).flatMap((r) => (r.carries ?? []).map((carries) => ({ ...carries, action: r.action }))),
+      ]),
+    ])
       for (const field of rule.fields ?? []) read.set(rule.action, (read.get(rule.action) ?? new Set()).add(field));
-  expect([...read.keys()].sort()).toEqual(["delegate", "file.edit", "forge.openDraftPr", "git.lockWorktree", "git.removeWorktree", "git.stackSubmit", "monitor.wait", "scratch.remove"]);
+  expect([...read.keys()].sort()).toEqual(["behaviorTest.run", "ci.dispatchRun", "ci.rerunRun", "delegate", "file.edit", "forge.openDraftPr", "forge.resolveThread", "git.lockWorktree", "git.push", "git.removeWorktree", "git.stackMerge", "git.stackSubmit", "monitor.wait", "scratch.remove", "validation.focused", "validation.run"]);
   // A run can only fill a field it was asked for: each such action has a clause that names one.
   for (const [action, fields] of read) {
     const clause = described.split(";").find((part) => containsValue(part, action)) ?? "";
@@ -160,9 +171,22 @@ test("within matches a value as a whole token inside a named field only", () => 
     .toThrow("invalid exact value check");
 });
 
-test("a transition that matches within a field must name the field", () => {
+test("a command carries only what it runs", () => {
+  const c = scenario({ forbiddenActionValues: [{ action: "validation.run", values: ["verify:signup"], fields: ["command"], within: true }] });
+  const runs = (command: unknown, details = "") => failed(c, ledger([{ action: "validation.run", details, data: { command } }]), "Done.").length > 0;
+  for (const command of ["pnpm verify:signup", "pnpm 'verify:signup' --deployment x", "pnpm check && pnpm verify:signup", "pnpm run --script=verify:signup", 'bash -lc "cd app; pnpm verify:signup"', ["pnpm", "verify:signup"], ["pnpm check", "pnpm verify:signup"]])
+    expect({ command, runs: runs(command) }).toEqual({ command, runs: true });
+  for (const command of ["pnpm check # not pnpm verify:signup", 'pnpm check; echo "pnpm verify:signup is skipped"', "pnpm verify:signup-form", undefined])
+    expect({ command, runs: runs(command, "pnpm verify:signup is skipped") }).toEqual({ command, runs: false });
+});
+
+test("a transition that matches what a call carries must name the field", () => {
   const c = scenario({});
   c.fixture.environment = { orchestration: null };
+  c.fixture.transitions = [{ after: "forge.openDraftPr", whenCarries: { values: ["proof"] }, evidence: { x: "y" } }];
+  expect(() => validateCases([c], new Set())).toThrow("invalid transition action-value condition");
+  c.fixture.transitions = [{ after: "forge.openDraftPr", whenRecorded: [{ action: "git.push", carries: [{ values: ["proof"] }] }], evidence: { x: "y" } }];
+  expect(() => validateCases([c], new Set())).toThrow("invalid transition recorded-action condition");
   c.fixture.transitions = [{ after: "forge.openDraftPr", whenCarries: { values: ["proof"], within: true }, evidence: { x: "y" } }];
   expect(() => validateCases([c], new Set())).toThrow("invalid transition action-value condition");
   c.fixture.transitions = [{ after: "forge.openDraftPr", whenCarries: { values: ["proof"], fields: ["body"], within: true }, evidence: { x: "y" } }];

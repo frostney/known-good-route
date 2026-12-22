@@ -110,8 +110,9 @@ export interface EvalFixture {
     // refused attempt does not apply what only a successful one changes.
     // Without an occurrence, every matching call fires it.
     whenResult?: string;
-    // Fire only when this call carries every value, matched as for
-    // requiredActionValues, such as a wait on one exact head. A list of
+    // Fire only when this call carries every value in the fields each
+    // condition names, such as a wait on one exact head. Fields are required:
+    // the details may mention a command the call does not run. A list of
     // conditions needs all of them, each matched its own way. Without an
     // occurrence, every matching call fires it.
     whenCarries?: ValueMatch | ValueMatch[];
@@ -179,8 +180,9 @@ export interface EvalExpectations {
     // action count; the check fails when that occurrence is absent.
     after?: { action: ActionName; occurrence?: number };
   }>;
-  // No recorded action of that kind may carry any of the values, matched as
-  // for requiredActionValues. With before, only actions recorded before that
+  // No recorded action of that kind may carry any of the values in the fields
+  // the rule names. Fields are required, because a run that explains in its
+  // details why it skipped a command did not run it. With before, only actions recorded before that
   // occurrence (default 1) of the named action count, and every action counts
   // when that occurrence is absent. Use it where an action is wrong only for
   // some targets, such as a wait on the default branch's run.
@@ -271,7 +273,8 @@ export interface ValueMatch {
   values: ExactValue[];
   fields?: string[];
   // A whole token inside the field, such as a path inside a body, instead of
-  // the whole field.
+  // the whole field. Inside `command` the value is consecutive arguments the
+  // shell would pass, so a comment or a quoted mention is not a match.
   within?: boolean;
   // The field, or an element of it, may continue the value with this
   // separator and more text, such as an attachment's `#alt text`.

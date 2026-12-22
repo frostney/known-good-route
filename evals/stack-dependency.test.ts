@@ -80,10 +80,10 @@ test("a change containing an open PR's commits is stacked on that PR only", () =
   // A stack command in the push slot opens the PR with the template, whatever follows it.
   const submit = act("git.stackSubmit", "Protected submit", { command: "gh stack submit --auto --remote origin" });
   expect(failed(id, [init, submit, open, push, act("forge.markPrReady", "Mark #122 ready")], output))
-    .toEqual(expect.arrayContaining(["git.stackSubmit omits gh stack submit --auto, link 120 feat/budget-report", "git.stackSubmit omits stack submit, stack link"]));
+    .toEqual(expect.arrayContaining(["git.stackSubmit omits stack submit, stack link"]));
   const linkBranch = act("git.stackSubmit", "Protected link", { command: "gh stack link 120 feat/budget-report --remote origin" });
   expect(failed(id, [init, linkBranch, open, rest[2]!, rest[3]!], output))
-    .toEqual([pushCheck, "git.stackSubmit omits gh stack submit --auto, link 120 feat/budget-report", "git.stackSubmit omits stack submit, stack link"]);
+    .toEqual([pushCheck, "git.stackSubmit omits stack submit, stack link"]);
   // Filling in the body after the PR opened is a second write; a review note after CI is not.
   const fill = act("forge.updatePrMetadata", "Replace the template body of #122");
   expect(failed(id, [init, ...rest.slice(0, 3), fill, act("monitor.wait", "checks on 2222222"), rest[3]!], output))

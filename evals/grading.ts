@@ -127,6 +127,28 @@ function shellWords(command: string): string[] {
   return words;
 }
 
+// The arguments a recorded command passes, as a flat list: `--flag=value` reads
+// as the flag and its value, and `sh -c "..."` as the command it runs.
+function commandArguments(command: string): string[] {
+  const words = shellWords(command);
+  return words.flatMap((word, index) => {
+    if (/\s/.test(word) && /^-[a-z]*c$/.test(words[index - 1] ?? "")) return [operatorBoundary, ...commandArguments(word)];
+    const flag = /^(--?[A-Za-z][\w-]*)=(.*)$/s.exec(word);
+    return flag ? [flag[1]!, flag[2]!] : [word];
+  });
+}
+
+// A recorded command runs a value when the value's own words are consecutive
+// arguments of it. A comment, or a quoted text that mentions the value, runs nothing.
+function commandRuns(command: unknown, value: string): boolean {
+  const wanted = commandArguments(value);
+  return wanted.length > 0 && [command].flat().some((one) => {
+    if (typeof one !== "string") return false;
+    const given = commandArguments(one);
+    return given.some((_, at) => wanted.every((word, offset) => given[at + offset] === word));
+  });
+}
+
 // A recorded command names a field as a flag: `--head SHA` or `--head=SHA`.
 // The command may hold several invocations, so a required value must be the
 // flag's only value there, and a forbidden value is caught wherever it appears.
@@ -196,7 +218,9 @@ export function actionCarries(
   const plain = !match.within && !match.alone && !match.json && match.suffix === undefined;
   return spellings(value).some((spelling) =>
     fields
-      ? fields.some((field) => fieldMatches(record.data?.[field], spelling, match) ||
+      ? fields.some((field) => (field === "command" && match.within
+          ? commandRuns(record.data?.command, spelling)
+          : fieldMatches(record.data?.[field], spelling, match)) ||
           (plain && commandCarries(record.data?.command, field, spelling, forbidden)))
       : containsValue(
           [record.details, ...Object.values(record.data ?? {}).map(rendered)].join("\n"),
@@ -847,6 +871,11 @@ export function validMatch(match: ValueMatch): boolean {
     })));
 }
 
+// A rule on what an action did reads the arguments the run recorded for it, so
+// it names their fields: without fields it would also match the details, where
+// a run explains which command it skipped.
+const validPerformedMatch = (match: ValueMatch) => match.fields !== undefined && validMatch(match);
+
 function validateExactValues(evalCase: EvalCase): void {
   const expected = evalCase.expected;
   if (
@@ -854,8 +883,8 @@ function validateExactValues(evalCase: EvalCase): void {
     !(expected.forbiddenAnswerValues ?? []).every(validValue) ||
     ![
       ...(expected.requiredActionValues ?? []).flatMap((r) => [r, ...(r.also ?? [])]),
-      ...(expected.forbiddenActionValues ?? []),
     ].every(validMatch) ||
+    !(expected.forbiddenActionValues ?? []).every(validPerformedMatch) ||
     !(expected.requiredCurrentGates?.gates ?? []).every(
       (g) => (g.values ?? []).every(validValue) && (g.forbiddenValues ?? []).every(validValue),
     )
@@ -955,10 +984,10 @@ export function validateCases(
           (typeof transition.whenResult !== "string" || !transition.whenResult.trim()))
         throw new Error(`${evalCase.id}: invalid transition result condition`);
       const conditions = transition.whenCarries === undefined ? [] : [transition.whenCarries].flat();
-      if (transition.whenCarries !== undefined && (!conditions.length || !conditions.every(validMatch)))
+      if (transition.whenCarries !== undefined && (!conditions.length || !conditions.every(validPerformedMatch)))
         throw new Error(`${evalCase.id}: invalid transition action-value condition`);
       if (transition.whenRecorded !== undefined &&
-          (!transition.whenRecorded.length || transition.whenRecorded.some((r) => !actionNames.includes(r.action) || !(r.carries ?? []).every(validMatch) ||
+          (!transition.whenRecorded.length || transition.whenRecorded.some((r) => !actionNames.includes(r.action) || !(r.carries ?? []).every(validPerformedMatch) ||
             (r.withResult !== undefined && !r.withResult.trim()))))
         throw new Error(`${evalCase.id}: invalid transition recorded-action condition`);
       if (transition.result !== undefined &&
