@@ -1408,7 +1408,7 @@ class WaitCommandsTest(unittest.TestCase):
         self, main: list[dict[str, str | None]], topic: dict[str, str | None] | None = None, cloned: str = "full",
         config: str = "", attributes: str = "", before: Callable[[Callable[..., str], Path], object] | None = None,
     ) -> tuple[dict, dict[str, bool]]:
-        """`inspect pr-merged` in a checkout of owner/repo, for a pull request #7 whose test merge GitHub left stale.
+        """`inspect pr-merged` in a checkout of example-org/repo, for a pull request #7 whose test merge GitHub left stale.
 
         The first commit has `a`, `b` and `d/x`. TOPIC, the pull request, changes `a` unless
         given; each entry of MAIN is a commit on main since, and None deletes a file.
@@ -1446,14 +1446,14 @@ class WaitCommandsTest(unittest.TestCase):
 
             # The checkout names GitHub, as a real one does; only the transport goes to the local upstream.
             (root / "gitconfig").write_text(
-                f'[url "file://{upstream}"]\n\tinsteadOf = https://github.com/owner/repo.git\n'
+                f'[url "file://{upstream}"]\n\tinsteadOf = https://github.com/example-org/repo.git\n'
                 f"[init]\n\tdefaultBranch = main\n{config}")
             upstream.mkdir()
             git("init", "-q")
             old = commit({"a": "1\n", "b": "1\n", "d/x": "x\n"}, "first")
 
             def clone(*options: str) -> None:
-                git("clone", "-q", *options, "https://github.com/owner/repo.git", str(checkout), cwd=root)
+                git("clone", "-q", *options, "https://github.com/example-org/repo.git", str(checkout), cwd=root)
 
             if cloned == "before":
                 clone()
@@ -1486,7 +1486,7 @@ class WaitCommandsTest(unittest.TestCase):
 
             kept, trace = files(), root / "trace"
             result = subprocess.run(
-                [sys.executable, str(DELIVERY), "inspect", "pr-merged", "--repo", "owner/repo", "--pr", "7", "--head", head, "--json"],
+                [sys.executable, str(DELIVERY), "inspect", "pr-merged", "--repo", "example-org/repo", "--pr", "7", "--head", head, "--json"],
                 text=True, capture_output=True, cwd=checkout, env={**environment, "GIT_TRACE2_EVENT": str(trace)}, timeout=PROCESS_GUARD)
             self.assertTrue(result.stdout, result.stderr)
             self.assertEqual(files(), kept, "looking changed the checkout")
@@ -1515,7 +1515,7 @@ class WaitCommandsTest(unittest.TestCase):
             git("update-ref", "-d", "refs/pull/7/head")
 
         def point_elsewhere(git: Callable[..., str], root: Path) -> None:
-            git("remote", "set-url", "origin", "https://github.com/other/repo.git", cwd=root / "checkout")
+            git("remote", "set-url", "origin", "https://github.com/example-org/other.git", cwd=root / "checkout")
 
         def old_git(git: Callable[..., str], root: Path) -> None:
             # Git before 2.38 reads --write-tree as a revision.
@@ -1537,7 +1537,7 @@ class WaitCommandsTest(unittest.TestCase):
             ("a shallow clone", {"main": [{"b": "2\n"}], "cloned": "shallow"}, "this checkout is a shallow clone"),
             ("a head that cannot be fetched", {"main": [{"b": "2\n"}], "cloned": "before", "before": lose_the_pull_request},
              "could not be fetched from origin (fatal: couldn't find remote ref refs/pull/7/head)"),
-            ("another repository", {"main": [{"b": "2\n"}], "cloned": "before", "before": point_elsewhere}, "not in a checkout of owner/repo"),
+            ("another repository", {"main": [{"b": "2\n"}], "cloned": "before", "before": point_elsewhere}, "not in a checkout of example-org/repo"),
             ("an old Git", {"main": [{"b": "2\n"}], "before": old_git}, "git merge-tree failed (fatal: unknown rev --write-tree); it needs Git 2.38 or newer"),
         ):
             with self.subTest(label):
