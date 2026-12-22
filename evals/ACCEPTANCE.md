@@ -61,8 +61,10 @@ answer to the model as instructions.
 4. For delegation changes, include the existing
    `prompting-claude-native-agent-blocked` case to exercise an actual Fable parent
    and Opus worker. Runtime identity limitations remain explicit.
-5. Run a relevant live smoke in the existing disposable repos when changing live
-   helpers/adapters. Prose-only changes do not require another forge fixture.
+5. Run a relevant live smoke when changing helpers or adapters, as the
+   [Definition of Done](../DEFINITION_OF_DONE.md#live-verifier)'s helper rules
+   say: in a disposable repository the user authorized, only for a change that
+   only a write can show. Prose-only changes do not require another forge fixture.
    Historical live results remain evidence for their original source snapshots.
 
 For example:

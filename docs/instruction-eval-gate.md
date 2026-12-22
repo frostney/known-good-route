@@ -93,6 +93,16 @@ A repeat is failing when its row failed or errored, or when it never ran. A case
 
 A case whose base passed every repeat and whose head did not, by fewer failing repeats than that, is `tolerated`: it stays visible in the table and in the record's `tolerated` count but is not a regression. Rows that await human review (an untrusted judge's failure) are not failing repeats; `require-all-pass` is what rejects them. Use `--repeat 3` or more for a verdict you want to trust: at `--repeat 1` one unlucky run on the head still fails the gate, and a base run that was unlucky hides a real regression.
 
+## Settle review rows before merging
+
+The judge leaves a repeat as `review` when it failed its rubric or its message items but has not cleared the calibration gate for them, or comes from the same model family ([Calibration gate](../evals/README.md#calibration-gate)). Such a repeat is neither a pass nor a failing repeat, so it never fails the gate by itself, and its case's outcome can hide it: a case with any failed repeat reads `fail`. Only `require-all-pass`, as above, rejects it, and this repository does not set that. Likewise, because the gate rejects only regressions and errors, a record whose base and head both pass no case still passes CI.
+
+[ACCEPTANCE.md](../evals/ACCEPTANCE.md#decide-and-stop) asks a person to settle every such repeat before a batch concludes, and this repository's [Definition of Done](../DEFINITION_OF_DONE.md#live-verifier) makes that a gate before merging a skill change:
+
+1. The agent lists every head repeat in the full comparison JSON (`headRecords` in `.eval-results/compare-<timestamp>.json`) that `rowOutcome` in `evals/judge.ts` reads as `review`, whatever its case's outcome: case, model, effort, repeat number and the answer, in a pull request comment naming the record's `headSha`. Base repeats need no settling.
+2. The user, not an agent, reads each answer against its rubric and replies with `pass` or `fail` and a reason for each, by that key. A rerun with a calibrated cross-family judge may give a repeat a verdict first; only repeats it still leaves as `review` need the user.
+3. A `fail` blocks the merge until the instructions are fixed and the comparison runs again. A new record needs its own settlement; agents do not edit or remove the user's replies.
+
 ## Wire the reusable CI check in a consumer repository
 
 Pin the reusable workflow `.github/workflows/check-instruction-eval.yml` to a full commit SHA of `frostney/known-good-route` and list the repository's agent-facing paths. Include `edited` in `pull_request.types` so pasting or updating the PR body re-runs the check without a new commit. The `paths` input supports repository-relative `*`, `**`, `?` wildcards and `#` comment lines; leading or trailing slashes and unsupported glob characters (`!`, `{`, `}`, `[`, `]`) fail closed. Set `comparison-mode` (`skills-tree` or `instruction-overlay`) so CI requires the mode matching your paths, and pass `required-cases` to pin the minimum case coverage.

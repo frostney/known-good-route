@@ -325,7 +325,7 @@ not duplicate execution mechanics.
 
 ## Contributing
 
-Edit or add a `SKILL.md`, then validate it locally before opening a PR:
+See the [Definition of Done](DEFINITION_OF_DONE.md), its [live verifier](DEFINITION_OF_DONE.md#live-verifier) included. Edit or add a `SKILL.md`, then run `bun run check` and validate the skill locally before opening a PR:
 
 ```bash
 pip install --upgrade skills-ref
