@@ -325,7 +325,7 @@ not duplicate execution mechanics.
 
 ## Contributing
 
-Edit or add a `SKILL.md`, then validate it locally before opening a PR:
+The [Definition of Done](DEFINITION_OF_DONE.md) lists every gate a change passes, its [live verifier](DEFINITION_OF_DONE.md#live-verifier) included. Edit or add a `SKILL.md`, then validate it locally before opening a PR:
 
 ```bash
 pip install --upgrade skills-ref
