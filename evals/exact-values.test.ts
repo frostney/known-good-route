@@ -138,6 +138,10 @@ test("exact value checks are validated before any run", () => {
     { forbiddenActionValues: [{ action: "monitor.wait" as const, values: ["main"], fields: [] }] },
     // Without fields the rule would also read the details, where a run explains what it skipped.
     { forbiddenActionValues: [{ action: "monitor.wait" as const, values: ["main"] }] },
+    // A required check or rerun is read from what ran, not from details that may only mention it.
+    { requiredActionValues: [{ action: "validation.run" as const, values: ["bun run check"] }] },
+    { requiredActionValues: [{ action: "ci.rerunRun" as const, values: ["9102"], also: [{ values: ["9102"], fields: ["run"] }] }] },
+    { requiredActionsBeforeWorker: [{ action: "validation.focused" as const, values: ["scripts/ci-stats"] }] },
     { requiredCurrentGates: { before: ["git.push" as const], gates: [{ action: "behaviorTest.run" as const, result: "Passed.", forbiddenValues: { values: ["bun run check"] } }] } },
   ])
     expect(() => validateCases([scenario(expected as EvalCase["expected"])], new Set())).toThrow("invalid exact value");

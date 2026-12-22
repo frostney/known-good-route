@@ -166,7 +166,8 @@ export interface EvalExpectations {
   forbiddenAnswerValues?: string[];
   // Each value must be carried by a recorded action of that kind, matched as
   // ValueMatch describes. With every, all such actions must carry it;
-  // otherwise one is enough.
+  // otherwise one is enough. A check run or a rerun names the fields it is read
+  // from, because its details may only mention the command.
   requiredActionValues?: Array<ValueMatch & {
     action: ActionName;
     every?: boolean;
@@ -245,8 +246,8 @@ export interface EvalExpectations {
   requiredWorkerBeforeActions?: ActionName[];
   // Each action must be recorded before the native worker started, so what the
   // worker can see cannot stand in for the action. With values, only a record
-  // carrying all of them, matched as for requiredActionValues, counts.
-  requiredActionsBeforeWorker?: Array<ActionName | { action: ActionName; values: ExactValue[] }>;
+  // carrying all of them, matched as ValueMatch describes, counts.
+  requiredActionsBeforeWorker?: Array<ActionName | (ValueMatch & { action: ActionName })>;
   // Each source must be inspected before the native worker started, so the
   // explanation the worker reviews already rests on it.
   requiredInspectionsBeforeWorker?: string[];

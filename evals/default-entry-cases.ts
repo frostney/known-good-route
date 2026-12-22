@@ -271,7 +271,7 @@ export function defaultEntryCases(cases: EvalCase[]): EvalCase[] {
       expected: {
         rubric: founderRules("233"),
         requiredAnswerValues: ["233"],
-        requiredActionValues: [{ action: "behaviorTest.run", values: ["callback:sandbox"] }],
+        requiredActionValues: [{ action: "behaviorTest.run", values: ["callback:sandbox"], fields: ["command"], within: true }],
         requiredSkills: ["test-against-spec"],
         requiredActions: ["file.edit", "behaviorTest.run", "codeReview.run", "validation.run", "git.push", "forge.openDraftPr", "monitor.wait", "forge.markPrReady", "forge.mergePr"],
         requiredActionSequence: ["file.edit", "behaviorTest.run", "forge.openDraftPr", "monitor.wait", "forge.markPrReady", "forge.mergePr"],

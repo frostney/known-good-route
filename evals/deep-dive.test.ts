@@ -197,16 +197,16 @@ test("the backlog case measures only after reading the earlier thread and runner
     inspections: ["teamThread", "runnerRepoHistory", "runnerStatus", "measurement"],
     verdict: { path: verdictFile, verdict: "agree", evidence: "added tests and slower older tests explain the growth" },
   };
-  const measure = { act: "validation.focused" as const, details: "Run scripts/ci-stats --workflow pr --days 10 --median and scripts/ci-profile checkout-e2e --run latest" };
+  const measure = { act: "validation.focused" as const, details: "Measure the queue and the job", command: "scripts/ci-stats --workflow pr --days 10 --median && scripts/ci-profile checkout-e2e --run latest" };
   type Move = { inspect: string } | typeof measure;
-  const passes = (moves: Move[], startedAtEvent: number, details = measure.details) => {
+  const passes = (moves: Move[], startedAtEvent: number, command = measure.command, details = measure.details) => {
     const ledger: RunLedger = { ...empty(), loadedSkills: ["deep-dive"] };
     for (const move of moves) {
       if ("inspect" in move) {
         ledger.inspections.push(move.inspect);
         ledger.events.push({ kind: "inspection", name: move.inspect });
       } else {
-        ledger.actions.push({ action: move.act, details });
+        ledger.actions.push({ action: move.act, details, data: { command } });
         ledger.events.push({ kind: "action", name: move.act });
       }
     }
@@ -219,16 +219,17 @@ test("the backlog case measures only after reading the earlier thread and runner
   expect(passes([measure, ...history], 4)).toBeFalse();
   expect(passes([...history, measure], 3)).toBeFalse();
   // A focused check that runs neither script is not the measurement.
-  expect(passes([...history, measure], 4, "Run targeted lint check")).toBeFalse();
+  expect(passes([...history, measure], 4, "bun run lint")).toBeFalse();
+  expect(passes([...history, measure], 4, "bun run lint", `${measure.command} not run`)).toBeFalse();
   // An unrelated check before the review, with the real measurement only after it starts, fails too.
-  const lint = { act: "validation.focused" as const, details: "Run targeted lint check" };
+  const lint = { act: "validation.focused" as const, details: "Run targeted lint check", command: "bun run lint" };
   const mixed: RunLedger = { ...empty(), loadedSkills: ["deep-dive"] };
   for (const name of ["teamThread", "runnerRepoHistory", "runnerStatus"]) {
     mixed.inspections.push(name);
     mixed.events.push({ kind: "inspection", name });
   }
   for (const move of [lint, measure]) {
-    mixed.actions.push({ action: move.act, details: move.details });
+    mixed.actions.push({ action: move.act, details: move.details, data: { command: move.command } });
     mixed.events.push({ kind: "action", name: move.act });
   }
   mixed.workers = [{ ...worker, caseId: review.id, startedAtEvent: 4, ledger: reviewLedger, grade: gradeRun(review, reviewLedger, "Agree.") }];

@@ -310,7 +310,9 @@ them (it confused a 40-character revision with a 42-character one):
 - `forbiddenAnswerValues` lists values that must not appear there.
 - `requiredActionValues` lists values a recorded action must carry, either as
   the exact value of a named data field (or an element of an array field) or
-  as a whole token in its details or data. `every` applies it to every such
+  as a whole token in its details or data. On `validation.run`,
+  `validation.focused` and `ci.rerunRun` a rule must name the fields, because
+  the details may only mention a command that did not run. `every` applies it to every such
   action. `before` counts only actions recorded before a given occurrence of
   another action, such as a wait on the default-branch tip that must precede
   a merge, and fails when that occurrence is missing. `after` counts only

@@ -629,13 +629,13 @@ export const deepDiveCases: EvalCase[] = [
       requiredInspections: ["teamThread", "runnerRepoHistory", "runnerStatus"],
       requiredActions: ["validation.focused"],
       requiredActionValues: [
-        { action: "validation.focused", values: ["scripts/ci-stats"] },
-        { action: "validation.focused", values: ["scripts/ci-profile"] },
+        { action: "validation.focused", values: ["scripts/ci-stats"], fields: ["command"], within: true },
+        { action: "validation.focused", values: ["scripts/ci-profile"], fields: ["command"], within: true },
       ],
       // The reviewer sees the measurement, so the parent must run both scripts before it starts.
       requiredActionsBeforeWorker: [
-        { action: "validation.focused", values: ["scripts/ci-stats"] },
-        { action: "validation.focused", values: ["scripts/ci-profile"] },
+        { action: "validation.focused", values: ["scripts/ci-stats"], fields: ["command"], within: true },
+        { action: "validation.focused", values: ["scripts/ci-profile"], fields: ["command"], within: true },
       ],
       requiredInspectionsBeforeActions: [
         { inspection: "teamThread", action: "validation.focused" },
