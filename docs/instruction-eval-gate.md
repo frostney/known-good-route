@@ -95,9 +95,13 @@ A case whose base passed every repeat and whose head did not, by fewer failing r
 
 ## Settle review rows before merging
 
-The judge leaves a repeat as `review` when it failed its rubric but has not cleared the calibration gate, or comes from the same model family ([Calibration gate](../evals/README.md#calibration-gate)). Such a repeat is neither a pass nor a failing repeat, so it never fails the gate by itself, and its case's Delta can read `tolerated` or `unchanged-fail` as well as `review`. Only `require-all-pass`, as above, rejects it, and this repository does not set that. Likewise, because the gate rejects only regressions and errors, a record whose base and head both pass no case still passes CI.
+The judge leaves a repeat as `review` when it failed its rubric or its message items but has not cleared the calibration gate for them, or comes from the same model family ([Calibration gate](../evals/README.md#calibration-gate)). Such a repeat is neither a pass nor a failing repeat, so it never fails the gate by itself, and its case's outcome can hide it: a case with any failed repeat reads `fail`. Only `require-all-pass`, as above, rejects it, and this repository does not set that. Likewise, because the gate rejects only regressions and errors, a record whose base and head both pass no case still passes CI.
 
-[ACCEPTANCE.md](../evals/ACCEPTANCE.md#decide-and-stop) asks a person to settle every such repeat before a batch concludes, and this repository's [Definition of Done](../DEFINITION_OF_DONE.md#live-verifier) makes that a gate before merging a skill change. Every head repeat the judge left as `review` counts, whatever its case's Delta. The user, not an agent, reads the repeat's answer against its rubric and records `pass` or `fail` with a reason in the pull request's review note, or in a comment on a pull request someone else opened. A rerun with a calibrated cross-family judge may give a repeat a verdict first; only repeats it still leaves as `review` need the user.
+[ACCEPTANCE.md](../evals/ACCEPTANCE.md#decide-and-stop) asks a person to settle every such repeat before a batch concludes, and this repository's [Definition of Done](../DEFINITION_OF_DONE.md#live-verifier) makes that a gate before merging a skill change:
+
+1. The agent lists every head repeat in the full comparison JSON (`headRecords` in `.eval-results/compare-<timestamp>.json`) that `rowOutcome` in `evals/judge.ts` reads as `review`, whatever its case's outcome: case, model, effort, repeat number and the answer, in a pull request comment naming the record's `headSha`. Base repeats need no settling.
+2. The user, not an agent, reads each answer against its rubric and replies with `pass` or `fail` and a reason for each, by that key. A rerun with a calibrated cross-family judge may give a repeat a verdict first; only repeats it still leaves as `review` need the user.
+3. A `fail` blocks the merge until the instructions are fixed and the comparison runs again. A new record needs its own settlement; agents do not edit or remove the user's replies.
 
 ## Wire the reusable CI check in a consumer repository
 
