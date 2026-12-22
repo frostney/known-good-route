@@ -22,7 +22,7 @@ import {
   cancelLocalRuns,
   defaultModels,
   parseModel,
-  providerProxy,
+  runAuthentication,
 } from "./local-runtime.ts";
 import { claimTranscripts, outputExists } from "./output-claim.ts";
 import {
@@ -634,7 +634,7 @@ export async function runCompare(argv = Bun.argv.slice(2)) {
             options.repeat,
           ).length,
           judges: judgePlan,
-          authentication: "native CLI saved logins; no model calls",
+          authentication: "native CLI saved logins or a detected provider proxy; no model calls",
         },
         null,
         2,
@@ -649,6 +649,8 @@ export async function runCompare(argv = Bun.argv.slice(2)) {
     );
   }
 
+  // Resolved before anything is written, so an invalid setting leaves no files.
+  const authentication = runAuthentication();
   if (await Bun.file(options.output).exists()) throw outputExists(options.output);
   await mkdir(dirname(options.output), { recursive: true });
   const { transcripts, setAside } = await claimTranscripts(options.output);
@@ -739,8 +741,6 @@ export async function runCompare(argv = Bun.argv.slice(2)) {
 
     const baseRecords: EvalRunRecord[] = [];
     const headRecords: EvalRunRecord[] = [];
-    const authentication: "native-cli-login" | "provider-proxy" =
-      providerProxy() ? "provider-proxy" : "native-cli-login";
 
     const save = async () => {
       const baseAggregates = aggregateRepeats(baseRecords, options.repeat);

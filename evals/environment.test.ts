@@ -71,8 +71,9 @@ test("the AGENTS.md block is generated in a project root that holds the environm
 
 test("the runner writes the environment into the workspace before the CLI starts", async () => {
   const work = await mkdtemp(join(tmpdir(), "kgr-env-"));
-  const saved = process.env.KGR_CODEX_BIN;
+  const saved = process.env.KGR_CODEX_BIN, savedRoute = process.env.KGR_PROVIDER_PROXY;
   try {
+    process.env.KGR_PROVIDER_PROXY = "0";
     const fake = join(work, "fake-codex");
     await Bun.write(fake, [
       "#!/usr/bin/env bun",
@@ -95,6 +96,7 @@ test("the runner writes the environment into the workspace before the CLI starts
     expect(seen.orchestration).toBe(files["ORCHESTRATION.md"]);
   } finally {
     if (saved === undefined) delete process.env.KGR_CODEX_BIN; else process.env.KGR_CODEX_BIN = saved;
+    if (savedRoute === undefined) delete process.env.KGR_PROVIDER_PROXY; else process.env.KGR_PROVIDER_PROXY = savedRoute;
     await rm(work, { recursive: true, force: true });
   }
 });

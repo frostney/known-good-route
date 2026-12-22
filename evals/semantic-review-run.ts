@@ -21,7 +21,7 @@ for (let i = 2; i < Bun.argv.length; i++) {
   values.set(flag, [...(values.get(flag) ?? []), Bun.argv[++i]!]);
 }
 if (!execute || process.env.CI || process.env.GITHUB_ACTIONS)
-  throw new Error("Semantic review requires local --execute with native saved logins");
+  throw new Error("Semantic review requires local --execute with native saved logins or a provider proxy");
 for (const flag of ["--source", "--output"])
   if (values.get(flag)?.length !== 1) throw new Error("Supply exactly one " + flag);
 const caseIds = values.get("--case") ?? [];

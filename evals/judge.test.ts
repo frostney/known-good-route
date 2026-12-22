@@ -361,8 +361,9 @@ describe("judging a run through the judge CLI", () => {
     ].join("\n");
   test("parent and worker answers are judged with their own rubrics by the selected CLI", async () => {
     const work = await mkdtemp(join(tmpdir(), "kgr-judge-"));
-    const saved = { codex: process.env.KGR_CODEX_BIN, claude: process.env.KGR_CLAUDE_BIN, mode: process.env.FAKE_JUDGE_MODE };
+    const saved = { codex: process.env.KGR_CODEX_BIN, claude: process.env.KGR_CLAUDE_BIN, mode: process.env.FAKE_JUDGE_MODE, route: process.env.KGR_PROVIDER_PROXY };
     try {
+      process.env.KGR_PROVIDER_PROXY = "0";
       for (const cli of ["codex", "claude"] as const) {
         const path = join(work, `fake-${cli}`);
         await Bun.write(path, fakeJudge(cli));
@@ -418,7 +419,7 @@ describe("judging a run through the judge CLI", () => {
       expect(unavailable.status).toBe("error");
       expect(unavailable.answers[0]!.error).toContain("not logged in");
     } finally {
-      for (const [key, value] of [["KGR_CODEX_BIN", saved.codex], ["KGR_CLAUDE_BIN", saved.claude], ["FAKE_JUDGE_MODE", saved.mode]] as const)
+      for (const [key, value] of [["KGR_CODEX_BIN", saved.codex], ["KGR_CLAUDE_BIN", saved.claude], ["FAKE_JUDGE_MODE", saved.mode], ["KGR_PROVIDER_PROXY", saved.route]] as const)
         if (value === undefined) delete process.env[key]; else process.env[key] = value;
       await rm(work, { recursive: true, force: true });
     }

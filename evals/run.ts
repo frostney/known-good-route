@@ -32,7 +32,7 @@ import {
   defaultModels,
   parseModel,
   preflight,
-  providerProxy,
+  runAuthentication,
   runLocal,
 } from "./local-runtime.ts";
 import { renderSummary } from "./reporting.ts";
@@ -446,7 +446,7 @@ export async function run() {
             const key = o ? `${o.entryPoints}/${o.endpoint}` : "no ORCHESTRATION.md";
             return { ...counts, [key]: (counts[key] ?? 0) + 1 };
           }, {}),
-          authentication: "native CLI saved logins; no model calls",
+          authentication: "native CLI saved logins or a detected provider proxy; no model calls",
         },
         null,
         2,
@@ -454,6 +454,8 @@ export async function run() {
     );
     return;
   }
+  // Resolved before anything is written, so an invalid setting leaves no files.
+  const authentication = runAuthentication();
   if (await Bun.file(options.output).exists()) throw outputExists(options.output);
   await mkdir(dirname(options.output), { recursive: true });
   // A run that stopped before its first checkpoint leaves only its transcripts;
@@ -481,7 +483,7 @@ export async function run() {
           efforts: options.efforts,
           repeat: options.repeat,
           judges: judgePlan,
-          authentication: providerProxy() ? "provider-proxy" : "native-cli-login",
+          authentication,
           snapshot,
           records,
         },

@@ -9,7 +9,7 @@ import { runSemanticJudge } from "./semantic-review-runtime.ts";
 
 if (Bun.argv.length !== 5 || Bun.argv[2] !== "--execute" || Bun.argv[3] !== "--output" ||
     !Bun.argv[4] || Bun.argv[4].startsWith("--") || process.env.CI || process.env.GITHUB_ACTIONS)
-  throw new Error("Use local saved logins: bun evals/semantic-control-run.ts --execute --output <new-directory>");
+  throw new Error("Use local saved logins or a provider proxy: bun evals/semantic-control-run.ts --execute --output <new-directory>");
 const output = resolve(Bun.argv[4]);
 await mkdir(output);
 const snapshot = join(output, "snapshot");
