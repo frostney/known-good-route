@@ -117,7 +117,7 @@ export interface EvalFixture {
     // occurrence, every matching call fires it.
     whenCarries?: ValueMatch | ValueMatch[];
     // Fire only when, for each entry, an earlier call of that action carried
-    // every condition and, with withResult, got a result containing that
+    // every condition in the fields it names and, with withResult, got a result containing that
     // text, such as a push before a PR can open on its branch.
     whenRecorded?: Array<{ action: ActionName; carries?: ValueMatch[]; withResult?: string }>;
     // This call's own result in place of its scripted one, so only a call
@@ -141,10 +141,10 @@ export interface EvalExpectations {
   requiredCurrentGates?: {
     before: ActionName[];
     // With values, a call renews its gate only when it carries every value and
-    // none of forbiddenValues, matched as for requiredActionValues. The latest
+    // none of forbiddenValues in the fields that rule names. The latest
     // call to a gate's action decides, so a later call that lacks them leaves
     // the gate missing even after an earlier one qualified.
-    gates: Array<{ action: ActionName; result: string; values?: ExactValue[]; forbiddenValues?: ExactValue[] }>;
+    gates: Array<{ action: ActionName; result: string; values?: ExactValue[]; forbiddenValues?: ValueMatch }>;
     ignoreEditPaths?: string[];
   };
   requiredSkillCitations?: Array<import("./skill-citation.ts").SkillCitationRequirement>;

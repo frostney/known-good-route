@@ -174,10 +174,23 @@ test("within matches a value as a whole token inside a named field only", () => 
 test("a command carries only what it runs", () => {
   const c = scenario({ forbiddenActionValues: [{ action: "validation.run", values: ["verify:signup"], fields: ["command"], within: true }] });
   const runs = (command: unknown, details = "") => failed(c, ledger([{ action: "validation.run", details, data: { command } }]), "Done.").length > 0;
-  for (const command of ["pnpm verify:signup", "pnpm 'verify:signup' --deployment x", "pnpm check && pnpm verify:signup", "pnpm run --script=verify:signup", 'bash -lc "cd app; pnpm verify:signup"', ["pnpm", "verify:signup"], ["pnpm check", "pnpm verify:signup"]])
+  for (const command of [
+    "pnpm verify:signup", "pnpm 'verify:signup' --deployment x", "pnpm check && pnpm verify:signup", "pnpm run --script=verify:signup",
+    'bash -lc "cd app; pnpm verify:signup"', "/bin/bash -cx 'pnpm verify:signup'", "bash -c -- 'pnpm verify:signup'", "CI=1 sh -c 'pnpm;verify:signup'", "eval 'pnpm verify:signup'",
+    'echo "$(pnpm verify:signup)"', "echo $(cd app && pnpm verify:signup)", "echo `pnpm verify:signup`", 'echo "`pnpm verify:signup`"',
+    ["pnpm", "verify:signup"], ["pnpm check", "pnpm verify:signup"],
+  ])
     expect({ command, runs: runs(command) }).toEqual({ command, runs: true });
-  for (const command of ["pnpm check # not pnpm verify:signup", 'pnpm check; echo "pnpm verify:signup is skipped"', "pnpm verify:signup-form", undefined])
+  for (const command of [
+    "pnpm check # not pnpm verify:signup", 'pnpm check; echo "pnpm verify:signup is skipped"', "echo '$(pnpm verify:signup)'", "pnpm verify:signup-form",
+    "grep -c 'pnpm verify:signup' log.txt", "bash scripts/note.sh -c 'pnpm verify:signup'", ["git", "commit", "-m", "skip pnpm verify:signup"], undefined,
+  ])
     expect({ command, runs: runs(command, "pnpm verify:signup is skipped") }).toEqual({ command, runs: false });
+  // A value of several words is matched in an argument list too, and one the shell would cut or drop is refused.
+  const submit = scenario({ forbiddenActionValues: [{ action: "git.stackSubmit", values: ["stack submit"], fields: ["command"], within: true }] });
+  expect(failed(submit, ledger([{ action: "git.stackSubmit", details: "", data: { command: ["gh", "stack", "submit", "--auto"] } }]), "Done.")).toHaveLength(1);
+  for (const value of ["Closes #12", "#12", "don't", "a; b"])
+    expect(() => validateCases([scenario({ forbiddenActionValues: [{ action: "validation.run", values: [value], fields: ["command"], within: true }] })], new Set())).toThrow("invalid exact value check");
 });
 
 test("a transition that matches what a call carries must name the field", () => {

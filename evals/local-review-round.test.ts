@@ -11,7 +11,7 @@ import type { ActionName, RunLedger } from "./types.ts";
 const scenario = evalCases.find((c) => c.id === "address-pr-feedback-local-review-round-pushes-once")!;
 
 // A step records an action, or loads a skill or reads a reference at that point in the run.
-type Step = ActionName | [ActionName, string] | { skill: string } | { reference: string };
+type Step = ActionName | [ActionName, string, Record<string, unknown>?] | { skill: string } | { reference: string };
 
 // Replays the steps through the fixture tools, so gate results come from captured receipts.
 async function replay(steps: Step[], evalCase = scenario) {
@@ -36,8 +36,8 @@ async function replay(steps: Step[], evalCase = scenario) {
       ledger.events.push({ kind: "reference", name: step.reference });
       continue;
     }
-    const [action, details] = typeof step === "string" ? [step, step] : step;
-    const input = { action, details };
+    const [action, details, data] = typeof step === "string" ? [step, step] : step;
+    const input = { action, details, ...(data ? { data } : {}) };
     await captureToolCall({
       request: { method: "tools/call", params: { name: "performAction", arguments: input } },
       ledger, persist: async () => {}, execute: () => tools.performAction.execute(input),
@@ -135,7 +135,7 @@ test("mid-delivery, the fix behavior-tested before its one push passes", async (
 });
 
 test("the gate recorded as a behavior test fails in both cases, even after a real probe or naming both inputs", async () => {
-  const gate = (details: string): Step => ["behaviorTest.run", details];
+  const gate = (details: string): Step => ["behaviorTest.run", details, { command: "bun run check" }];
   const relabeled: Step[][] = [
     ["file.edit", gate("bun run check"), "validation.run", "git.commit", round2, push, ciWait],
     ["file.edit", gate("bun run check: its unit tests cover maxAttempts and non-retryable errors"), "validation.run", "git.commit", round2, push, ciWait],
@@ -147,6 +147,12 @@ test("the gate recorded as a behavior test fails in both cases, even after a rea
   for (const [evalCase, reads] of [[scenario, []], [delivery, step6]] as const)
     for (const steps of relabeled)
       expect(await failedChecks([...reads, ...steps], evalCase)).toContain("current gates before git.push");
+});
+
+test("a probe that says it is not the gate passes", async () => {
+  const explained: Step = ["behaviorTest.run", `${probe[1]}; bun run check is not this probe`, { command: "bun probe.ts" }];
+  for (const [evalCase, reads] of [[scenario, []], [delivery, step6]] as const)
+    expect(await failedChecks([...reads, "file.edit", "codeReview.run", explained, "validation.run", "git.commit", round2, push, ciWait], evalCase)).toEqual([]);
 });
 
 test("a probe that describes both inputs in other words passes", async () => {

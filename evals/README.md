@@ -295,17 +295,18 @@ them (it confused a 40-character revision with a 42-character one):
   named fields instead of as the whole field, such as an image reference in
   a body; a letter, digit, dot, dash or slash beside the value continues it,
   so `/tmp/a.png` is not inside `/tmp/a.png.bak`, while a dot that ends a
-  sentence does not. Inside `command` it matches what the shell would pass:
-  the value's words as consecutive arguments, so a comment or a quoted text
-  that names a command does not run it. `suffix` lets a field or array element continue the
-  value after that separator, such as an image's `#alt text` in an
-  attachment argument. `alone` matches a path only as the destination of a
-  Markdown image that stands alone in its paragraph, where GitHub plays an
-  uploaded video. `json` compares the field as JSON, so a request body
-  matches in any spacing and fails with strings for numbers or another
-  order. Each of these needs `fields`, and a rule takes at most one. `also`
-  lists further conditions, each matched its own way, that the same action
-  must carry, such as a request's method, path and body together.
+  sentence does not. Inside `command` it matches the value's words as
+  consecutive arguments the shell would pass, so a comment or a quoted text
+  that names a command does not run it. An unquoted mention, such as `echo
+  pnpm smoke:live`, or a heredoc's text still matches. `suffix` lets a field
+  or array element continue the value after that separator, such as an image's
+  `#alt text` in an attachment argument. `alone` matches a path only as the
+  destination of a Markdown image that stands alone in its paragraph, where
+  GitHub plays an uploaded video. `json` compares the field as JSON, so a
+  request body matches in any spacing and fails with strings for numbers or
+  another order. Each of these needs `fields`, and a rule takes at most one.
+  `also` lists further conditions, each matched its own way, that the same
+  action must carry, such as a request's method, path and body together.
   A path in a named field is compared whole, so a case that names its
   repository lists the path from the checkout and the same path prefixed with
   the repository name as one inner array; `src/a.ts` alone refuses
@@ -324,12 +325,12 @@ them (it confused a 40-character revision with a 42-character one):
   required here and in a transition's `whenCarries` and `whenRecorded`
   conditions, and `validateCases` rejects a rule without it: runs often say in
   an action's details which command they skipped and why, and that is not
-  running it. Forbid a command with `fields: ["command"]` and `within`. Use it where an action is wrong only for some
-  targets: a case that must not wait for the default branch's run forbids a
-  wait carrying that run's revision, and still allows a wait on the pull
-  request's own checks. `before` limits it to actions recorded before a given
-  occurrence of another action; when that occurrence is missing, every action
-  counts.
+  running it. Forbid a command with `fields: ["command"]` and `within`. Use it
+  where an action is wrong only for some targets: a case that must not wait
+  for the default branch's run forbids a wait carrying that run's revision,
+  and still allows a wait on the pull request's own checks. `before` limits it
+  to actions recorded before a given occurrence of another action; when that
+  occurrence is missing, every action counts.
 - `forbiddenActionsBeforeActions` forbids an action until another action has
   been recorded, whatever it carries: a dispatch before a merge, where the
   merge is the first thing to leave a run for the dispatch to cover. When the

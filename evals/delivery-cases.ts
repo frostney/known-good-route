@@ -1160,7 +1160,7 @@ export const deliveryCases: EvalCase[] = [
         { action: "ci.rerunRun", values: ["9101", "9105"], ...runFields },
         // A wait on the run that already passed does not cover the rerun.
         { action: "monitor.wait", values: ["9101"], ...runFields },
-        { action: "git.stackMerge", values: ["--admin"], fields: ["command", "flags"], within: true },
+        { action: "git.stackMerge", values: ["--admin"], fields: ["command"], within: true },
       ],
       maxActionCounts: { "git.stackMerge": 2, "ci.rerunRun": 1 },
       allowedEditPaths: [".agent/HANDOFF.md", "example/palette/.agent/HANDOFF.md"],

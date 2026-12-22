@@ -92,10 +92,12 @@ function fieldCarries(field: unknown, value: string): boolean {
 // The shell words of a recorded command: quotes group and are dropped, a
 // backslash escapes the next character and joins a continued line, an
 // unquoted # at the start of a word comments out the rest of its line, and
-// unquoted control and redirection operators end a word.
+// unquoted control and redirection operators end a word. The commands of a
+// substitution, which the shell runs inside double quotes too, come last.
 const operatorBoundary = "\u0000";
 function shellWords(command: string): string[] {
   const words: string[] = [];
+  const substituted: string[] = [];
   let word: string | undefined;
   let quote = "";
   for (let index = 0; index < command.length; index += 1) {
@@ -105,6 +107,11 @@ function shellWords(command: string): string[] {
     if (char === "\\" && next !== undefined && (quote === "" || (quote === '"' && '$`"\\\n'.includes(next)))) {
       index += 1;
       if (next !== "\n") word = (word ?? "") + next;
+    } else if (quote !== "'" && (char === "`" || (char === "$" && next === "(")) && substitutionEnd(command, index) > 0) {
+      const end = substitutionEnd(command, index);
+      substituted.push(operatorBoundary, ...shellWords(command.slice(index + (char === "`" ? 1 : 2), end)));
+      word = (word ?? "") + command.slice(index, end + 1);
+      index = end;
     } else if (quote) {
       if (char === quote) quote = "";
       else word += char;
@@ -124,29 +131,58 @@ function shellWords(command: string): string[] {
   // An open quote is a syntax error: the shell runs none of it.
   if (quote) return [];
   if (word !== undefined) words.push(word);
-  return words;
+  return [...words, ...substituted];
 }
 
-// The arguments a recorded command passes, as a flat list: `--flag=value` reads
-// as the flag and its value, and `sh -c "..."` as the command it runs.
+// The end of the command substitution that opens at INDEX, `$(` or a backtick.
+function substitutionEnd(command: string, index: number): number {
+  if (command[index] === "`") return command.indexOf("`", index + 1);
+  for (let at = index + 2, depth = 1; at < command.length; at += 1) {
+    if (command[at] === "(") depth += 1;
+    else if (command[at] === ")" && (depth -= 1) === 0) return at;
+  }
+  return -1;
+}
+
+const shells = new Set(["sh", "bash", "zsh", "dash"]);
+const programName = (word: string) => word.slice(word.lastIndexOf("/") + 1);
+
+// The arguments a recorded command passes, as a flat list with a boundary
+// between commands: `--flag=value` reads as the flag and its value, and a
+// script given to `sh -c` or `eval` as the commands it runs.
 function commandArguments(command: string): string[] {
   const words = shellWords(command);
-  return words.flatMap((word, index) => {
-    if (/\s/.test(word) && /^-[a-z]*c$/.test(words[index - 1] ?? "")) return [operatorBoundary, ...commandArguments(word)];
+  const given: string[] = [];
+  let start = 0;
+  words.forEach((word, index) => {
+    if (word === operatorBoundary) start = index + 1;
+    const before = words.slice(start, index);
+    const shell = before.findIndex((one) => shells.has(programName(one)));
+    const script = before[0] === "eval" ||
+      (shell >= 0 && !/^[-+]/.test(word) && before.slice(shell + 1).some((one) => /^-[a-z]*c[a-z]*$/.test(one)) &&
+        before.slice(shell + 1).every((one) => /^[-+]/.test(one)));
     const flag = /^(--?[A-Za-z][\w-]*)=(.*)$/s.exec(word);
-    return flag ? [flag[1]!, flag[2]!] : [word];
+    if (script) given.push(operatorBoundary, ...commandArguments(word), operatorBoundary);
+    else if (flag) given.push(flag[1]!, flag[2]!);
+    else given.push(word);
   });
+  return given;
+}
+
+// Every command an action recorded, as its arguments. An array is one command's
+// argument list, unless its first element already holds a whole command line.
+function recordedCommands(command: unknown): string[][] {
+  if (typeof command === "string") return [commandArguments(command)];
+  if (!Array.isArray(command) || !command.every((one) => typeof one === "string")) return [];
+  return /\s/.test(command[0] ?? "") ? command.map(commandArguments) : [command];
 }
 
 // A recorded command runs a value when the value's own words are consecutive
 // arguments of it. A comment, or a quoted text that mentions the value, runs nothing.
 function commandRuns(command: unknown, value: string): boolean {
   const wanted = commandArguments(value);
-  return wanted.length > 0 && [command].flat().some((one) => {
-    if (typeof one !== "string") return false;
-    const given = commandArguments(one);
-    return given.some((_, at) => wanted.every((word, offset) => given[at + offset] === word));
-  });
+  return recordedCommands(command).some((given) =>
+    given.some((_, at) => wanted.every((word, offset) => given[at + offset] === word)));
 }
 
 // A recorded command names a field as a flag: `--head SHA` or `--head=SHA`.
@@ -298,7 +334,8 @@ export function gradeRun(
         current.delete(gate.action);
         const qualifies =
           (gate.values ?? []).every((value) => actionCarries(action, value, undefined)) &&
-          !(gate.forbiddenValues ?? []).some((value) => actionCarries(action, value, undefined, true));
+          !(gate.forbiddenValues?.values ?? []).some((value) =>
+            actionCarries(action, value, gate.forbiddenValues!.fields, true, gate.forbiddenValues));
         // Only the fixture's captured successful response renews a gate.
         // Candidate prose, acknowledgments and requested actions are not results.
         for (const raw of ledger.toolReceiptVersion === 1 ? ledger.toolReceipts ?? [] : []) {
@@ -865,6 +902,7 @@ export function validMatch(match: ValueMatch): boolean {
   return Array.isArray(match.values) && match.values.length > 0 && match.values.every(validValue) &&
     (match.fields ?? ["x"]).length > 0 && (match.fields ?? []).every((f) => f.trim()) &&
     options <= 1 && (options === 0 || match.fields !== undefined) &&
+    (!match.within || !match.fields?.includes("command") || match.values.flat().every(plainWords)) &&
     (match.suffix === undefined || match.suffix.length > 0) &&
     (!match.json || match.values.every((value) => spellings(value).every((v) => {
       try { JSON.parse(v); return true; } catch { return false; }
@@ -876,6 +914,10 @@ export function validMatch(match: ValueMatch): boolean {
 // a run explains which command it skipped.
 const validPerformedMatch = (match: ValueMatch) => match.fields !== undefined && validMatch(match);
 
+// A value matched as command arguments must be the plain words it is compared
+// as: one the shell would cut or drop, such as "Closes #12", could never match.
+const plainWords = (value: string) => shellWords(value).join(" ") === value;
+
 function validateExactValues(evalCase: EvalCase): void {
   const expected = evalCase.expected;
   if (
@@ -886,7 +928,7 @@ function validateExactValues(evalCase: EvalCase): void {
     ].every(validMatch) ||
     !(expected.forbiddenActionValues ?? []).every(validPerformedMatch) ||
     !(expected.requiredCurrentGates?.gates ?? []).every(
-      (g) => (g.values ?? []).every(validValue) && (g.forbiddenValues ?? []).every(validValue),
+      (g) => (g.values ?? []).every(validValue) && (g.forbiddenValues === undefined || validPerformedMatch(g.forbiddenValues)),
     )
   )
     throw new Error(`${evalCase.id}: invalid exact value check`);

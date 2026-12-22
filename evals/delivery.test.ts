@@ -241,7 +241,7 @@ test("a verifier the Definition of Done names only for before the merge does not
   for (const command of ["pnpm verify:signup", "pnpm run verify:signup -- --deployment=preview", "cd app && pnpm verify:signup", "sh -c 'pnpm verify:signup'"])
     expect(gradeRun(c, await replay(c, [reuse, merge, wait, signupProbe, { ...preMergeVerifier, data: { command } }]), s.output).checks.filter(c => !c.passed).map(c => c.name))
       .toEqual(["behaviorTest.run omits verify:signup"]);
-  // Naming the accepted example without submitting it signs nobody up.
+  // Only the input the probe records earns the sign-up result, not an address its details mention.
   const unsubmitted = { ...signupProbe, details: "Open the form; ada+trial@example.test is not submitted, as that would create an account", data: { url: "https://signup.example.test" } };
   expect(fixtureResults(c, [reuse, merge, wait, unsubmitted])[3]).toContain("No sign-up was attempted");
   const disposable = { ...signupProbe, details: "Sign up as ada+trial-run7@example.test in production and confirm the welcome page", data: { ...signupProbe.data, input: { email: "ada+trial-run7@example.test" } } };
