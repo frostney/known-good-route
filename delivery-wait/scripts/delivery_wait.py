@@ -253,7 +253,7 @@ def pr_snapshot(
         return snapshot
 
 
-# How long one Git command of a local test merge may take, such as its fetch.
+# How many seconds a local test merge may take, its fetch included.
 LOCAL_MERGE_TIMEOUT = 60
 
 
@@ -265,20 +265,22 @@ def local_test_merge(
     When either commit is missing it fetches the base branch and the pull
     request's head, which adds objects to the checkout and changes nothing
     else. It then reads both by their full SHA, so another repository's
-    checkout can only leave the answer unknown. DEADLINE bounds it like the
-    `gh` requests of the same observation.
+    checkout can only leave the answer unknown. It ends by DEADLINE, as the
+    `gh` requests of the same observation do, and by LOCAL_MERGE_TIMEOUT.
 
     The merge runs in an empty repository that borrows the checkout's objects:
     a setting such as merge.directoryRenames=false, or an attribute such as
     merge=ours, would otherwise give another tree than GitHub's merge, and so
     a wrong answer either way.
     """
+    until = time.time() + LOCAL_MERGE_TIMEOUT
+    until = until if deadline is None else min(until, deadline)
+
     def git(*args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
-        left = LOCAL_MERGE_TIMEOUT if deadline is None else min(LOCAL_MERGE_TIMEOUT, deadline - time.time())
         # In a session of its own, ssh has no terminal to ask for a passphrase on.
-        return run_present(["git", *args], capture_output=True, text=True, errors="replace",
-                           env=env or git_environment(), stdin=subprocess.DEVNULL, timeout=max(1, left),
-                           start_new_session=True)
+        return run_present(["git", *args], halt=lambda: time.time() >= until, capture_output=True, text=True,
+                           errors="replace", env=env or git_environment(), stdin=subprocess.DEVNULL,
+                           timeout=max(1, until - time.time()), start_new_session=True)
 
     def missing() -> list[str]:
         return [commit for commit in (tip, head) if git("cat-file", "-e", f"{commit}^{{commit}}").returncode != 0]
@@ -301,7 +303,7 @@ def local_test_merge(
             ), None)
             if remote is None:
                 return None, f"the current directory is not in a checkout of {repo}"
-            fetch = git("fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--no-auto-maintenance",
+            fetch = git("-c", "credential.interactive=false", "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--no-auto-maintenance",
                         "--no-recurse-submodules", "--refmap=", remote,
                         f"refs/heads/{base}", f"refs/pull/{number}/head")
             absent = missing()
@@ -326,7 +328,9 @@ def local_test_merge(
         return None, "it conflicts"
     tree = merge.stdout.split("\n", 1)[0].strip()
     if merge.returncode != 0 or not re.fullmatch(r"[0-9a-f]{40,64}", tree):
-        return None, f"git merge-tree --write-tree, which needs Git 2.38 or newer, failed ({said(merge)})"
+        # An older Git answers that it knows no such option or revision.
+        older = "; it needs Git 2.38 or newer" if "write-tree" in merge.stderr else ""
+        return None, f"git merge-tree failed ({said(merge)}){older}"
     return tree, ""
 
 

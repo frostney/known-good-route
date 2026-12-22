@@ -1538,7 +1538,7 @@ class WaitCommandsTest(unittest.TestCase):
             ("a head that cannot be fetched", {"main": [{"b": "2\n"}], "cloned": "before", "before": lose_the_pull_request},
              "could not be fetched from origin (fatal: couldn't find remote ref refs/pull/7/head)"),
             ("another repository", {"main": [{"b": "2\n"}], "cloned": "before", "before": point_elsewhere}, "not in a checkout of owner/repo"),
-            ("an old Git", {"main": [{"b": "2\n"}], "before": old_git}, "needs Git 2.38 or newer, failed (fatal: unknown rev --write-tree)"),
+            ("an old Git", {"main": [{"b": "2\n"}], "before": old_git}, "git merge-tree failed (fatal: unknown rev --write-tree); it needs Git 2.38 or newer"),
         ):
             with self.subTest(label):
                 output, _ = self.stale_merge(**case)

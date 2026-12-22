@@ -676,9 +676,12 @@ NO_WORK_TREE = ("not a git repository", "must be run in a work tree")
 
 
 def git_environment() -> dict[str, str]:
-    """The environment for a Git command on the current directory's repository, not one a caller such as a hook names."""
+    """The environment for a Git command on the current directory's repository, not one a caller such as a hook names.
+
+    Git and ssh ask nobody for a credential: not on a terminal, and not in a dialog.
+    """
     env = {key: value for key, value in os.environ.items() if key not in ("GIT_DIR", "GIT_WORK_TREE")}
-    env.update({"LC_ALL": "C", "GIT_TERMINAL_PROMPT": "0"})
+    env.update({"LC_ALL": "C", "GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "", "SSH_ASKPASS_REQUIRE": "never"})
     return env
 
 
