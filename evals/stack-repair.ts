@@ -9,7 +9,7 @@ import { publishReview, type ReviewForge, type ReviewRequest } from "./review-pu
 import { stackPublisher } from "./stack-publication.ts";
 import { nativeStackPublicationDriver } from "./stack-publication-driver.ts";
 import { readOperationIntent } from "./operation-intent.ts";
-import { parseModel, preflight, runLocal, workerModelFor } from "./local-runtime.ts";
+import { parseModel, preflight, runLocal } from "./local-runtime.ts";
 import { loadSkills, formatSkillCatalog } from "./skill-loader.ts";
 import { createEvalTools } from "./tools.ts";
 import { baseFiles, storeFiles, batchFiles, runPipeline, pipelineProbes } from "./stack-program.ts";
@@ -177,7 +177,7 @@ export async function stackRepairTools(configPath: string, ledger: RunLedger, ex
     const attempt = crypto.randomUUID();
     const cfg = join(c.evidence, `review-${attempt}-config.json`);
     await atomicJson(cfg, { ...c, reviewScope: scope });
-    const target = await workerModelFor(c.model);
+    const target = c.workerModel;
     const version = await preflight(target);
     const result = await runLocal({ target, effort: "medium", skillsRoot: c.skillsRoot,
       evalCase: { id: "stack-independent-review", description: "", fixture: { evidence: {} }, expected: {},

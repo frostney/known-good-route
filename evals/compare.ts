@@ -32,6 +32,7 @@ import {
   executeEvalJobs,
   expandEvalJobs,
   parseFlagArgs,
+  recordAnswers,
   resolveRunModels,
   resolveCaseIds,
 } from "./run.ts";
@@ -349,28 +350,28 @@ export function renderSettlement(headSha: string, toSettle: EvalRunRecord[]): st
     `The new instructions gave these ${toSettle.length} result(s) more often than the old ones did, at head \`${headSha}\`. Reply \`pass\` or \`fail\` with a reason for each.`,
   ];
   toSettle.forEach((record, index) => {
-    const answer = renderAnswer(record.output, record.ledger.actions);
-    const rubricFailed = record.judgement!.status === "fail";
-    const fence = "`".repeat(Math.max(3, ...[...answer.matchAll(/`+/g)].map(([run]) => run.length + 1)));
-    lines.push(
-      "",
-      `### ${index + 1}. \`${record.caseId}\`, \`${record.model}\`, ${record.effort}, repeat ${record.repetition}`,
-      "",
-      "The judge answered no to:",
-      "",
-      ...record.judgement!.answers.flatMap((a) =>
-        a.items.filter((item) => !item.passed && !(rubricFailed && item.kind === "message")).map((item) => `- ${a.scope === "parent" ? "" : `(worker \`${a.scope}\`) `}${item.question}`),
-      ),
-      "",
-      "<details>",
-      "<summary>Answer</summary>",
-      "",
-      `${fence}text`,
-      answer,
-      fence,
-      "",
-      "</details>",
-    );
+    lines.push("", `### ${index + 1}. \`${record.caseId}\`, \`${record.model}\`, ${record.effort}, repeat ${record.repetition}`);
+    for (const { scope, task, output, ledger } of recordAnswers(record)) {
+      const failed = record.judgement!.answers.flatMap((a) => (a.scope === scope ? a.items.filter((item) => !item.passed) : []));
+      if (!failed.length) continue;
+      const answer = `${task === undefined ? "" : `Task:\n${task}\n\n`}${renderAnswer(output, ledger.actions)}`;
+      const fence = "`".repeat(Math.max(3, ...[...answer.matchAll(/`+/g)].map(([run]) => run.length + 1)));
+      lines.push(
+        "",
+        `The judge answered no to these questions about ${scope === "parent" ? "the answer" : `the worker \`${scope}\``}:`,
+        "",
+        ...failed.map((item) => `- ${item.kind === "message" ? "(message) " : ""}${item.question}`),
+        "",
+        "<details>",
+        "<summary>Answer</summary>",
+        "",
+        `${fence}text`,
+        answer,
+        fence,
+        "",
+        "</details>",
+      );
+    }
   });
   return `${lines.join("\n")}\n`;
 }
@@ -792,6 +793,7 @@ export async function runCompare(argv = Bun.argv.slice(2)) {
     }
 
     const { models, judges, versions } = await resolveRunModels(cases, options);
+    if (cancelled) throw new Error("Comparison cancelled before it started a case.");
     const judgePlan = await planJudges(models, judges);
 
     const baseRecords: EvalRunRecord[] = [];

@@ -11,10 +11,11 @@ if (Bun.argv.length !== 5 || Bun.argv[2] !== "--execute" || Bun.argv[3] !== "--o
     !Bun.argv[4] || Bun.argv[4].startsWith("--") || process.env.CI || process.env.GITHUB_ACTIONS)
   throw new Error("Use local saved logins or a provider proxy: bun evals/semantic-control-run.ts --execute --output <new-directory>");
 const output = resolve(Bun.argv[4]);
+const targets = await exactModels(["claude:fable", "claude:opus"]);
 await mkdir(output);
 const snapshot = join(output, "snapshot");
 await freezeSnapshot(snapshot);
-const jobs = (await exactModels(["claude:fable", "claude:opus"])).flatMap(target =>
+const jobs = targets.flatMap(target =>
   semanticControls.map(control => ({ target, control })));
 await Bun.write(join(output, "plan.json"), JSON.stringify({
   interpretation: "Authored semantic judge calibration controls, not candidate evaluations or unseen holdouts",

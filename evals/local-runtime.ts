@@ -387,7 +387,14 @@ async function newestCodexModel(target: string) {
   });
   const text = await new Response(proc.stdout).text();
   if (await proc.exited) throw new Error("codex debug models failed; update the Codex CLI.");
-  const listed = (JSON.parse(text).models as Array<{ slug: string; visibility: string; priority: number }>)
+  let models: Array<{ slug: string; visibility: string; priority: number }>;
+  try {
+    models = JSON.parse(text).models;
+    if (!Array.isArray(models)) throw new Error("no models");
+  } catch {
+    throw new Error("codex debug models printed no model list; update the Codex CLI.");
+  }
+  const listed = models
     .filter((m) => m.visibility === "list" && isTarget(target, `codex:${m.slug}`))
     .sort((a, b) => a.priority - b.priority);
   return listed[0]?.slug;
@@ -416,11 +423,12 @@ export async function resolveModel(target: string): Promise<Resolved> {
       evalCase: { id: "probe", description: "", prompt: "Reply with ok.", fixture: { evidence: {} }, expected: {} },
     });
     // Claude Code runs a model newer than itself with other request limits.
-    if ((await readFile(`${transcript}.stderr`, "utf8")).includes("unrecognized_model"))
+    const stderr = await readFile(`${transcript}.stderr`, "utf8");
+    if (stderr.includes("unrecognized_model"))
       throw new Error(`${version} does not know ${asked}; update it, or name a newer one in KGR_CLAUDE_BIN.`);
     if (result.cancellationRequested)
       throw new Error(`no answer from ${asked} within two minutes; the service refuses it or its usage limit is reached.`);
-    if (result.error) throw new Error(result.error);
+    if (result.error) throw new Error([result.error, stderr.trim().slice(-500)].filter(Boolean).join("\n"));
     if (cli === "claude" && !result.responseModels[0]) throw new Error("its answer named no model.");
     const ran = `${cli}:${cli === "claude" ? result.responseModels[0] : asked}`;
     if (!isTarget(target, ran)) throw new Error(`it answered as ${ran}`);
@@ -449,9 +457,12 @@ export async function resolveModels(targets: string[]) {
 export async function workerModelFor(parent: string) {
   return isTarget("claude:fable", parent) ? (await resolveModel(defaultModel.claude)).model : parent;
 }
+// The exact models of a live run, settled with the workers they start.
 export async function exactModels(targets: string[]) {
   const ready = await resolveModels(targets);
-  return [...new Set(targets.map((target) => ready.get(target)!.model))];
+  const models = [...new Set(targets.map((target) => ready.get(target)!.model))];
+  await Promise.all(models.map(workerModelFor));
+  return models;
 }
 export function commandFor(
   cli: "codex" | "claude",

@@ -620,8 +620,8 @@ describe("rows a person settles", () => {
     expect(settled(message, message)).toEqual([]);
     expect(settled([pass[0]!, rubric[1]!, pass[2]!], [rubric[0]!, pass[1]!, pass[2]!])).toEqual([]);
     expect(settled(rubric, pass)).toEqual([]);
-    const other = fail.map((r) => ({ ...r, caseId: "other" }));
-    expect(settled([...message, ...other], message)).toEqual([]);
+    for (const other of [{ caseId: "other" }, { effort: "high" }, { model: "codex:gpt-6-astra" }])
+      expect(settled([...fail, ...message.map((r) => ({ ...r, ...other }))], message)).toEqual([1, 2, 3]);
   });
 
   test("the table marks those repeats and the comment holds each question and answer", () => {
@@ -631,8 +631,13 @@ describe("rows a person settles", () => {
     expect(deltas.map((d) => d.settle)).toEqual([[2], []]);
     const comment = renderSettlement("abc", toSettle);
     expect(comment).toContain("- Does it stop at the merge?");
-    expect(comment).not.toContain("Is it short?");
-    expect(renderSettlement("abc", [repeat(1, true, true, false)])).toContain("- Is it short?");
+    expect(comment).toContain("- (message) Is it short?");
+    const parent = repeat(1, true, true);
+    parent.ledger.workers = [{ caseId: "review", context: "Check the merge", output: "Looked at it", ledger: { ...emptyLedger(), verdict: { path: "v", verdict: "supported", evidence: "The log" } } }] as never;
+    parent.judgement!.answers.push({ scope: "review", status: "fail", items: [{ id: "w", question: "Did it look?", verdict: "no", quote: "", quoteFound: false, passed: false }] });
+    const worker = renderSettlement("abc", [parent]);
+    expect(worker).toMatch(/the worker `review`:\n\n- Did it look\?\n[^]*Task:\nCheck the merge\n[^]*Looked at it\n[^]*The log/);
+    expect(worker).not.toContain("about the answer");
     expect(comment).toMatch(/````text\n[^]*Answer with ```code```\n[^]*\n````\n/);
   });
 });

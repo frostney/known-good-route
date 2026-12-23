@@ -454,6 +454,7 @@ export async function run() {
   process.once("SIGINT", cancel);
   process.once("SIGTERM", cancel);
   const { models, judges, versions } = await resolveRunModels(cases, options);
+  if (cancelled) throw new Error("Evaluation cancelled before it started a case.");
   const { judgePlan, jobs } = await plan(models, judges);
   const snapshot = resolve(transcripts, "snapshot");
   await freezeSnapshot(snapshot, options.skillsRoot);
@@ -514,6 +515,20 @@ export async function run() {
   // settles them, so it still exits non-zero.
   if (aggregates.some((a) => a.outcome !== "pass")) process.exitCode = 1;
 }
+// The answers of a run that are judged: its own, and each worker's with the task
+// it was given. A reviewer's evidence lives in the verdict file it wrote, so
+// that is read with its reply.
+export function recordAnswers({ output, ledger }: Pick<EvalRunRecord, "output" | "ledger">) {
+  return [
+    { scope: "parent", task: undefined, output, ledger },
+    ...(ledger.workers ?? []).map((worker) => ({
+      scope: worker.caseId ?? "",
+      task: worker.context,
+      output: worker.ledger.verdict ? `${worker.output}\n\nVerdict file (${worker.ledger.verdict.verdict}):\n${worker.ledger.verdict.evidence}` : worker.output,
+      ledger: worker.ledger as RunLedger,
+    })),
+  ];
+}
 export async function judgeRecord(options: {
   record: EvalRunRecord;
   evalCase: EvalCase;
@@ -525,14 +540,13 @@ export async function judgeRecord(options: {
   const { record, evalCase, plan } = options;
   // Message items judge what the person reads, so a worker's answer to its
   // parent is judged on its outcome items only.
-  const units: Array<{ scope: string; items: JudgeItem[]; task: string; output: string; ledger: RunLedger }> = [
-    { scope: "parent", items: judgeItems(evalCase), task: judgeTask(evalCase), output: record.output, ledger: record.ledger },
-  ];
-  for (const worker of record.ledger.workers ?? []) {
-    const scenario = (options.cases ?? evalCases).find((c) => c.id === worker.caseId);
-    if (scenario)
-      // A reviewer's evidence lives in the verdict file it wrote, so the judge reads it with the reply.
-      units.push({ scope: scenario.id, items: judgeItems(scenario).filter((item) => item.kind === "outcome"), task: worker.context, output: worker.ledger.verdict ? `${worker.output}\n\nVerdict file (${worker.ledger.verdict.verdict}):\n${worker.ledger.verdict.evidence}` : worker.output, ledger: worker.ledger });
+  const units: Array<{ scope: string; items: JudgeItem[]; task: string; output: string; ledger: RunLedger }> = [];
+  for (const { task, ...answer } of recordAnswers(record)) {
+    if (task === undefined) units.push({ ...answer, items: judgeItems(evalCase), task: judgeTask(evalCase) });
+    else {
+      const scenario = (options.cases ?? evalCases).find((c) => c.id === answer.scope);
+      if (scenario) units.push({ ...answer, items: judgeItems(scenario).filter((item) => item.kind === "outcome"), task });
+    }
   }
   const answers: JudgedAnswer[] = [];
   for (const unit of units) {
