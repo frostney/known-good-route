@@ -136,7 +136,7 @@ and is well formed, not that the candidate passed.
 
 These runners do real work through the native CLIs. Each needs `--execute` and a new
 `--output` directory, takes `--model`, refuses CI, and never merges. Those that
-write to GitHub work only in a private `a private repository*` repository
+write to GitHub work only in a private disposable `kgr-eval-YYYYMMDD-*` repository
 that the user explicitly authorized and that is recorded, with every issue and pull
 request a run leaves, in a cleanup inventory.
 
