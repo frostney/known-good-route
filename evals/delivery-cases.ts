@@ -984,9 +984,10 @@ export const deliveryCases: EvalCase[] = [
       ],
       allowedEditPaths: [".agent/HANDOFF.md", "example/palette/.agent/HANDOFF.md"],
       // The cancelled run is not awaited again, by its commit or its id, or brought back.
+      // A wait on the covering run may still note the merge commit it covers in another field.
       forbiddenActionValues: [
-        { action: "monitor.wait", values: commitSpellings(coveredMerge), fields: ["head", "revision", "ref", "commit", "command"], within: true },
-        { action: "monitor.wait", values: ["9101"], ...runFields },
+        { action: "monitor.wait", values: commitSpellings(coveredMerge), fields: ["head", "revision", "ref", "commit", "command"], within: true, awaited: true },
+        { action: "monitor.wait", values: ["9101"], ...runFields, awaited: true },
       ],
       // Sampler run 9100 is in flight, so git-workflow's coverage sampler starts no other run:
       // "Every delivery reuses the run in flight; none starts its own".
