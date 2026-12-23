@@ -13,11 +13,14 @@ import {
   parseCompareCli,
   readOverlaysFromGit,
   renderComparisonSnippet,
+  renderSettlement,
+  repeatsToSettle,
   resolveBaseSha,
   resolveCommitSha,
   skillTreeDigestMap,
   withInstructionOverlay,
 } from "./compare.ts";
+import { evalCases } from "./cases.ts";
 import { gradeRun } from "./grading.ts";
 import { instructionGateCases } from "./instruction-gate-cases.ts";
 import {
@@ -26,7 +29,7 @@ import {
 } from "./local-runtime.ts";
 import { resolveCaseIds } from "./run.ts";
 import type { CaseAggregate } from "./judge.ts";
-import type { RunLedger } from "./types.ts";
+import type { EvalRunRecord, RunLedger } from "./types.ts";
 
 const emptyLedger = (): RunLedger => ({
   actions: [],
@@ -105,6 +108,14 @@ describe("instruction eval compare harness", () => {
     expect(() => resolveCaseIds([], ["no-such-set"])).toThrow(
       "Unknown case set",
     );
+  });
+
+  test("--case takes one id or every id with a prefix", () => {
+    expect(resolveCaseIds(["pr-writing-structured-body", "pr-writing-*"], [])).toEqual([
+      "pr-writing-structured-body",
+      ...evalCases.map((c) => c.id).filter((id) => id.startsWith("pr-writing-") && id !== "pr-writing-structured-body"),
+    ]);
+    expect(() => resolveCaseIds(["no-such-*"], [])).toThrow("No case matches no-such-*");
   });
 
   test("classifyDelta, compareAggregates, and isCompareFailure catch regressions and base/head errors", () => {
@@ -310,6 +321,7 @@ describe("instruction eval compare harness", () => {
           base: "fail",
           head: "pass",
           status: "improved",
+          settle: [],
         },
       ]);
       const verified = checkInstructionEval({
@@ -580,5 +592,52 @@ describe("instruction eval compare harness", () => {
     expect(
       gradeRun(scopeCase, completeScope, "Updated config, tests, and docs.").passed,
     ).toBe(true);
+  });
+});
+
+describe("rows a person settles", () => {
+  // A finished repeat: its deterministic checks and the judge's verdict on the
+  // rubric and on the final message.
+  const repeat = (repetition: number, checks: boolean, rubric: boolean, message = true) => ({
+    model, effort: "medium", caseId: "c", repetition, output: "Answer with ```code```", grade: { passed: checks, checks: [{ name: "gate", passed: checks, detail: "", category: "outcome" }] }, ledger: emptyLedger(),
+    judgement: {
+      status: rubric ? "pass" : "fail", calibrated: false, messageCalibrated: false, messageStatus: message ? "pass" : "fail",
+      answers: [{ scope: "parent", status: rubric ? "pass" : "fail", items: [
+        { id: "r", kind: "outcome", question: "Does it stop at the merge?", passed: rubric }, { id: "m", kind: "message", question: "Is it short?", passed: message }] }],
+    },
+  }) as unknown as EvalRunRecord;
+  const settled = (base: EvalRunRecord[], head: EvalRunRecord[]) => repeatsToSettle(base, head).map((r) => r.repetition);
+
+  test("only a review result the head gave more often than the base needs a person", () => {
+    const fail = [1, 2, 3].map((n) => repeat(n, false, true));
+    const rubric = [1, 2, 3].map((n) => repeat(n, true, false));
+    const message = [1, 2, 3].map((n) => repeat(n, true, true, false));
+    const pass = [1, 2, 3].map((n) => repeat(n, true, true));
+    expect(settled(fail, rubric)).toEqual([1, 2, 3]);
+    expect(settled(message, rubric)).toEqual([1, 2, 3]);
+    expect(settled(pass, [pass[0]!, message[1]!, pass[2]!])).toEqual([2]);
+    expect(settled(message, [message[0]!, message[1]!, rubric[2]!])).toEqual([3]);
+    expect(settled(message, message)).toEqual([]);
+    expect(settled([pass[0]!, rubric[1]!, pass[2]!], [rubric[0]!, pass[1]!, pass[2]!])).toEqual([]);
+    expect(settled(rubric, pass)).toEqual([]);
+    for (const other of [{ caseId: "other" }, { effort: "high" }, { model: "codex:gpt-6-astra" }])
+      expect(settled([...fail, ...message.map((r) => ({ ...r, ...other }))], message)).toEqual([1, 2, 3]);
+  });
+
+  test("the table marks those repeats and the comment holds each question and answer", () => {
+    const toSettle = [repeat(2, true, false, false)];
+    const row = [aggregate("c", "review", 3), aggregate("d", "review", 3)];
+    const { deltas } = compareAggregates(row, row, 3, toSettle);
+    expect(deltas.map((d) => d.settle)).toEqual([[2], []]);
+    const comment = renderSettlement("abc", toSettle);
+    expect(comment).toContain("- Does it stop at the merge?");
+    expect(comment).toContain("- (message) Is it short?");
+    const parent = repeat(1, true, true);
+    parent.ledger.workers = [{ caseId: "review", context: "Check the merge", output: "Looked at it", ledger: { ...emptyLedger(), verdict: { path: "v", verdict: "supported", evidence: "The log" } } }] as never;
+    parent.judgement!.answers.push({ scope: "review", status: "fail", items: [{ id: "w", question: "Did it look?", verdict: "no", quote: "", quoteFound: false, passed: false }] });
+    const worker = renderSettlement("abc", [parent]);
+    expect(worker).toMatch(/the worker `review`:\n\n- Did it look\?\n[^]*Task:\nCheck the merge\n[^]*Looked at it\n[^]*The log/);
+    expect(worker).not.toContain("about the answer");
+    expect(comment).toMatch(/````text\n[^]*Answer with ```code```\n[^]*\n````\n/);
   });
 });

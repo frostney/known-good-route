@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { resolve, join, relative, isAbsolute } from "node:path";
 import { pathToFileURL } from "node:url";
 import { freezeSnapshot, treeManifest } from "./snapshot.ts";
-import { preflight, cancelLocalRuns, parseModel } from "./local-runtime.ts";
+import { preflight, cancelLocalRuns, isTarget, parseModel, resolveModels } from "./local-runtime.ts";
 import { loadSkills, formatSkillCatalog } from "./skill-loader.ts";
 import { buildSemanticPacket, packetDigest, type SemanticPacket } from "./semantic-review.ts";
 import { runSemanticJudge, verifyCandidateTranscript } from "./semantic-review-runtime.ts";
@@ -65,6 +65,7 @@ const jobs: {
   role: SemanticNode["role"]; record: EvalRunRecord; packet: SemanticPacket;
   packetSha256: string; judge: string; sourceTranscript?: string;
 }[] = [];
+const judges = await resolveModels(["claude:fable", "claude:opus"]);
 const harnessInstructions = originalInstructions(formatSkillCatalog(skills), originalAgentsFile);
 for (const [sourceIndex, record] of selected.entries()) {
   const scenario = originalCases.find(item => item.id === record.caseId);
@@ -109,7 +110,7 @@ for (const [sourceIndex, record] of selected.entries()) {
       }
       verifyToolReceiptTranscript(node.record.ledger, parseModel(node.record.model).cli, sourceTranscript, node.receiptScope);
     }
-    const judge = node.record.model === "claude:claude-fable-5-1" ? "claude:claude-opus-5-5" : "claude:claude-fable-5-1";
+    const judge = judges.get(isTarget("claude:fable", node.record.model) ? "claude:opus" : "claude:fable")!.model;
     jobs.push({
       index: jobs.length, sourceIndex, sourceCaseId: record.caseId, sourceModel: record.model,
       role: node.role, record: node.record, packet, packetSha256: packetDigest(packet), judge,

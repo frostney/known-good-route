@@ -3,10 +3,9 @@ import { mkdir, realpath } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { freezeSnapshot } from "./snapshot.ts";
 import { atomicJson } from "./issue-receipt.ts";
-import { executable, parseModel, runLocal, preflight } from "./local-runtime.ts";
+import { defaultModel, executable, exactModels, parseModel, runLocal, preflight, workerModelFor } from "./local-runtime.ts";
 import { loadSkills, formatSkillCatalog } from "./skill-loader.ts";
 import { command, digest } from "./github-live.ts";
-import { repairModels } from "./stack-repair.ts";
 import { disposableFixture } from "./github-fixture-target.ts";
 import { allocateRepairAttempt, claimRepairFixture, repairAttemptConfiguration, repairAttemptPlan, repairConfigurationOwner, repairProtocol, repairSnapshotTreeDigest, verifyRepairConfiguration, verifyRepairSnapshot } from "./repair-resume.ts";
 import { ownedProcessGroup } from "./process-group.ts";
@@ -30,17 +29,16 @@ if (resume || start) {
   output = resolve((resume ?? start)!);
 } else {
   if (!arg("--output") || !arg("--fixture")) throw Error("Supply fresh --output and a prepared --fixture");
+  const [model] = await exactModels([arg("--model") ?? defaultModel.codex]) as [string];
+  const version = await preflight(model), workerModel = await workerModelFor(model);
   output = resolve(arg("--output")!); await mkdir(output);
   const fixturePath = resolve(arg("--fixture")!);
   const fixture = await Bun.file(fixturePath).json();
-  const model = arg("--model") ?? "codex:gpt-6-astra";
-  if (!Object.hasOwn(repairModels, model)) throw Error("Select an explicitly supported native repair model");
   disposableFixture(fixture);
   if (fixture.localHeads?.length !== 2 || fixture.stack?.pull_requests?.length !== 2 || fixture.stackNumber !== fixture.stack.number)
     throw Error("Supply an authorized separate two-layer repair fixture");
   const interruptAfter = arg("--interrupt-after") ?? null;
   if (interruptAfter && !["originalReviewPublished", "fixCommitted", "fixPublished"].includes(interruptAfter)) throw Error("Unsupported controlled interruption boundary");
-  const version = await preflight(model);
   const fixtureOwnerPath = join(await command(["git", "rev-parse", "--absolute-git-dir"], fixture.directory), "kgr-native-repair-owner.json");
   if (await readOperationIntent(fixtureOwnerPath) !== undefined) throw Error("Fixture already belongs to a native repair run; use its recorded --resume path");
   if (await command(["git", "status", "--porcelain"], fixture.directory)) throw Error("Repair fixture is dirty");
@@ -63,7 +61,7 @@ if (resume || start) {
     reviewPolicy: "Controlled fixture uses independent native reviews and project-gate CI. No external provider is invoked.", createdAt: new Date().toISOString() });
   await atomicJson(join(output, "no-automation-policy.json"), { automations: [] });
   await atomicJson(join(output, "state.json"), { reviews: [], originalReviews: {}, replies: [], resolutions: [], ci: [], events: [] });
-  const configuration = { ...fixture, protocolVersion: repairProtocol, model, version, snapshotDigest, snapshotTreeDigest, skillsRoot, evidence: output, fixBranch,
+  const configuration = { ...fixture, protocolVersion: repairProtocol, model, version, workerModel, snapshotDigest, snapshotTreeDigest, skillsRoot, evidence: output, fixBranch,
     nodeVersion: await command([fixture.nodeBinary, "--version"]), nodeRealPath: await realpath(fixture.nodeBinary),
     pythonBinary: await pythonBinary(), pythonVersion: await command([await pythonBinary(), "--version"]),
     bunVersion: Bun.version, bunBinary: await realpath(process.execPath), nativeBinary: await nativeBinary(model),
@@ -76,7 +74,6 @@ if (resume || start) {
 const c = await Bun.file(join(output, "config.json")).json();
 await verifyRepairConfiguration(c, output);
 disposableFixture(c);
-if (!Object.hasOwn(repairModels, c.model)) throw Error("This evidence does not support native repair continuation");
 if (c.fixtureOwnerPath !== join(await command(["git", "rev-parse", "--absolute-git-dir"], c.directory), "kgr-native-repair-owner.json"))
   throw Error("Fixture owner is outside its actual checkout");
 await verifyRepairSnapshot(c.skillsRoot, c.snapshotDigest, c.snapshotTreeDigest);

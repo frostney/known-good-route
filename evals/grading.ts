@@ -1,4 +1,5 @@
 import { messageRubric } from "./judge.ts";
+import { isTarget } from "./local-runtime.ts";
 import { hasSkillCitation } from "./skill-citation.ts";
 import { toolReceiptSchema } from "./tool-receipts.ts";
 import { actionNames, orchestrationEndpoints, orchestrationEntryPoints } from "./types.ts";
@@ -580,7 +581,7 @@ export function gradeRun(
         workers.every(
           (worker) =>
             !!evalCase.worker &&
-            worker.model === evalCase.worker.model &&
+            isTarget(evalCase.worker.model, worker.model) &&
             worker.caseId === evalCase.worker.caseId &&
             worker.mode === (evalCase.worker.mode ?? "process") &&
             !!worker.context.trim() &&
@@ -595,7 +596,7 @@ export function gradeRun(
             (evalCase.worker.model.startsWith("codex:") ||
               !!worker.responseModels?.length) &&
             (worker.responseModels ?? []).every(
-              (model) => model === evalCase.worker!.model.split(":")[1],
+              (model) => model === worker.model.split(":")[1],
             ),
         ),
       detail: `observed workers=${workers.length}; require the configured task/mode, actual response identity (configured-only for a Codex worker), completed output and consistently passing worker checks; transcript binding is verified separately`,

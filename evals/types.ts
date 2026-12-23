@@ -299,7 +299,9 @@ export interface RubricItem {
 
 export interface EvalCase {
   execution?: "cache-cli" | "authorization-cli";
-  models?: string[];
+  // The one CLI the case can run on; without it, every selected model runs it.
+  cli?: "codex" | "claude";
+  // The worker's model, exact or a family such as claude:opus.
   worker?: { model: string; caseId: string; mode?: "claude-agent" };
   id: string;
   description: string;

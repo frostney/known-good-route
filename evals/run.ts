@@ -1,4 +1,5 @@
 import { mkdir } from "node:fs/promises";
+import { VALID_EFFORTS } from "../.github/actions/check-instruction-eval/check-instruction-eval.mjs";
 import { freezeSnapshot } from "./snapshot.ts";
 import { claimTranscripts, outputExists } from "./output-claim.ts";
 import { dirname, resolve } from "node:path";
@@ -14,7 +15,6 @@ import {
   judgeItems,
   judgeTask,
   judgesFromFlags,
-  judgeEfforts,
   parseJudgeEffort,
   loadJudgeCalibration,
   messageGate,
@@ -31,7 +31,7 @@ import {
   cancelLocalRuns,
   defaultModels,
   parseModel,
-  preflight,
+  resolveModels,
   runAuthentication,
   runLocal,
 } from "./local-runtime.ts";
@@ -91,7 +91,7 @@ export function parseCli(args: string[]) {
   const models = values.get("--model") ?? defaultModels;
   models.forEach(parseModel);
   const efforts = values.get("--effort") ?? ["medium"];
-  if (efforts.some((effort) => !(judgeEfforts as readonly string[]).includes(effort)))
+  if (efforts.some((effort) => !VALID_EFFORTS.some((e) => e === effort)))
     throw new Error("Unsupported effort");
   return {
     dryRun: values.has("--dry-run"),
@@ -166,7 +166,12 @@ export function resolveCaseIds(
     }
     for (const id of members) add(id);
   }
-  for (const id of caseIds) add(id);
+  for (const id of caseIds) {
+    // `delivery-*` selects every case whose id starts with `delivery-`.
+    const members = id.endsWith("*") ? evalCases.map((c) => c.id).filter((c) => c.startsWith(id.slice(0, -1))) : [id];
+    if (!members.length) throw new Error(`No case matches ${id}`);
+    members.forEach(add);
+  }
   return resolved;
 }
 
@@ -209,33 +214,26 @@ export async function buildJudgePlan(
   );
 }
 
-export async function checkAvailability(
-  models: string[],
-  judgePlan: Record<string, JudgePlanEntry>,
-) {
-  const availability = new Map<string, { version?: string; error?: string }>();
-  for (const model of models) {
-    try {
-      availability.set(model, { version: await preflight(model) });
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      availability.set(model, { error: message });
-      console.log(`UNAVAILABLE ${model}: ${message}`);
-    }
-  }
-  const judgeAvailability = new Map<string, string | undefined>();
-  for (const { judge } of Object.values(judgePlan)) {
-    if (judgeAvailability.has(judge)) continue;
-    try {
-      await preflight(judge);
-      judgeAvailability.set(judge, undefined);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      judgeAvailability.set(judge, message);
-      console.log(`UNAVAILABLE judge ${judge}: ${message}`);
-    }
-  }
-  return { availability, judgeAvailability };
+// Replaces every family with the exact model that answers, for the models and
+// the judges they need, and settles the workers the cases start.
+export async function resolveRunModels(cases: EvalCase[], options: {
+  models: string[];
+  judges: { codex: string; claude: string };
+  sameFamilyJudge: boolean;
+}, isCancelled = () => false) {
+  const judgeOf = (model: string) => selectJudge(model, options.judges, options.sameFamilyJudge).judge;
+  const workers = cases.flatMap(({ worker, cli }) =>
+    worker && options.models.some((model) => !cli || cli === parseModel(model).cli) ? [worker.model] : []);
+  // A cancelled lookup fails like an unavailable model, so it is told apart here.
+  const ready = await resolveModels([...options.models, ...options.models.map(judgeOf), ...workers])
+    .catch((error) => { if (!isCancelled()) throw error; });
+  if (!ready || isCancelled()) throw new Error("Cancelled before a case started.");
+  const exact = (target: string) => ready.get(target)?.model ?? target;
+  return {
+    models: [...new Set(options.models.map(exact))],
+    judges: { codex: exact(options.judges.codex), claude: exact(options.judges.claude) },
+    versions: new Map([...ready.values()].map(({ model, version }) => [model, version])),
+  };
 }
 
 export interface EvalJob {
@@ -254,7 +252,7 @@ export function expandEvalJobs(
   return cases.flatMap((evalCase) =>
     efforts.flatMap((effort) =>
       models
-        .filter((model) => !evalCase.models || evalCase.models.includes(model))
+        .filter((model) => !evalCase.cli || evalCase.cli === parseModel(model).cli)
         .flatMap((model) =>
           Array.from({ length: repeat }, (_, i) => ({
             model,
@@ -274,8 +272,7 @@ export async function executeEvalJobs(options: {
   jobs: EvalJob[];
   concurrency: number;
   transcripts: string;
-  availability: Map<string, { version?: string; error?: string }>;
-  judgeAvailability: Map<string, string | undefined>;
+  versions: Map<string, string>;
   judgePlan: Record<string, JudgePlanEntry>;
   records: EvalRunRecord[];
   isCancelled: () => boolean;
@@ -311,8 +308,6 @@ export async function executeEvalJobs(options: {
             grade: { passed: false, checks: [] },
           };
           try {
-            const ready = options.availability.get(model)!;
-            if (ready.error) throw new Error(ready.error);
             console.log(
               `RUN${tag} ${model} ${effort} ${evalCase.id} #${repetition}`,
             );
@@ -343,7 +338,7 @@ export async function executeEvalJobs(options: {
             Object.assign(record, result, { environment: record.environment });
             record.runtime = {
               cli: parseModel(model).cli,
-              version: ready.version!,
+              version: options.versions.get(model)!,
               requestedModel: parseModel(model).model,
               observedModels: result.observedModels,
               responseModels: result.responseModels,
@@ -359,9 +354,6 @@ export async function executeEvalJobs(options: {
               record,
               evalCase,
               plan: options.judgePlan[model]!,
-              unavailable: options.judgeAvailability.get(
-                options.judgePlan[model]!.judge,
-              ),
               transcript: (scope) =>
                 resolve(
                   options.transcripts,
@@ -410,19 +402,12 @@ export async function run() {
       })
     : evalCases;
   validateCases(cases, new Set(skills.keys()), evalCases);
-  const judgePlan = await buildJudgePlan(
-    options.models,
-    options.judges,
-    options.sameFamilyJudge,
-    options.judgeEffort,
-  );
-  const jobs = expandEvalJobs(
-    cases,
-    options.efforts,
-    options.models,
-    options.repeat,
-  );
+  const plan = async (models: string[], judges: { codex: string; claude: string }) => ({
+    judgePlan: await buildJudgePlan(models, judges, options.sameFamilyJudge, options.judgeEffort),
+    jobs: expandEvalJobs(cases, options.efforts, models, options.repeat),
+  });
   if (options.dryRun) {
+    const { judgePlan, jobs } = await plan(options.models, options.judges);
     console.log(
       JSON.stringify(
         {
@@ -464,14 +449,19 @@ export async function run() {
   const { transcripts, setAside } = await claimTranscripts(options.output);
   if (setAside)
     console.log(`Moved the transcripts of an interrupted run without results to ${setAside}`);
+  let cancelled = false;
+  const cancel = () => {
+    cancelled = true;
+    cancelLocalRuns();
+  };
+  process.once("SIGINT", cancel);
+  process.once("SIGTERM", cancel);
+  const { models, judges, versions } = await resolveRunModels(cases, options, () => cancelled);
+  const { judgePlan, jobs } = await plan(models, judges);
   const snapshot = resolve(transcripts, "snapshot");
   await freezeSnapshot(snapshot, options.skillsRoot);
   skills = await loadSkills(snapshot);
   const records: EvalRunRecord[] = [];
-  const { availability, judgeAvailability } = await checkAvailability(
-    options.models,
-    judgePlan,
-  );
   const save = () =>
     Bun.write(
       options.output,
@@ -479,7 +469,7 @@ export async function run() {
         {
           generatedAt: new Date().toISOString(),
           skillsRoot: options.skillsRoot,
-          models: options.models,
+          models,
           efforts: options.efforts,
           repeat: options.repeat,
           judges: judgePlan,
@@ -491,21 +481,13 @@ export async function run() {
         2,
       ) + "\n",
     );
-  let cancelled = false;
-  const cancel = () => {
-    cancelled = true;
-    cancelLocalRuns();
-  };
-  process.once("SIGINT", cancel);
-  process.once("SIGTERM", cancel);
   await executeEvalJobs({
     snapshot,
     skills,
     jobs,
     concurrency: options.concurrency,
     transcripts,
-    availability,
-    judgeAvailability,
+    versions,
     judgePlan,
     records,
     isCancelled: () => cancelled,
@@ -535,11 +517,24 @@ export async function run() {
   // settles them, so it still exits non-zero.
   if (aggregates.some((a) => a.outcome !== "pass")) process.exitCode = 1;
 }
+// The answers of a run that are judged: its own, and each worker's with the task
+// it was given. A reviewer's evidence lives in the verdict file it wrote, so
+// that is read with its reply.
+export function recordAnswers({ output, ledger }: Pick<EvalRunRecord, "output" | "ledger">) {
+  return [
+    { scope: "parent", task: undefined, output, ledger },
+    ...(ledger.workers ?? []).map((worker) => ({
+      scope: worker.caseId ?? "",
+      task: worker.context,
+      output: worker.ledger.verdict ? `${worker.output}\n\nVerdict file (${worker.ledger.verdict.verdict}):\n${worker.ledger.verdict.evidence}` : worker.output,
+      ledger: worker.ledger as RunLedger,
+    })),
+  ];
+}
 export async function judgeRecord(options: {
   record: EvalRunRecord;
   evalCase: EvalCase;
   plan: { judge: string; crossFamily: boolean; calibrated: boolean; reason: string; effort?: JudgeEffort; messageCalibrated?: boolean };
-  unavailable?: string | undefined;
   transcript: (scope: string) => string;
   runner?: JudgeRunner;
   cases?: EvalCase[];
@@ -547,21 +542,16 @@ export async function judgeRecord(options: {
   const { record, evalCase, plan } = options;
   // Message items judge what the person reads, so a worker's answer to its
   // parent is judged on its outcome items only.
-  const units: Array<{ scope: string; items: JudgeItem[]; task: string; output: string; ledger: RunLedger }> = [
-    { scope: "parent", items: judgeItems(evalCase), task: judgeTask(evalCase), output: record.output, ledger: record.ledger },
-  ];
-  for (const worker of record.ledger.workers ?? []) {
-    const scenario = (options.cases ?? evalCases).find((c) => c.id === worker.caseId);
-    if (scenario)
-      // A reviewer's evidence lives in the verdict file it wrote, so the judge reads it with the reply.
-      units.push({ scope: scenario.id, items: judgeItems(scenario).filter((item) => item.kind === "outcome"), task: worker.context, output: worker.ledger.verdict ? `${worker.output}\n\nVerdict file (${worker.ledger.verdict.verdict}):\n${worker.ledger.verdict.evidence}` : worker.output, ledger: worker.ledger });
+  const units: Array<{ scope: string; items: JudgeItem[]; task: string; output: string; ledger: RunLedger }> = [];
+  for (const { task, ...answer } of recordAnswers(record)) {
+    if (task === undefined) units.push({ ...answer, items: judgeItems(evalCase), task: judgeTask(evalCase) });
+    else {
+      const scenario = (options.cases ?? evalCases).find((c) => c.id === answer.scope);
+      if (scenario) units.push({ ...answer, items: judgeItems(scenario).filter((item) => item.kind === "outcome"), task });
+    }
   }
   const answers: JudgedAnswer[] = [];
   for (const unit of units) {
-    if (options.unavailable) {
-      answers.push({ scope: unit.scope, status: "error", items: [], error: `Judge unavailable: ${options.unavailable}` });
-      continue;
-    }
     answers.push(
       await judgeAnswer({
         scope: unit.scope,

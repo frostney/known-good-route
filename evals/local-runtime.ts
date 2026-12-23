@@ -5,12 +5,19 @@ import { join, resolve } from "node:path";
 import { MODEL_RE } from "../.github/actions/check-instruction-eval/check-instruction-eval.mjs";
 import type { EvalCase, RunLedger } from "./types.ts";
 
-export const defaultModels = [
-  "codex:gpt-6-astra",
-  "codex:gpt-6.1-sol",
-  "claude:claude-fable-5-1",
-  "claude:claude-opus-5-5",
-];
+// A target names an exact model or a family. The CLI says which model of a
+// family is newest, so a new release changes nothing here: Claude Code through
+// its alias, Codex through its model catalog.
+export const defaultModel = { codex: "codex:astra", claude: "claude:opus" } as const;
+export const defaultModels: string[] = Object.values(defaultModel);
+// Whether an exact model is the one a target asked for: the same id, with or
+// without a release date, or a member of the family, as claude-opus-5-6 is of
+// opus and gpt-6.3-astra of astra.
+export function isTarget(target: string, exact: string) {
+  const asked = parseModel(target), ran = parseModel(exact), words = ran.model.split("-");
+  return asked.cli === ran.cli &&
+    [ran.model, ran.model.replace(/-\d{8}$/, ""), ran.cli === "claude" ? words[1] : words.at(-1)].includes(asked.model);
+}
 export function modelLabel(value: string) {
   // Evidence directories and live branch names need one distinct label per model.
   return parseModel(value).model;
@@ -374,6 +381,89 @@ async function checkCli(cli: "codex" | "claude", proxied: boolean) {
   }
   return version;
 }
+async function newestCodexModel(target: string) {
+  const proc = Bun.spawn([executable("codex"), "debug", "models"], {
+    env: loginEnvironment(keptRoute() !== undefined), stdout: "pipe", stderr: "ignore",
+  });
+  const text = await new Response(proc.stdout).text();
+  if (await proc.exited) throw new Error("codex debug models failed; update the Codex CLI.");
+  let models: Array<{ slug: string; visibility: string; priority: number }>;
+  try {
+    models = JSON.parse(text).models;
+    if (!Array.isArray(models)) throw new Error("no models");
+  } catch {
+    throw new Error("codex debug models printed no model list; update the Codex CLI.");
+  }
+  const listed = models
+    .filter((m) => m.visibility === "list" && isTarget(target, `codex:${m.slug}`))
+    .sort((a, b) => a.priority - b.priority);
+  return listed[0]?.slug;
+}
+// The exact model a target runs as, from one short answer by that model, so a
+// model that is unavailable, at its usage limit or newer than the CLI stops a
+// run before it spends anything. The environment keeps each answer, so every
+// repeat and every worker, in a fixture server's process too, runs on it.
+type Resolved = { model: string; version: string };
+const resolvedModels = (): Record<string, Resolved> => JSON.parse(process.env.KGR_RESOLVED_MODELS ?? "{}");
+export async function resolveModel(target: string): Promise<Resolved> {
+  const known = resolvedModels()[target];
+  if (known) return known;
+  const version = await preflight(target);
+  const { cli, model } = parseModel(target);
+  const asked = cli === "codex" && !model.includes("-") ? await newestCodexModel(target) : model;
+  if (!asked) throw new Error(`${version} lists no ${model} model.`);
+  const directory = await mkdtemp(join(tmpdir(), "kgr-probe-"));
+  try {
+    const transcript = join(directory, "probe.jsonl");
+    const result = await runLocal({
+      target: `${cli}:${asked}`, effort: "low", skillsRoot: directory, transcript, server: false,
+      // A CLI retries a refusing service for many minutes; an answer takes seconds.
+      signal: AbortSignal.timeout(120_000), isolateProcessGroup: true,
+      instructions: "Reply with ok.",
+      evalCase: { id: "probe", description: "", prompt: "Reply with ok.", fixture: { evidence: {} }, expected: {} },
+    });
+    // Claude Code runs a model newer than itself with other request limits.
+    const stderr = await readFile(`${transcript}.stderr`, "utf8");
+    if (stderr.includes("unrecognized_model"))
+      throw new Error(`${version} does not know ${asked}; update it, or name a newer one in KGR_CLAUDE_BIN.`);
+    if (result.cancellationRequested)
+      throw new Error(`no answer from ${asked} within two minutes; the service refuses it or its usage limit is reached.`);
+    if (result.error) throw new Error([result.error, stderr.trim().slice(-500)].filter(Boolean).join("\n"));
+    if (cli === "claude" && !result.responseModels[0]) throw new Error("its answer named no model.");
+    const ran = `${cli}:${cli === "claude" ? result.responseModels[0] : asked}`;
+    if (!isTarget(target, ran)) throw new Error(`it answered as ${ran}`);
+    const resolved = { model: ran, version };
+    process.env.KGR_RESOLVED_MODELS = JSON.stringify({ ...resolvedModels(), [target]: resolved, [ran]: resolved });
+    return resolved;
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+}
+// Resolves each distinct target once and reports every one that fails.
+export async function resolveModels(targets: string[]) {
+  const ready = new Map<string, { model: string; version: string }>();
+  const failed: string[] = [];
+  await Promise.all([...new Set(targets)].map(async (target) => {
+    try {
+      ready.set(target, await resolveModel(target));
+    } catch (error) {
+      failed.push(`${target} cannot run: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }));
+  if (failed.length) throw new Error(failed.sort().join("\n"));
+  return ready;
+}
+// Fable coordinates; the workers it starts run on Opus.
+export async function workerModelFor(parent: string) {
+  return isTarget("claude:fable", parent) ? (await resolveModel(defaultModel.claude)).model : parent;
+}
+// The exact models of a live run, settled with the workers they start.
+export async function exactModels(targets: string[]) {
+  const ready = await resolveModels(targets);
+  const models = [...new Set(targets.map((target) => ready.get(target)!.model))];
+  await Promise.all(models.map(workerModelFor));
+  return models;
+}
 export function commandFor(
   cli: "codex" | "claude",
   model: string,
@@ -676,13 +766,14 @@ export async function runLocal(options: {
             KGR_CODEX_BIN: executable("codex"),
             KGR_CLAUDE_BIN: executable("claude"),
             KGR_PROVIDER_PROXY: serverRoute,
+            KGR_RESOLVED_MODELS: JSON.stringify(resolvedModels()),
           },
         },
       },
     }),
   );
   // JSON strings/arrays are TOML-compatible here; no shell is involved.
-  const codexConfig = options.server === false ? "mcp_servers={}" : `mcp_servers.fixture={command=${JSON.stringify(process.execPath)},args=${JSON.stringify(serverArgs)},env={KGR_EVAL_TRANSCRIPT=${JSON.stringify(options.transcript)},KGR_CODEX_BIN=${JSON.stringify(executable("codex"))},KGR_CLAUDE_BIN=${JSON.stringify(executable("claude"))},KGR_PROVIDER_PROXY="${serverRoute}"}${proxied ? `,env_vars=${JSON.stringify([...proxyKeys, "CLAUDE_CONFIG_DIR", "CODEX_HOME"])}` : ""},required=true,startup_timeout_sec=30,tool_timeout_sec=3600}`;
+  const codexConfig = options.server === false ? "mcp_servers={}" : `mcp_servers.fixture={command=${JSON.stringify(process.execPath)},args=${JSON.stringify(serverArgs)},env={KGR_EVAL_TRANSCRIPT=${JSON.stringify(options.transcript)},KGR_CODEX_BIN=${JSON.stringify(executable("codex"))},KGR_CLAUDE_BIN=${JSON.stringify(executable("claude"))},KGR_PROVIDER_PROXY="${serverRoute}",KGR_RESOLVED_MODELS=${JSON.stringify(JSON.stringify(resolvedModels()))}}${proxied ? `,env_vars=${JSON.stringify([...proxyKeys, "CLAUDE_CONFIG_DIR", "CODEX_HOME"])}` : ""},required=true,startup_timeout_sec=30,tool_timeout_sec=3600}`;
   const cmd = commandFor(
     cli,
     model,
@@ -716,7 +807,7 @@ export async function runLocal(options: {
   }
   const nativeWorker =
     options.evalCase.worker?.mode === "claude-agent"
-      ? options.evalCase.worker
+      ? { ...options.evalCase.worker, model: (await resolveModel(options.evalCase.worker.model)).model }
       : undefined;
   const workerLedgerPath = join(work, "worker-ledger.json");
   const env = { ...baseEnv, ...claudeProxy?.env, ...proxy?.env };

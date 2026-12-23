@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { parseModel, runLocal } from "./local-runtime.ts";
+import { VALID_EFFORTS, type Effort as JudgeEffort } from "../.github/actions/check-instruction-eval/check-instruction-eval.mjs";
+import { defaultModel, isTarget, parseModel, runLocal } from "./local-runtime.ts";
 import type {
   ActionRecord,
   EvalCase,
@@ -15,22 +16,17 @@ import type {
 export const judgeProtocolVersion = 3;
 
 // Claude runs are judged by Codex and Codex runs by Claude.
-export const defaultJudges = {
-  codex: "codex:gpt-6.1-sol",
-  claude: "claude:claude-opus-5-5",
-} as const;
+export const defaultJudges = defaultModel;
 
-export const judgeEfforts = ["low", "medium", "high", "xhigh", "max"] as const;
-export type JudgeEffort = (typeof judgeEfforts)[number];
+export type { JudgeEffort };
 // The lowest effort at which both default judges clear the calibration gate;
 // medium until one does.
 export const defaultJudgeEffort: JudgeEffort = "medium";
 
 export function parseJudgeEffort(value: string | undefined): JudgeEffort {
-  const effort = value ?? defaultJudgeEffort;
-  if (!(judgeEfforts as readonly string[]).includes(effort))
-    throw new Error(`Unsupported judge effort: ${effort}`);
-  return effort as JudgeEffort;
+  const effort = VALID_EFFORTS.find((e) => e === (value ?? defaultJudgeEffort));
+  if (!effort) throw new Error(`Unsupported judge effort: ${value}`);
+  return effort;
 }
 
 export const judgeInstructions = [
@@ -513,9 +509,8 @@ export async function judgeAnswer(options: {
     });
     if (result.error) return { ...base, status: "error", items: [], error: result.error };
     // Codex does not expose response-model identity; Claude must match.
-    const { cli, model } = parseModel(options.judge);
-    if (cli === "claude" && (!result.responseModels.length ||
-        result.responseModels.some((m) => m !== model)))
+    if (parseModel(options.judge).cli === "claude" && (!result.responseModels.length ||
+        result.responseModels.some((m) => !isTarget(options.judge, `claude:${m}`))))
       return { ...base, status: "error", items: [], error: "Judge response-model identity missing or mismatched", responseModels: result.responseModels };
     const items = parseJudgeOutput(result.output, options.items, answer);
     return {

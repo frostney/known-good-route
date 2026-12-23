@@ -219,15 +219,41 @@ test("a rerun with the same --output works after a run was killed before its fir
     expect(await Bun.file(output).exists()).toBeFalse();
     const rerun = run(fail);
     const [stdout, stderr, code] = await Promise.all([new Response(rerun.stdout).text(), new Response(rerun.stderr).text(), rerun.exited]);
-    // Every row fails because the fake CLI is unavailable; the run itself completes.
-    expect(code, stderr).toBe(1);
+    // The fake CLI is unavailable, so the run stops before it starts a case.
+    expect(code).toBe(1);
+    expect(stderr).toContain("claude:probe cannot run: claude version check failed");
     expect(stdout).toContain(`Moved the transcripts of an interrupted run without results to ${transcripts}.interrupted-`);
-    const records: Array<{ caseId: string; error?: string }> = (await Bun.file(output).json()).records;
-    expect(records.length).toBeGreaterThan(0);
-    for (const record of records) expect(record).toMatchObject({ caseId: "prompting-settled-implementation", error: expect.stringContaining("version check failed") });
+    expect(await Bun.file(output).exists()).toBeFalse();
     const aside = (await readdir(dirname(output))).filter((name) => name.startsWith("out.json.transcripts.interrupted-"));
     expect(aside).toHaveLength(1);
     expect((await owner(join(dirname(output), aside[0]!))).pid).toBe(first.pid);
     expect((await owner(transcripts)).pid).toBe(rerun.pid);
+  });
+});
+
+test("a run cancelled while a model is being asked says so, not that the model cannot run", async () => {
+  await withDirectory(async (dir) => {
+    const cli = join(dir, "cli.sh"), asked = join(dir, "asked");
+    await writeFile(cli, `#!/bin/sh
+case "$*" in
+  *--version*) echo 9.9.9 ;;
+  *auth*) echo '{"loggedIn":true,"authMethod":"claude.ai"}' ;;
+  *) : > '${asked}'; exec sleep 600 ;;
+esac
+`);
+    await chmod(cli, 0o755);
+    const env: Record<string, string | undefined> = { ...process.env };
+    delete env.CI;
+    delete env.GITHUB_ACTIONS;
+    const run = Bun.spawn(
+      [process.execPath, "run", resolve(import.meta.dir, "run.ts"), "--model", "claude:opus", "--same-family-judge", "--case", "prompting-settled-implementation", "--output", join(dir, "out.json")],
+      { cwd: resolve(import.meta.dir, ".."), stdout: "pipe", stderr: "pipe", env: { ...env, KGR_PROVIDER_PROXY: "0", KGR_CLAUDE_BIN: cli } },
+    );
+    await untilOrHang(() => Bun.file(asked).exists(), "the run asking its model", 100);
+    run.kill("SIGTERM");
+    const stderr = await new Response(run.stderr).text();
+    expect(await run.exited).toBe(1);
+    expect(stderr).toContain("Cancelled before a case started.");
+    expect(stderr).not.toContain("cannot run");
   });
 });

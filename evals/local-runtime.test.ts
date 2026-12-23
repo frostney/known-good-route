@@ -10,11 +10,16 @@ import {
   parseEvents,
   parseModel,
   preflight,
+  isTarget,
   providerRoute,
+  exactModels,
+  resolveModels,
+  workerModelFor,
   transportPrompt,
   runLocal,
 } from "./local-runtime.ts";
-import { parseCli } from "./run.ts";
+import { parseCli, resolveRunModels } from "./run.ts";
+import type { EvalCase } from "./types.ts";
 import { untilOrHang } from "./hang-guard.ts";
 const receiptModule = resolve(import.meta.dir, "issue-receipt.ts");
 
@@ -763,7 +768,7 @@ describe("the provider route", () => {
     body: (home: string) => Promise<void>,
   ) {
     const home = await mkdtemp(join(tmpdir(), "kgr-route-"));
-    const keys = ["KGR_PROVIDER_PROXY", "KGR_CODEX_BIN", "KGR_CLAUDE_BIN", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN"];
+    const keys = ["KGR_PROVIDER_PROXY", "KGR_CODEX_BIN", "KGR_CLAUDE_BIN", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "KGR_RESOLVED_MODELS"];
     const saved = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
     try {
       if (machine.claude !== undefined) await Bun.write(join(home, "settings.json"), JSON.stringify(machine.claude));
@@ -785,7 +790,9 @@ describe("the provider route", () => {
         "  const at = args.indexOf('--mcp-config');",
         "  const env = Object.fromEntries(['ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN'].map((key) => [key, process.env[key]]));",
         "  await Bun.write(new URL('run.json', import.meta.url), JSON.stringify({ args, env, mcp: at < 0 ? null : await Bun.file(args[at + 1]).json() }));",
+        "  console.log(JSON.stringify({ type: 'assistant', message: { model: args[args.indexOf('--model') + 1] } }));",
         "  console.log(JSON.stringify({ type: 'result', result: 'done' }));",
+        "  console.log(JSON.stringify({ type: 'turn.completed' }));",
         "}",
       ].join("\n"));
       await chmod(fake, 0o700);
@@ -843,6 +850,12 @@ describe("the provider route", () => {
     });
     await onMachine({}, async () => {
       for (const target of [claude, codex]) await expect(preflight(target)).rejects.toThrow(/login unavailable; run .*KGR_PROVIDER_PROXY=1/);
+    });
+  });
+  test("a run's fixture server gets the models already settled, on both CLIs", () => {
+    const settled = JSON.stringify({ "claude:opus": { model: "claude:claude-opus-7", version: "9.9.9 \"x\"" } });
+    return onMachine({ loggedIn: true, env: { KGR_RESOLVED_MODELS: settled } }, async (home) => {
+      for (const target of [claude, codex]) expect((await fixtureRun(home, target)).server.env.KGR_RESOLVED_MODELS).toBe(settled);
     });
   });
   test("a configuration that sets only part of a route, is not one", async () => {
@@ -930,19 +943,16 @@ describe("the provider route", () => {
       // The fake CLI makes no model calls, so the runner's refusal of live runs in CI does not apply.
       delete env.CI;
       delete env.GITHUB_ACTIONS;
-      const failing = join(home, "failing-cli");
-      await Bun.write(failing, "#!/bin/sh\nexit 1\n");
-      await chmod(failing, 0o700);
       const output = join(home, "results", "out.json");
       const proc = Bun.spawn(
-        [process.execPath, "run", resolve(import.meta.dir, runner), "--model", claude, "--case", "prompting-settled-implementation", "--repeat", "1", "--output", output, ...flags],
-        { stdout: "pipe", stderr: "pipe", env: { ...env, KGR_CLAUDE_BIN: failing, KGR_CODEX_BIN: failing } },
+        [process.execPath, "run", resolve(import.meta.dir, runner), "--model", claude, "--case", "prompting-settled-implementation", "--repeat", "1", "--same-family-judge", "--output", output, ...flags],
+        { stdout: "pipe", stderr: "pipe", env },
       );
       const [, stderr, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
       expect(code).toBe(1);
       return { output, stderr };
     };
-    for (const [machine, authentication] of [[{ claude: claudeRoute }, "provider-proxy"], [{}, "native-cli-login"]] as const)
+    for (const [machine, authentication] of [[{ claude: claudeRoute }, "provider-proxy"], [{ loggedIn: true }, "native-cli-login"]] as const)
       await onMachine(machine, async (home) => {
         const { output, stderr } = await run(home);
         expect(await Bun.file(output).exists(), stderr).toBeTrue();
@@ -956,6 +966,93 @@ describe("the provider route", () => {
         expect(stderr, runner).toContain("KGR_PROVIDER_PROXY must be 1");
         expect(await readdir(home), runner).not.toContain("results");
       }
+    });
+  });
+});
+
+describe("the model a target names", () => {
+  // Fake CLIs: Claude Code answers as `answers` and does not know `unknown`;
+  // Codex lists `catalog`.
+  async function withClis(clis: { answers?: string; unknown?: string; refusal?: string; catalog?: unknown[] }, body: () => Promise<void>) {
+    const home = await mkdtemp(join(tmpdir(), "kgr-models-"));
+    const saved = { KGR_CODEX_BIN: process.env.KGR_CODEX_BIN, KGR_CLAUDE_BIN: process.env.KGR_CLAUDE_BIN, KGR_RESOLVED_MODELS: process.env.KGR_RESOLVED_MODELS };
+    try {
+      delete process.env.KGR_RESOLVED_MODELS;
+      const fake = join(home, "fake-cli");
+      await Bun.write(fake, `#!/usr/bin/env bun
+const args = Bun.argv.slice(2), model = args[args.indexOf("--model") + 1];
+if (args.includes("--version")) console.log("9.9.9");
+else if (args.includes("auth")) console.log(JSON.stringify({ loggedIn: true, authMethod: "claude.ai" }));
+else if (args[0] === "login") console.log("Logged in using ChatGPT");
+else if (args[0] === "debug") console.log(${JSON.stringify(JSON.stringify({ models: clis.catalog ?? [] }))});
+else if (${JSON.stringify(clis.refusal ?? "")}) { console.error(${JSON.stringify(clis.refusal ?? "")}); process.exit(1); }
+else {
+  if (model === ${JSON.stringify(clis.unknown ?? "")}) console.error("[claude-code:unrecognized_model] " + model);
+  console.log(JSON.stringify({ type: "assistant", message: { model: ${JSON.stringify(clis.answers ?? null)} ?? model } }));
+  console.log(JSON.stringify({ type: "result", result: "ok" }));
+  console.log(JSON.stringify({ type: "turn.completed" }));
+}`);
+      await chmod(fake, 0o700);
+      Object.assign(process.env, { KGR_CODEX_BIN: fake, KGR_CLAUDE_BIN: fake });
+      await body();
+    } finally {
+      for (const [key, value] of Object.entries(saved))
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      await rm(home, { recursive: true, force: true });
+    }
+  }
+  const exact = async (target: string) => (await resolveModels([target])).get(target)?.model;
+
+  test("a family stands for each of its releases and for no other model", () => {
+    expect(isTarget("claude:opus", "claude:claude-opus-7")).toBeTrue();
+    expect(isTarget("codex:astra", "codex:gpt-6.3-astra")).toBeTrue();
+    expect(isTarget("claude:claude-opus-5-6", "claude:claude-opus-5-6")).toBeTrue();
+    expect(isTarget("claude:opus", "claude:claude-fable-5-2")).toBeFalse();
+    expect(isTarget("claude:claude-opus-5", "claude:claude-opus-5-6")).toBeFalse();
+    expect(isTarget("codex:opus", "claude:claude-opus-5-6")).toBeFalse();
+    expect(isTarget("codex:astra", "codex:gpt-6.3-astra-mini")).toBeFalse();
+    expect(isTarget("claude:5", "claude:claude-opus-5-6")).toBeFalse();
+  });
+
+  test("Claude's family is the model that answers, and Codex's the one its catalog puts first", async () => {
+    await withClis({ answers: "claude-opus-7" }, async () => expect(await exact("claude:opus")).toBe("claude:claude-opus-7"));
+    const listed = (slug: string, priority: number, visibility = "list") => ({ slug, priority, visibility });
+    await withClis({ catalog: [listed("gpt-6-astra", 9), listed("gpt-7-astra", 2), listed("gpt-8-astra", 1, "hide"), listed("gpt-7-sol", 1)] },
+      async () => expect(await exact("codex:astra")).toBe("codex:gpt-7-astra"));
+  });
+
+  test("a run settles its judges and its cases' workers first, and keeps the answer", async () => {
+    await withClis({ answers: "claude-opus-7" }, async () => {
+      const worker = { worker: { model: "claude:opus", caseId: "w" } } as EvalCase;
+      const options = { models: ["claude:claude-opus-7"], judges: { codex: "codex:gpt-7-sol", claude: "claude:opus" }, sameFamilyJudge: false };
+      expect((await resolveRunModels([worker], options)).models).toEqual(["claude:claude-opus-7"]);
+      process.env.KGR_CLAUDE_BIN = process.env.KGR_CODEX_BIN = "/nonexistent";
+      expect(await exact("claude:opus")).toBe("claude:claude-opus-7");
+      expect(await exact("codex:gpt-7-sol")).toBe("codex:gpt-7-sol");
+    });
+  });
+
+  test("a live run settles the Opus worker a Fable parent starts, before it begins", async () => {
+    await withClis({}, async () => {
+      process.env.KGR_RESOLVED_MODELS = JSON.stringify({ "claude:opus": { model: "claude:claude-opus-7", version: "9.9.9" } });
+      expect(await exactModels(["claude:claude-fable-7"])).toEqual(["claude:claude-fable-7"]);
+      expect(await workerModelFor("claude:claude-fable-7")).toBe("claude:claude-opus-7");
+      expect(await workerModelFor("codex:gpt-7-sol")).toBe("codex:gpt-7-sol");
+    });
+    await withClis({ unknown: "opus" }, async () => expect(exactModels(["claude:claude-fable-7"])).rejects.toThrow("does not know opus"));
+  });
+
+  test("models that cannot run stop the run together, each with its reason", async () => {
+    await withClis({ unknown: "claude-opus-7", catalog: [] }, async () => {
+      const failure = await resolveModels(["claude:claude-opus-7", "codex:astra", "claude:opus"]).catch((error: Error) => error.message);
+      expect(failure).toContain("claude:claude-opus-7 cannot run: 9.9.9 does not know claude-opus-7");
+      expect(failure).toContain("codex:astra cannot run: 9.9.9 lists no astra model");
+    });
+    await withClis({ refusal: "404 model not found" }, async () =>
+      expect(await resolveModels(["claude:opus"]).catch((error: Error) => error.message)).toContain("404 model not found"));
+    await withClis({ answers: "claude-sonnet-5-5" }, async () => {
+      expect(await resolveModels(["claude:opus"]).catch((error: Error) => error.message)).toBe("claude:opus cannot run: it answered as claude:claude-sonnet-5-5");
     });
   });
 });

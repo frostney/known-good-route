@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 import { freezeSnapshot } from "./snapshot.ts";
 import { command, validateTarget, liveCase, type LiveConfig } from "./github-live.ts";
 import { atomicJson } from "./issue-receipt.ts";
-import { defaultModels, modelLabel, parseModel, preflight, runLocal, parseEvents } from "./local-runtime.ts";
+import { defaultModels, exactModels, workerModelFor, modelLabel, parseModel, preflight, runLocal, parseEvents } from "./local-runtime.ts";
 import { loadSkills, formatSkillCatalog } from "./skill-loader.ts";
 import { verifyToolReceiptTranscript } from "./tool-receipts.ts";
 import { verifyIssueToolEvidence } from "./issue-tool-evidence.ts";
@@ -18,10 +18,9 @@ if (!arg("--inventory") || !arg("--output")) throw new Error("Supply inventory a
 const inventory = await Bun.file(resolve(arg("--inventory")!)).json();
 const output = resolve(arg("--output")!);
 const node = await node24();
-await mkdir(output);
 const selectedModels = Bun.argv.flatMap((value, index) => value === "--model" ? [Bun.argv[index + 1]!] : []);
-const models = selectedModels.length ? selectedModels : defaultModels;
-if (new Set(models).size !== models.length || models.some(m => !defaultModels.includes(m))) throw new Error("Select distinct exact supported models");
+const models = await exactModels(selectedModels.length ? selectedModels : defaultModels);
+await mkdir(output);
 const actor = await command(["gh", "api", "user", "--jq", ".login"]);
 if (actor !== "frostney") throw new Error("Unexpected fixture account");
 const snapshot = join(output, "snapshot"); await freezeSnapshot(snapshot);
@@ -31,7 +30,7 @@ const results: any[] = [];
 for (const model of models) {
   const label = modelLabel(model);
   const evidence = join(output, label); await mkdir(evidence);
-  const workerModel = model.includes("fable") ? "claude:claude-opus-5-5" : model;
+  const workerModel = await workerModelFor(model);
   const delivery: LiveConfig = { ...inventory, model: workerModel, directory: join(evidence, "repository"), evidence, skillsRoot: snapshot, branch: `codex/eval-retro-${runId}-${label}`, nodeBinary: node };
   validateTarget(delivery);
   const issue: IssueLiveConfig = {

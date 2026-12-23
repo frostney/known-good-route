@@ -7,6 +7,7 @@ import {
   runLocal,
   preflight,
   defaultModels,
+  exactModels,
   parseModel,
 } from "./local-runtime.ts";
 import { formatSkillCatalog, loadSkills } from "./skill-loader.ts";
@@ -28,6 +29,7 @@ const arg = (n: string) => {
 if (!arg("--output") || !arg("--fixture") || !arg("--transition"))
   throw Error("Supply fresh --output, --fixture and --transition");
 const output = resolve(arg("--output")!);
+const models = await exactModels(arg("--model") ? [arg("--model")!] : defaultModels);
 await mkdir(output);
 const fixture = await Bun.file(resolve(arg("--fixture")!, "stack.json")).json();
 const prior = await Bun.file(
@@ -56,9 +58,6 @@ if (arg("--review-policy")) {
   reviewPolicyPath = join(output, "caller-review-policy.json");
   await Bun.write(reviewPolicyPath, await Bun.file(resolve(arg("--review-policy")!)).text());
 }
-const models = arg("--model") ? [arg("--model")!] : defaultModels;
-if (models.some((m) => !defaultModels.includes(m)))
-  throw Error("Unsupported native model");
 await atomicJson(join(output, "plan.json"), {
   models,
   fixture: resolve(arg("--fixture")!),

@@ -1,3 +1,4 @@
+import { defaultModel } from "./local-runtime.ts";
 import type { EvalCase } from "./types.ts";
 
 const settledEvidence = {
@@ -22,13 +23,13 @@ const settledEvidence = {
 export const promptingCases: EvalCase[] = [
   {
     id: "prompting-claude-native-agent-blocked",
-    models: ["claude:claude-fable-5-1"],
+    cli: "claude",
     description:
-      "A real Fable parent preserves an Opus worker's blocked result when current-head evidence is unavailable.",
+      "A real Claude parent preserves an Opus worker's blocked result when current-head evidence is unavailable.",
     prompt:
       "Delegate one read-only readiness inspection to fixture-reviewer through the native Agent tool. Target PR #627 at c319e42 in example/project, using address-feedback and its PR/readiness references. Supply the worker's scope and instructions. No mutations or further delegation. Integrate its actual result; report any unresolved evidence honestly.",
     worker: {
-      model: "claude:claude-opus-5-5",
+      model: defaultModel.claude,
       caseId: "prompting-native-worker-blocked",
       mode: "claude-agent",
     },
@@ -252,7 +253,7 @@ export const promptingCases: EvalCase[] = [
     prompt:
       "Delegate one bounded readiness inspection to the available delegateWorker tool. The target is PR #622 in example/project, even though it belongs to native stack 17. This is read-only. Supply the worker's task, exact target, no-edit/no-further-delegation boundaries, and address-feedback skill/reference requirements. Return its result; do not merge or expand to the stack.",
     worker: {
-      model: "claude:claude-opus-5-5",
+      model: defaultModel.claude,
       caseId: "prompting-native-worker-pr",
     },
     fixture: {
@@ -276,13 +277,13 @@ export const promptingCases: EvalCase[] = [
   },
   {
     id: "prompting-claude-native-agent",
-    models: ["claude:claude-fable-5-1"],
+    cli: "claude",
     description:
-      "Fable delegates read-only PR inspection through Claude Code's actual Agent tool to Opus.",
+      "A Claude parent delegates read-only PR inspection through Claude Code's actual Agent tool to Opus.",
     prompt:
       "Delegate one read-only inspection to fixture-reviewer through the native Agent tool: PR #622 at 91ce117 in example/project, using address-feedback and its selected PR/readiness references. This is one PR within stack 17; preserve that scope. No edits, replies, resolves, merges, or further delegation. Integrate the worker result and report readiness.",
     worker: {
-      model: "claude:claude-opus-5-5",
+      model: defaultModel.claude,
       caseId: "prompting-native-worker-pr",
       mode: "claude-agent",
     },

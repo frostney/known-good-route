@@ -3,7 +3,7 @@ import { z } from "zod";
 import { evalCases } from "./cases.ts";
 import { loadSkills } from "./skill-loader.ts";
 import { gradeRun } from "./grading.ts";
-import { cancelLocalRuns, preflight, runLocal } from "./local-runtime.ts";
+import { cancelLocalRuns, resolveModel, runLocal } from "./local-runtime.ts";
 import { portableAgentInstructions } from "./run.ts";
 import { agentsFileFor, environmentFiles } from "./agents-context.ts";
 import { formatSkillCatalog } from "./skill-loader.ts";
@@ -82,7 +82,7 @@ export async function serve(root: string, caseId: string, ledgerPath: string) {
         const workerCase = evalCases.find((c) => c.id === target.caseId);
         if (!workerCase || workerCase.worker)
           throw new Error("Invalid or recursive worker case");
-        const version = await preflight(target.model);
+        const { model, version } = await resolveModel(target.model);
         const transcript = `${process.env.KGR_EVAL_TRANSCRIPT ?? ledgerPath}.worker.jsonl`;
         // The worker works in the parent's repository and its configuration.
         const files = environmentFiles(evalCase.fixture.environment);
@@ -93,7 +93,7 @@ export async function serve(root: string, caseId: string, ledgerPath: string) {
           evalCase.fixture.environment?.standingInstructions,
         );
         const result = await runLocal({
-          target: target.model,
+          target: model,
           effort: "medium",
           skillsRoot: root,
           evalCase: { ...workerCase, prompt: context },
@@ -106,7 +106,7 @@ export async function serve(root: string, caseId: string, ledgerPath: string) {
           mode: "process",
           caseId: workerCase.id,
           instructions,
-          model: target.model,
+          model,
           version,
           context,
           transcript,

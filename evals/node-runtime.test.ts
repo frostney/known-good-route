@@ -86,6 +86,14 @@ test("a Node 24 on PATH is used as it is, and KGR_NODE_BIN wins when it is a Nod
   });
 });
 
+test("a version manager's shim stands for the Node it runs", async () => {
+  await withHome(async (home, pathDir) => {
+    const shim = await fakeNode(join(pathDir, "node"), "v24.18.0");
+    await writeFile(shim, `#!/bin/sh\n[ "$1" = --version ] && echo v24.18.0 || echo /managed/node\n`);
+    expect(await findNode(where(home, pathDir))).toBe("/managed/node");
+  });
+});
+
 test("without a Node 24 the gate stops with one message naming what it found", async () => {
   await withHome(async (home, pathDir) => {
     const onPath = await fakeNode(join(pathDir, "node"), "v26.8.1");

@@ -21,7 +21,7 @@ import {
   type JudgeRunner,
   type RubricVerdict,
 } from "./judge.ts";
-import { preflight } from "./local-runtime.ts";
+import { resolveModels } from "./local-runtime.ts";
 
 // Each labelled answer is judged by the family that did not produce it, as in a
 // run, and each judge's agreement is scored on the answers it judged.
@@ -171,8 +171,9 @@ if (import.meta.main) {
     if (await Bun.file(join(directory, "result.json")).exists())
       throw new Error("Calibration output already exists; choose a new --output directory.");
     await mkdir(directory, { recursive: true });
-    const judges = judgesFromFlags(values("--judge"));
-    for (const judge of Object.values(judges)) await preflight(judge);
+    const requested = judgesFromFlags(values("--judge"));
+    const ready = await resolveModels(Object.values(requested));
+    const judges = { codex: ready.get(requested.codex)!.model, claude: ready.get(requested.claude)!.model };
     const effort = parseJudgeEffort(value("--judge-effort"));
     const { results, combined, gates, tuning } = await calibrateJudges({
       directory,
