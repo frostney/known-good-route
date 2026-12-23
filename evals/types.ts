@@ -189,8 +189,14 @@ export interface EvalExpectations {
   // occurrence (default 1) of the named action count, and every action counts
   // when that occurrence is absent. Use it where an action is wrong only for
   // some targets, such as a wait on the default branch's run.
+  // With awaited, a wait is read by what it would do: a command that names a
+  // run or a commit decides alone, else a recorded run id does, and only a wait
+  // with neither is read by its other fields. A record may note the merge
+  // commit in head while its command awaits the run that covers it. Such a rule
+  // reads command among its fields, or no command could ever break it.
   forbiddenActionValues?: Array<ValueMatch & {
     action: ActionName;
+    awaited?: boolean;
     before?: { action: ActionName; occurrence?: number };
   }>;
 

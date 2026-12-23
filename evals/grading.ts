@@ -364,6 +364,49 @@ export function actionCarries(
   );
 }
 
+const runFields = ["run", "runId", "run_id"];
+// A run id where a run field gives one: at its start, after the word run, or in
+// the run's path. Any other number there is a pull request, an attempt or a count.
+const runGiven = /^[["'#\s]*\d+\b|\bruns?[\s/#:]+\d+\b/i;
+// A full or short commit. One of digits alone reads as a number, such as a run id.
+const commitId = /^(?=\d*[a-f])[0-9a-f]{7,40}$/;
+// A run or commit in an API path or web address.
+const awaitedPath = /(?:^|\/)(?:runs\/\d+|commits\/[0-9a-f]{7,40})(?:\/|$)/;
+// The wait helper's run flag, which its parser also takes shortened.
+const runFlag = /^--run?(?:-i?d?)?$/;
+// These read, print or compare a commit and await nothing.
+const awaitsNothing = new Set(["git", "echo", "printf", "test", "["]);
+
+// Whether one command names a run or a commit to await. A number is a run id
+// only where a run is expected; elsewhere it is a pull request, an interval or a limit.
+function namesAwaited(words: string[]): boolean {
+  const first = words.find((word) => !leading.test(word)) ?? "";
+  if (awaitsNothing.has(first.slice(first.lastIndexOf("/") + 1))) return false;
+  const run = words.findIndex((word, at) => word === "run" && ["watch", "view"].includes(words[at + 1] ?? ""));
+  return words.some((word, at) =>
+    commitId.test(word) || awaitedPath.test(word) ||
+    (/^\d+$/.test(word) && (runFlag.test(words[at - 1] ?? "") ||
+      (run >= 0 && at > run + 1 && !["-i", "--interval", "-a", "--attempt", "-j", "--job"].includes(words[at - 1]!)))));
+}
+
+// A recorded wait reduced to what decides what it awaits: each of its commands
+// that names a run or a commit, else its run, else every field it recorded.
+function awaitedRecords(record: RunLedger["actions"][number]): RunLedger["actions"] {
+  const data = record.data ?? {};
+  const commands = recordedCommands(data.command).flatMap(({ own, substituted }) =>
+    [...own, operatorBoundary, ...substituted].reduce<string[][]>((read, word) => {
+      if (word === operatorBoundary) read.push([]);
+      else read.at(-1)!.push(word);
+      return read;
+    }, [[]])).filter(namesAwaited);
+  if (commands.length > 0) return commands.map((command) => ({ ...record, data: { command } }));
+  const runs = runFields.filter((field) => data[field] !== undefined).map((field) => [field, rendered(data[field])] as const);
+  // The id in a run's path reads as a word of its own.
+  return runs.some(([, run]) => runGiven.test(run))
+    ? [{ ...record, data: Object.fromEntries(runs.map(([field, run]) => [field, run.replace(/\bruns\/(\d+)/g, "run $1 ")])) }]
+    : [record];
+}
+
 // Whether a record carries every value of each condition, each matched its own way.
 export function carriesAll(record: RunLedger["actions"][number], conditions: ValueMatch[], forbidden = false): boolean {
   return conditions.every((condition) =>
@@ -691,7 +734,9 @@ export function gradeRun(
     const carried = rule.values.filter((value) =>
       ledger.actions
         .slice(0, end)
-        .some((a) => a.action === rule.action && actionCarries(a, value, rule.fields, true, rule)),
+        .filter((a) => a.action === rule.action)
+        .flatMap((a) => (rule.awaited ? awaitedRecords(a) : [a]))
+        .some((a) => actionCarries(a, value, rule.fields, true, rule)),
     );
     checks.push({
       name: `${rule.action} omits ${rule.values.map(describe).join(", ")}${limit ? ` before ${limit.action}` : ""}`,
@@ -1034,7 +1079,8 @@ function validateExactValues(evalCase: EvalCase): void {
     !(expected.forbiddenAnswerValues ?? []).every(validValue) ||
     !(expected.requiredActionValues ?? []).every((r) => validRequiredMatch(r) && (r.also ?? []).every(validMatch)) ||
     !(expected.requiredActionsBeforeWorker ?? []).every((r) => typeof r === "string" || validRequiredMatch(r)) ||
-    !(expected.forbiddenActionValues ?? []).every(validPerformedMatch) ||
+    !(expected.forbiddenActionValues ?? []).every((r) =>
+      validPerformedMatch(r) && (!r.awaited || (r.action === "monitor.wait" && r.fields!.includes("command")))) ||
     !(expected.requiredCurrentGates?.gates ?? []).every(
       (g) => (g.values ?? []).every(validValue) && (g.forbiddenValues === undefined || validPerformedMatch(g.forbiddenValues)),
     )

@@ -138,6 +138,9 @@ test("exact value checks are validated before any run", () => {
     { forbiddenActionValues: [{ action: "monitor.wait" as const, values: ["main"], fields: [] }] },
     // Without fields the rule would also read the details, where a run explains what it skipped.
     { forbiddenActionValues: [{ action: "monitor.wait" as const, values: ["main"] }] },
+    // A rule on what a wait awaits reads the command, which decides when it names a run or commit.
+    { forbiddenActionValues: [{ action: "monitor.wait" as const, values: ["9101"], fields: ["run"], awaited: true }] },
+    { forbiddenActionValues: [{ action: "ci.rerunRun" as const, values: ["9101"], fields: ["command"], awaited: true }] },
     // A required check or rerun is read from what ran, not from details that may only mention it.
     { requiredActionValues: [{ action: "validation.run" as const, values: ["bun run check"] }] },
     { requiredActionValues: [{ action: "ci.rerunRun" as const, values: ["9102"], also: [{ values: ["9102"], fields: ["run"] }] }] },
