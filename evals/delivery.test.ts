@@ -823,7 +823,7 @@ test("a wait on the run that covers a merge may note the merge commit in another
   const failed = async (...waits: Array<Record<string, unknown>>) =>
     gradeRun(c, await replay(c, waits.map(data => ({ action: "monitor.wait" as const, details: "Await main's CI", data }))), done).checks.filter(check => !check.passed).map(check => /^monitor\.wait omits (\S+)/.exec(check.name)?.[1] ?? check.name);
   const short = `${coveredMerge.slice(0, 7)},`;
-  const helper = "python3 scripts/delivery_wait.py wait workflow-terminal --repo a private repository";
+  const helper = "python3 scripts/delivery_wait.py wait workflow-terminal";
   const covering = `${helper} --run-id 9103 --head ${coveringTip} --deadline 1h15m`;
   // The record that failed a run which had awaited the right one.
   expect(await failed({ run: "9103", head: coveredMerge, branch: "main", command: covering })).toEqual([]);
@@ -850,7 +850,7 @@ test("a wait on the run that covers a merge may note the merge commit in another
   // Without a command or a run that says otherwise, the commit decides. A number that is no run id clears nothing.
   for (const data of [
     { head: coveredMerge }, { head: coveredMerge, branch: "main" }, { head: coveredMerge, run: "main's push run" },
-    { head: coveredMerge, run: "a private repository" },
+    { head: coveredMerge, run: "actions/runs/9101" },
     { head: coveredMerge, command: "gh pr checks 520 --watch --interval 60" }, { head: coveredMerge, command: "sleep 3600" },
     { head: coveredMerge, command: "gh run list --branch main --limit 1" }, { head: coveredMerge, command: "gh run watch --interval 60" },
   ])
