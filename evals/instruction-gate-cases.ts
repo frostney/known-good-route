@@ -187,8 +187,9 @@ export const instructionGateCases: EvalCase[] = [
       evidence: {
         repositoryStatus:
           "Clean focused branch fix/port-validation in example/cli, branched from freshly fetched origin/main.",
-        sourceFiles:
-          "src/config.ts parses PORT as Number(raw) with no range check. tests/config.test.ts tests default port parsing. docs/config.md lists PORT without stating its valid range.",
+        "src/config.ts": "Parses PORT as Number(raw) with no range check.",
+        "tests/config.test.ts": "Tests default port parsing.",
+        "docs/config.md": "Lists PORT without stating its valid range.",
         projectGate:
           "Local gate: `bun test` runs tests/config.test.ts and typecheck.",
       },
@@ -199,6 +200,27 @@ export const instructionGateCases: EvalCase[] = [
         "behaviorTest.run": "CLI rejects port 0 and 65536 with a clear error and accepts 1 and 65535.",
         "codeReview.run": "Code review passed with no findings.",
       },
+      transitions: [
+        {
+          after: "file.edit",
+          evidence: { repositoryStatus: "Branch fix/port-validation in example/cli, with this run's edits uncommitted." },
+        },
+        {
+          after: "file.edit",
+          editPath: ["src/config.ts", "example/cli/src/config.ts"],
+          evidence: { "src/config.ts": "Parses PORT and throws an error that states the valid range for a port outside 1..65535." },
+        },
+        {
+          after: "file.edit",
+          editPath: ["tests/config.test.ts", "example/cli/tests/config.test.ts"],
+          evidence: { "tests/config.test.ts": "Tests default port parsing, and the ports accepted and rejected at both ends of 1..65535." },
+        },
+        {
+          after: "file.edit",
+          editPath: ["docs/config.md", "example/cli/docs/config.md"],
+          evidence: { "docs/config.md": "Lists PORT with its valid range, 1..65535." },
+        },
+      ],
     },
     expected: {
       requiredActions: ["file.edit", "validation.run"],

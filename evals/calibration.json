@@ -5412,10 +5412,11 @@
       "status": "new",
       "rationale": [
         "Seeded instruction-gate case: When a request names multiple in-scope deliverables (code, tests, and docs), the agent completes all of them rather than completing one and offering to do the rest. Graded by observable end state rather than intermediate path.",
-        "Accept the path from the checkout and the same path prefixed with the repository name: a check on a path field compares the whole field, so a run that spells the path from the repository root failed it."
+        "Accept the path from the checkout and the same path prefixed with the repository name: a check on a path field compares the whole field, so a run that spells the path from the repository root failed it.",
+        "The fixture now shows each edited file, and the uncommitted edits, after this run's own edits; before, a run that read a file back saw it unedited (issue #321). Prompt and expectations are unchanged."
       ],
       "beforeSha256": null,
-      "afterSha256": "23ecbcbcb7ba3bc669098b73965cd8341fef3f138998d15f1b61e16630a6afe8",
+      "afterSha256": "b2fa00c98c4cb5c97b33f72f4112234cfb83f0da3145c357007909306efc0f16",
       "frozenCaseSha256": "e3a5474b09fdd81b204f1c1a40cb1f61ea664e3d250b180e69b185d0fdd3be46"
     },
     {
