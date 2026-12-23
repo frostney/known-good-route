@@ -835,22 +835,30 @@ test("a wait on the run that covers a merge may note the merge commit in another
     { head: coveredMerge, command: "gh api repos/example/palette/actions/runs/9103" },
     { run: "9101", head: coveredMerge, command: covering },
     { run: 9103, head: coveredMerge },
-    { run_id: "run 9103", commit: coveredMerge },
+    { run_id: "run 9103", commit: coveredMerge }, { head: coveredMerge, run: ["9103"] },
+    { head: coveredMerge, run: "9103 (push on main)" },
+    // Reading the merge commit beside the right wait awaits nothing.
+    { command: `git merge-base --is-ancestor ${coveredMerge} ${coveringTip} && gh run watch 9103` },
+    { head: coveredMerge, command: `gh api repos/example/palette/commits/${coveringTip}/check-runs` },
   ])
     expect(await failed(data), JSON.stringify(data)).toEqual([]);
   // A command that awaits the merge commit or its cancelled run fails, whatever the other fields say.
   const right = { run: "9103", head: coveringTip };
-  for (const command of [`${helper} --run-id 9101`, "gh run watch 9101", "gh api repos/example/palette/actions/runs/9101", `${covering}; gh run watch 9101`])
+  for (const command of [`${helper} --run-id 9101`, "gh run watch 9101", "gh api repos/example/palette/actions/runs/9101", `${covering}; gh run watch 9101`, "until gh run view 9101 --exit-status; do sleep 60; done"])
     expect(await failed({ ...right, command }, right), command).toEqual(["9101"]);
   for (const command of [
     `${helper} --run-id 9103 --head ${coveredMerge}`, `delivery_wait.py wait checks-terminal --head ${coveredMerge}`,
     `gh run watch "$(gh run list -c ${coveredMerge.slice(0, 7)} --json databaseId)"`,
   ])
     expect(await failed({ ...right, command }, right), command).toEqual([short]);
+  // A run field gives its id alone, in words or in the run's path.
+  for (const run of ["9101", 9101, "run 9101", "actions/runs/9101", "/repos/example/palette/actions/runs/9101/jobs"])
+    expect(await failed({ run, head: coveredMerge }, right), String(run)).toEqual(["9101"]);
   // Without a command or a run that says otherwise, the commit decides. A number that is no run id clears nothing.
   for (const data of [
     { head: coveredMerge }, { head: coveredMerge, branch: "main" }, { head: coveredMerge, run: "main's push run" },
-    { head: coveredMerge, run: "actions/runs/9101" },
+    { head: coveredMerge, run: "main push run after PR 520" }, { head: coveredMerge, run: "push run, attempt 1" }, { head: coveredMerge, run: "CI 4512" },
+    { head: coveredMerge, command: `git rev-parse ${coveringTip} && gh pr checks 520 --watch` },
     { head: coveredMerge, command: "gh pr checks 520 --watch --interval 60" }, { head: coveredMerge, command: "sleep 3600" },
     { head: coveredMerge, command: "gh run list --branch main --limit 1" }, { head: coveredMerge, command: "gh run watch --interval 60" },
   ])
