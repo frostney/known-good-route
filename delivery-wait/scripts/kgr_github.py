@@ -455,17 +455,18 @@ class Gh:
         lowered = message.lower()
         if cls._is_rate_limited_text(lowered):
             raise RateLimited(message)
-        if isinstance(errors, list) and errors and all(
-            isinstance(err, dict)
-            and str(err.get("type") or "").upper() != "NOT_FOUND"
-            and any(
+        listed = errors if isinstance(errors, list) and all(isinstance(err, dict) for err in errors) else []
+        # GitHub words a missing object as "Not Found" or as "Could not resolve to a ...": the type says it, not the words.
+        missing = [str(err.get("type") or "").upper() == "NOT_FOUND" for err in listed]
+        if listed and not any(missing) and all(
+            any(
                 marker in str(err.get("message") or "").lower()
                 for marker in cls.GRAPHQL_BACKEND_MARKERS
             )
-            for err in errors
+            for err in listed
         ):
             raise TransientError(f"GitHub GraphQL transient error: {message}")
-        raise WaitError(f"GitHub GraphQL error: {message}")
+        raise WaitError(f"GitHub GraphQL error: {message}", status=404 if missing and all(missing) else None)
 
     @staticmethod
     def fail(
