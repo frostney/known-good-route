@@ -792,8 +792,7 @@ export async function runCompare(argv = Bun.argv.slice(2)) {
       }
     }
 
-    const { models, judges, versions } = await resolveRunModels(cases, options);
-    if (cancelled) throw new Error("Comparison cancelled before it started a case.");
+    const { models, judges, versions } = await resolveRunModels(cases, options, () => cancelled);
     const judgePlan = await planJudges(models, judges);
 
     const baseRecords: EvalRunRecord[] = [];
