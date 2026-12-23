@@ -157,7 +157,9 @@ A merged worktree is safe to remove only when all of these hold:
     `credential` does too, except on generated code in build output or a
     declared path: `*.js`, `*.mjs`, `*.cjs`, `*.d.ts`, `*.d.mts`, `*.d.cts`
     and `*.map`, which bundlers and compilers name after the module they
-    hold, such as a chunk of a credential provider;
+    hold, such as a chunk of a credential provider, the `*.js.nft.json` trace
+    beside such code, and the route manifests Next.js writes inside `.next`
+    under their own names, such as `build-manifest.json`;
   - a path the repository declares regenerable in
     `.github/merged-worktrees.json` at the worktree's HEAD, as
     `{"regenerable": ["dir/", "file"]}`: an entry ending in `/` covers what

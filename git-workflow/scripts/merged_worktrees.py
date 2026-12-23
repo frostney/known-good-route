@@ -61,9 +61,15 @@ SECRET_FILE = re.compile(
     r"|\.tfstate\.|\.(?:sqlite3?|db)(?:-wal|-shm|-journal)?$)")
 # Checked the same way: a name that says it holds a secret. Bundlers and compilers name generated code after
 # the module it holds, such as a chunk of a credential provider, so in build output and a declared path such a
-# name does not keep generated code.
+# name does not keep generated code, nor the file trace (*.js.nft.json) Next.js writes beside it.
 SECRET_NAME = re.compile(r"(?i:secret|credential)")
-GENERATED_CODE = re.compile(r"(?i:.*\.(?:[cm]?js|d\.[cm]?ts|map))")
+GENERATED_CODE = re.compile(r"(?i:.*\.(?:[cm]?js(?:\.nft\.json)?|d\.[cm]?ts|map))")
+# The manifests Next.js writes into a directory named after each route, such as
+# .next/server/app/api/webhook-secret/route/build-manifest.json. Only these exact names, and only inside .next.
+NEXT_ROUTE_MANIFESTS = frozenset({
+    "app-paths-manifest.json", "build-manifest.json", "next-font-manifest.json", "pages-manifest.json",
+    "react-loadable-manifest.json", "server-reference-manifest.json",
+})
 # delivery-wait's own resumable state: <kind>-<digest>.json, its .lock, and the
 # temporary file it writes before replacing the state.
 WAIT_STATE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*-[0-9a-f]{12}\.json(?:\.lock)?|wait\.[^/]*\.tmp")
@@ -549,8 +555,10 @@ def ignored_reason(relative: str, worktree: str, main: str | None, declared: Dec
         return None
     output = any(part in OUTPUT_DIRS for part in parts[:-1]) or any(
         relative == d or (d.endswith("/") and relative.startswith(d)) for d in declared.regenerable)
+    generated = output and GENERATED_CODE.fullmatch(parts[-1]) or (
+        ".next" in parts[:-1] and parts[-1] in NEXT_ROUTE_MANIFESTS)
     secret = any(SECRET_FILE.search(part) for part in parts) or (
-        any(SECRET_NAME.search(part) for part in parts) and not (output and GENERATED_CODE.fullmatch(parts[-1])))
+        any(SECRET_NAME.search(part) for part in parts) and not generated)
     if not secret and (output or OUTPUT_FILE.fullmatch(parts[-1])):
         return None
     if main is not None:

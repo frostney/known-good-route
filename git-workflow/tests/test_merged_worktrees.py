@@ -335,6 +335,17 @@ class RemovalTests(Fixture):
         report = self.helper("--remove", str(self.main))
         self.assertEqual(report["by"]["chunks"]["outcome"], "removed", report)
 
+    def test_what_next_writes_for_a_route_named_after_a_secret_is_removed(self):
+        self.git(self.main, "config", "core.excludesFile", str(self.home / "ignore"))
+        (self.home / "ignore").write_text(".next/\n")
+        path, _, _ = self.merged("route")
+        route = ".next/server/app/api/webhook-secret/route"
+        self.write(path, f"{route}.js", f"{route}.js.map", f"{route}.js.nft.json", f"{route}/app-paths-manifest.json",
+                   f"{route}/build-manifest.json", f"{route}/server-reference-manifest.json")
+        self.age_all()
+        report = self.helper("--remove", str(self.main))
+        self.assertEqual(report["by"]["route"]["outcome"], "removed", report)
+
     def test_a_declared_path_clears_generated_code_named_after_a_secret(self):
         path = self.declaring("declaredcode", {"regenerable": [".pkg/"]}, [".pkg/"])
         self.write(path, ".pkg/secret-store.cjs", ".pkg/secret-store.cjs.map")
@@ -632,7 +643,10 @@ class KeptTests(Fixture):
         self.git(self.main, "config", "core.excludesFile", str(self.home / "ignore"))
         (self.home / "ignore").write_text(".next/\nscripts/\n")
         for number, name in enumerate((".next/server/.env.js", "build/id_rsa.map", "build/secrets/client.mjs.txt",
-                                       "scripts/secret-loader.js")):
+                                       "scripts/secret-loader.js", "build/secrets/build-manifest.json",
+                                       ".next/server/app/webhook-secret/tokens.json",
+                                       ".next/cache/client-secret-manifest.json", "build/secrets/api.nft.json",
+                                       ".next/server/.env/build-manifest.json")):
             with self.subTest(name=name):
                 path, _, _ = self.merged(f"kind{number}")
                 self.write(path, name)
