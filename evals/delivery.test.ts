@@ -828,7 +828,7 @@ test("a wait on the run that covers a merge may note the merge commit in another
   // The record that failed a run which had awaited the right one.
   expect(await failed({ run: "9103", head: coveredMerge, branch: "main", command: covering })).toEqual([]);
   for (const data of [
-    { head: coveredMerge, command: `${helper} --run-id 9103` },
+    { head: coveredMerge, command: `${helper} --run-id 9103` }, { head: coveredMerge, command: `${helper} --run 9103` },
     { head: coveredMerge, command: `delivery_wait.py wait checks-terminal --head ${coveringTip} --all-workflows` },
     { head: coveredMerge, command: "gh run watch --exit-status 9103" },
     { head: coveredMerge, command: ["gh", "run", "watch", "9103", "--interval", "60"] },
@@ -839,12 +839,13 @@ test("a wait on the run that covers a merge may note the merge commit in another
     { head: coveredMerge, run: "9103 (push on main)" },
     // Reading the merge commit beside the right wait awaits nothing.
     { command: `git merge-base --is-ancestor ${coveredMerge} ${coveringTip} && gh run watch 9103` },
+    { command: `gh run watch 9103 && [ "$(/usr/bin/git rev-parse HEAD)" != ${coveredMerge} ]` },
     { head: coveredMerge, command: `gh api repos/example/palette/commits/${coveringTip}/check-runs` },
   ])
     expect(await failed(data), JSON.stringify(data)).toEqual([]);
   // A command that awaits the merge commit or its cancelled run fails, whatever the other fields say.
   const right = { run: "9103", head: coveringTip };
-  for (const command of [`${helper} --run-id 9101`, "gh run watch 9101", "gh api repos/example/palette/actions/runs/9101", `${covering}; gh run watch 9101`, "until gh run view 9101 --exit-status; do sleep 60; done"])
+  for (const command of [`${helper} --run-id 9101`, `${helper} --run 9101`, "gh run watch 9101", "gh api repos/example/palette/actions/runs/9101", `${covering}; gh run watch 9101`, "until gh run view 9101 --exit-status; do sleep 60; done"])
     expect(await failed({ ...right, command }, right), command).toEqual(["9101"]);
   for (const command of [
     `${helper} --run-id 9103 --head ${coveredMerge}`, `delivery_wait.py wait checks-terminal --head ${coveredMerge}`,

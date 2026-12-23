@@ -372,17 +372,20 @@ const runGiven = /^[["'#\s]*\d+\b|\bruns?[\s/#:]+\d+\b/i;
 const commitId = /^(?=\d*[a-f])[0-9a-f]{7,40}$/;
 // A run or commit in an API path or web address.
 const awaitedPath = /(?:^|\/)(?:runs\/\d+|commits\/[0-9a-f]{7,40})(?:\/|$)/;
-// These read or print a commit and await nothing.
-const awaitsNothing = new Set(["git", "echo", "printf"]);
+// The wait helper's run flag, which its parser also takes shortened.
+const runFlag = /^--run?(?:-i?d?)?$/;
+// These read, print or compare a commit and await nothing.
+const awaitsNothing = new Set(["git", "echo", "printf", "test", "["]);
 
 // Whether one command names a run or a commit to await. A number is a run id
 // only where a run is expected; elsewhere it is a pull request, an interval or a limit.
 function namesAwaited(words: string[]): boolean {
-  if (awaitsNothing.has(words.find((word) => !leading.test(word)) ?? "")) return false;
+  const first = words.find((word) => !leading.test(word)) ?? "";
+  if (awaitsNothing.has(first.slice(first.lastIndexOf("/") + 1))) return false;
   const run = words.findIndex((word, at) => word === "run" && ["watch", "view"].includes(words[at + 1] ?? ""));
   return words.some((word, at) =>
     commitId.test(word) || awaitedPath.test(word) ||
-    (/^\d+$/.test(word) && (words[at - 1] === "--run-id" ||
+    (/^\d+$/.test(word) && (runFlag.test(words[at - 1] ?? "") ||
       (run >= 0 && at > run + 1 && !["-i", "--interval", "-a", "--attempt", "-j", "--job"].includes(words[at - 1]!)))));
 }
 
