@@ -1,7 +1,8 @@
 export const EVAL_RECORD_BEGIN: string;
 export const EVAL_RECORD_END: string;
 export const DEFAULT_INSTRUCTION_PATHS: string[];
-export const VALID_EFFORTS: readonly string[];
+export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
+export const VALID_EFFORTS: readonly Effort[];
 export const MODEL_RE: RegExp;
 
 export function compileGlob(pattern: string): RegExp;

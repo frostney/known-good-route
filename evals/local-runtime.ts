@@ -11,11 +11,12 @@ import type { EvalCase, RunLedger } from "./types.ts";
 export const defaultModel = { codex: "codex:astra", claude: "claude:opus" } as const;
 export const defaultModels: string[] = Object.values(defaultModel);
 // Whether an exact model is the one a target asked for: the same id, with or
-// without a release date, or a member of the family.
+// without a release date, or a member of the family, as claude-opus-5-6 is of
+// opus and gpt-6.3-astra of astra.
 export function isTarget(target: string, exact: string) {
-  const asked = parseModel(target), ran = parseModel(exact);
-  return asked.cli === ran.cli && (ran.model === asked.model ||
-    ran.model.replace(/-\d{8}$/, "") === asked.model || ran.model.split("-").includes(asked.model));
+  const asked = parseModel(target), ran = parseModel(exact), words = ran.model.split("-");
+  return asked.cli === ran.cli &&
+    [ran.model, ran.model.replace(/-\d{8}$/, ""), ran.cli === "claude" ? words[1] : words.at(-1)].includes(asked.model);
 }
 export function modelLabel(value: string) {
   // Evidence directories and live branch names need one distinct label per model.
@@ -380,24 +381,29 @@ async function checkCli(cli: "codex" | "claude", proxied: boolean) {
   }
   return version;
 }
-async function newestCodexModel(family: string) {
+async function newestCodexModel(target: string) {
   const proc = Bun.spawn([executable("codex"), "debug", "models"], {
     env: loginEnvironment(keptRoute() !== undefined), stdout: "pipe", stderr: "ignore",
   });
   const text = await new Response(proc.stdout).text();
   if (await proc.exited) throw new Error("codex debug models failed; update the Codex CLI.");
   const listed = (JSON.parse(text).models as Array<{ slug: string; visibility: string; priority: number }>)
-    .filter((m) => m.visibility === "list" && m.slug.endsWith(`-${family}`))
+    .filter((m) => m.visibility === "list" && isTarget(target, `codex:${m.slug}`))
     .sort((a, b) => a.priority - b.priority);
   return listed[0]?.slug;
 }
 // The exact model a target runs as, from one short answer by that model, so a
 // model that is unavailable, at its usage limit or newer than the CLI stops a
-// run before it spends anything.
-export async function resolveModel(target: string): Promise<{ model: string; version: string }> {
+// run before it spends anything. The environment keeps each answer, so every
+// repeat and every worker, in a fixture server's process too, runs on it.
+type Resolved = { model: string; version: string };
+const resolvedModels = (): Record<string, Resolved> => JSON.parse(process.env.KGR_RESOLVED_MODELS ?? "{}");
+export async function resolveModel(target: string): Promise<Resolved> {
+  const known = resolvedModels()[target];
+  if (known) return known;
   const version = await preflight(target);
   const { cli, model } = parseModel(target);
-  const asked = cli === "codex" && !model.includes("-") ? await newestCodexModel(model) : model;
+  const asked = cli === "codex" && !model.includes("-") ? await newestCodexModel(target) : model;
   if (!asked) throw new Error(`${version} lists no ${model} model.`);
   const directory = await mkdtemp(join(tmpdir(), "kgr-probe-"));
   try {
@@ -415,9 +421,12 @@ export async function resolveModel(target: string): Promise<{ model: string; ver
     if (result.cancellationRequested)
       throw new Error(`no answer from ${asked} within two minutes; the service refuses it or its usage limit is reached.`);
     if (result.error) throw new Error(result.error);
+    if (cli === "claude" && !result.responseModels[0]) throw new Error("its answer named no model.");
     const ran = `${cli}:${cli === "claude" ? result.responseModels[0] : asked}`;
     if (!isTarget(target, ran)) throw new Error(`it answered as ${ran}`);
-    return { model: ran, version };
+    const resolved = { model: ran, version };
+    process.env.KGR_RESOLVED_MODELS = JSON.stringify({ ...resolvedModels(), [target]: resolved, [ran]: resolved });
+    return resolved;
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
@@ -438,7 +447,7 @@ export async function resolveModels(targets: string[]) {
 }
 // Fable coordinates; the workers it starts run on Opus.
 export async function workerModelFor(parent: string) {
-  return isTarget("claude:fable", parent) ? (await resolveModel("claude:opus")).model : parent;
+  return isTarget("claude:fable", parent) ? (await resolveModel(defaultModel.claude)).model : parent;
 }
 export async function exactModels(targets: string[]) {
   const ready = await resolveModels(targets);
@@ -746,13 +755,14 @@ export async function runLocal(options: {
             KGR_CODEX_BIN: executable("codex"),
             KGR_CLAUDE_BIN: executable("claude"),
             KGR_PROVIDER_PROXY: serverRoute,
+            KGR_RESOLVED_MODELS: JSON.stringify(resolvedModels()),
           },
         },
       },
     }),
   );
   // JSON strings/arrays are TOML-compatible here; no shell is involved.
-  const codexConfig = options.server === false ? "mcp_servers={}" : `mcp_servers.fixture={command=${JSON.stringify(process.execPath)},args=${JSON.stringify(serverArgs)},env={KGR_EVAL_TRANSCRIPT=${JSON.stringify(options.transcript)},KGR_CODEX_BIN=${JSON.stringify(executable("codex"))},KGR_CLAUDE_BIN=${JSON.stringify(executable("claude"))},KGR_PROVIDER_PROXY="${serverRoute}"}${proxied ? `,env_vars=${JSON.stringify([...proxyKeys, "CLAUDE_CONFIG_DIR", "CODEX_HOME"])}` : ""},required=true,startup_timeout_sec=30,tool_timeout_sec=3600}`;
+  const codexConfig = options.server === false ? "mcp_servers={}" : `mcp_servers.fixture={command=${JSON.stringify(process.execPath)},args=${JSON.stringify(serverArgs)},env={KGR_EVAL_TRANSCRIPT=${JSON.stringify(options.transcript)},KGR_CODEX_BIN=${JSON.stringify(executable("codex"))},KGR_CLAUDE_BIN=${JSON.stringify(executable("claude"))},KGR_PROVIDER_PROXY="${serverRoute}",KGR_RESOLVED_MODELS=${JSON.stringify(JSON.stringify(resolvedModels()))}}${proxied ? `,env_vars=${JSON.stringify([...proxyKeys, "CLAUDE_CONFIG_DIR", "CODEX_HOME"])}` : ""},required=true,startup_timeout_sec=30,tool_timeout_sec=3600}`;
   const cmd = commandFor(
     cli,
     model,

@@ -31,13 +31,13 @@ if (await Bun.file(join(output, "results.json")).exists())
   throw new Error("Results already exist");
 const inventory = await Bun.file(resolve(Bun.argv[index + 1]!)).json();
 const node = await node24();
+const modelIndex = Bun.argv.indexOf("--model");
+const models = await exactModels(modelIndex >= 0 ? [Bun.argv[modelIndex + 1]!] : defaultModels);
 await mkdir(output, { recursive: true });
 const skillsRoot = join(output, "snapshot");
 await freezeSnapshot(skillsRoot);
 const results: any[] = [];
 const runId = randomUUID().slice(0, 8);
-const modelIndex = Bun.argv.indexOf("--model");
-const models = await exactModels(modelIndex >= 0 ? [Bun.argv[modelIndex + 1]!] : defaultModels);
 await Bun.write(
   join(output, "plan.json"),
   JSON.stringify({ runId, models, inventory, snapshot: skillsRoot }, null, 2),

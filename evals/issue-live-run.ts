@@ -41,9 +41,9 @@ const arg = (name: string) => {
 if (!arg("--inventory") || !arg("--output"))
   throw new Error("Supply --inventory and fresh --output");
 const output = resolve(arg("--output")!);
+const models = await exactModels(arg("--model") ? [arg("--model")!] : defaultModels);
 await mkdir(output); // Refuse accidental reuse, including incomplete prior runs.
 const inventory = await Bun.file(resolve(arg("--inventory")!)).json();
-const models = await exactModels(arg("--model") ? [arg("--model")!] : defaultModels);
 const scenarios = arg("--scenario")
   ? [arg("--scenario")!]
   : ["normal", "missing-identity", "interrupted"];

@@ -91,7 +91,7 @@ export function parseCli(args: string[]) {
   const models = values.get("--model") ?? defaultModels;
   models.forEach(parseModel);
   const efforts = values.get("--effort") ?? ["medium"];
-  if (efforts.some((effort) => !VALID_EFFORTS.includes(effort)))
+  if (efforts.some((effort) => !VALID_EFFORTS.some((e) => e === effort)))
     throw new Error("Unsupported effort");
   return {
     dryRun: values.has("--dry-run"),
@@ -215,14 +215,16 @@ export async function buildJudgePlan(
 }
 
 // Replaces every family with the exact model that answers, for the models and
-// the judges they need.
-export async function resolveRunModels(options: {
+// the judges they need, and settles the workers the cases start.
+export async function resolveRunModels(cases: EvalCase[], options: {
   models: string[];
   judges: { codex: string; claude: string };
   sameFamilyJudge: boolean;
 }) {
   const judgeOf = (model: string) => selectJudge(model, options.judges, options.sameFamilyJudge).judge;
-  const ready = await resolveModels([...options.models, ...options.models.map(judgeOf)]);
+  const workers = cases.flatMap(({ worker, cli }) =>
+    worker && options.models.some((model) => !cli || cli === parseModel(model).cli) ? [worker.model] : []);
+  const ready = await resolveModels([...options.models, ...options.models.map(judgeOf), ...workers]);
   const exact = (target: string) => ready.get(target)?.model ?? target;
   return {
     models: [...new Set(options.models.map(exact))],
@@ -444,7 +446,14 @@ export async function run() {
   const { transcripts, setAside } = await claimTranscripts(options.output);
   if (setAside)
     console.log(`Moved the transcripts of an interrupted run without results to ${setAside}`);
-  const { models, judges, versions } = await resolveRunModels(options);
+  let cancelled = false;
+  const cancel = () => {
+    cancelled = true;
+    cancelLocalRuns();
+  };
+  process.once("SIGINT", cancel);
+  process.once("SIGTERM", cancel);
+  const { models, judges, versions } = await resolveRunModels(cases, options);
   const { judgePlan, jobs } = await plan(models, judges);
   const snapshot = resolve(transcripts, "snapshot");
   await freezeSnapshot(snapshot, options.skillsRoot);
@@ -469,13 +478,6 @@ export async function run() {
         2,
       ) + "\n",
     );
-  let cancelled = false;
-  const cancel = () => {
-    cancelled = true;
-    cancelLocalRuns();
-  };
-  process.once("SIGINT", cancel);
-  process.once("SIGTERM", cancel);
   await executeEvalJobs({
     snapshot,
     skills,

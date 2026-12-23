@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { VALID_EFFORTS } from "../.github/actions/check-instruction-eval/check-instruction-eval.mjs";
+import { VALID_EFFORTS, type Effort as JudgeEffort } from "../.github/actions/check-instruction-eval/check-instruction-eval.mjs";
 import { defaultModel, isTarget, parseModel, runLocal } from "./local-runtime.ts";
 import type {
   ActionRecord,
@@ -18,16 +18,15 @@ export const judgeProtocolVersion = 3;
 // Claude runs are judged by Codex and Codex runs by Claude.
 export const defaultJudges = defaultModel;
 
-export type JudgeEffort = "low" | "medium" | "high" | "xhigh" | "max";
+export type { JudgeEffort };
 // The lowest effort at which both default judges clear the calibration gate;
 // medium until one does.
 export const defaultJudgeEffort: JudgeEffort = "medium";
 
 export function parseJudgeEffort(value: string | undefined): JudgeEffort {
-  const effort = value ?? defaultJudgeEffort;
-  if (!VALID_EFFORTS.includes(effort))
-    throw new Error(`Unsupported judge effort: ${effort}`);
-  return effort as JudgeEffort;
+  const effort = VALID_EFFORTS.find((e) => e === (value ?? defaultJudgeEffort));
+  if (!effort) throw new Error(`Unsupported judge effort: ${value}`);
+  return effort;
 }
 
 export const judgeInstructions = [

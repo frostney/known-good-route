@@ -599,16 +599,16 @@ describe("rows a person settles", () => {
   // A finished repeat: its deterministic checks and the judge's verdict on the
   // rubric and on the final message.
   const repeat = (repetition: number, checks: boolean, rubric: boolean, message = true) => ({
-    model, effort: "medium", caseId: "c", repetition, output: "Answer with ```code```", grade: { passed: checks, checks: [] }, ledger: emptyLedger(),
+    model, effort: "medium", caseId: "c", repetition, output: "Answer with ```code```", grade: { passed: checks, checks: [{ name: "gate", passed: checks, detail: "", category: "outcome" }] }, ledger: emptyLedger(),
     judgement: {
       status: rubric ? "pass" : "fail", calibrated: false, messageCalibrated: false, messageStatus: message ? "pass" : "fail",
       answers: [{ scope: "parent", status: rubric ? "pass" : "fail", items: [
-        { id: "r", question: "Does it stop at the merge?", passed: rubric }, { id: "m", question: "Is it short?", passed: message }] }],
+        { id: "r", kind: "outcome", question: "Does it stop at the merge?", passed: rubric }, { id: "m", kind: "message", question: "Is it short?", passed: message }] }],
     },
   }) as unknown as EvalRunRecord;
   const settled = (base: EvalRunRecord[], head: EvalRunRecord[]) => repeatsToSettle(base, head).map((r) => r.repetition);
 
-  test("only the review repeats of a row whose base and head results differ need a person", () => {
+  test("only a review result the head gave more often than the base needs a person", () => {
     const fail = [1, 2, 3].map((n) => repeat(n, false, true));
     const rubric = [1, 2, 3].map((n) => repeat(n, true, false));
     const message = [1, 2, 3].map((n) => repeat(n, true, true, false));
@@ -616,6 +616,7 @@ describe("rows a person settles", () => {
     expect(settled(fail, rubric)).toEqual([1, 2, 3]);
     expect(settled(message, rubric)).toEqual([1, 2, 3]);
     expect(settled(pass, [pass[0]!, message[1]!, pass[2]!])).toEqual([2]);
+    expect(settled(message, [message[0]!, message[1]!, rubric[2]!])).toEqual([3]);
     expect(settled(message, message)).toEqual([]);
     expect(settled([pass[0]!, rubric[1]!, pass[2]!], [rubric[0]!, pass[1]!, pass[2]!])).toEqual([]);
     expect(settled(rubric, pass)).toEqual([]);
@@ -624,13 +625,14 @@ describe("rows a person settles", () => {
   });
 
   test("the table marks those repeats and the comment holds each question and answer", () => {
-    const toSettle = [repeat(2, true, false)];
+    const toSettle = [repeat(2, true, false, false)];
     const row = [aggregate("c", "review", 3), aggregate("d", "review", 3)];
     const { deltas } = compareAggregates(row, row, 3, toSettle);
     expect(deltas.map((d) => d.settle)).toEqual([[2], []]);
     const comment = renderSettlement("abc", toSettle);
     expect(comment).toContain("- Does it stop at the merge?");
     expect(comment).not.toContain("Is it short?");
+    expect(renderSettlement("abc", [repeat(1, true, true, false)])).toContain("- Is it short?");
     expect(comment).toMatch(/````text\n[^]*Answer with ```code```\n[^]*\n````\n/);
   });
 });

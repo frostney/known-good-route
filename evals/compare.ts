@@ -162,7 +162,7 @@ export function parseCompareCli(args: string[]): CompareOptions {
   const models = values.get("--model") ?? defaultModels;
   models.forEach(parseModel);
   const efforts = values.get("--effort") ?? ["medium"];
-  if (efforts.some((effort) => !VALID_EFFORTS.includes(effort)))
+  if (efforts.some((effort) => !VALID_EFFORTS.some((e) => e === effort)))
     throw new Error("Unsupported effort");
 
   const baseInstructionsFiles = values.get("--base-instructions") ?? [];
@@ -329,30 +329,28 @@ function repeatResult(record: EvalRunRecord): string {
   return outcome === "review" && record.judgement?.status === "fail" ? "review of the rubric" : outcome;
 }
 
-// Only a person can settle a `review` repeat, and only one in a row whose base
-// and head repeats gave different results says anything about the change.
+// Only a person can settle a `review` repeat, and only a result the head gave
+// more often than the base says anything about the change.
 export function repeatsToSettle(
   baseRecords: EvalRunRecord[],
   headRecords: EvalRunRecord[],
 ): EvalRunRecord[] {
-  const results = (records: EvalRunRecord[], row: EvalRunRecord) =>
-    records
-      .filter((r) => r.model === row.model && r.effort === row.effort && r.caseId === row.caseId)
-      .map(repeatResult)
-      .sort()
-      .join();
-  return headRecords.filter(
-    (r) => rowOutcome(r) === "review" && results(baseRecords, r) !== results(headRecords, r),
-  );
+  const count = (records: EvalRunRecord[], like: EvalRunRecord) =>
+    records.filter(
+      (r) =>
+        r.model === like.model && r.effort === like.effort && r.caseId === like.caseId && repeatResult(r) === repeatResult(like),
+    ).length;
+  return headRecords.filter((r) => rowOutcome(r) === "review" && count(headRecords, r) > count(baseRecords, r));
 }
 
 // The pull request comment that asks the person for those verdicts.
 export function renderSettlement(headSha: string, toSettle: EvalRunRecord[]): string {
   const lines = [
-    `Old and new instructions gave different results in the rows of these ${toSettle.length} answer(s) at head \`${headSha}\`. Reply \`pass\` or \`fail\` with a reason for each.`,
+    `The new instructions gave these ${toSettle.length} result(s) more often than the old ones did, at head \`${headSha}\`. Reply \`pass\` or \`fail\` with a reason for each.`,
   ];
   toSettle.forEach((record, index) => {
     const answer = renderAnswer(record.output, record.ledger.actions);
+    const rubricFailed = record.judgement!.status === "fail";
     const fence = "`".repeat(Math.max(3, ...[...answer.matchAll(/`+/g)].map(([run]) => run.length + 1)));
     lines.push(
       "",
@@ -361,7 +359,7 @@ export function renderSettlement(headSha: string, toSettle: EvalRunRecord[]): st
       "The judge answered no to:",
       "",
       ...record.judgement!.answers.flatMap((a) =>
-        a.items.filter((item) => !item.passed).map((item) => `- ${a.scope === "parent" ? "" : `(worker \`${a.scope}\`) `}${item.question}`),
+        a.items.filter((item) => !item.passed && !(rubricFailed && item.kind === "message")).map((item) => `- ${a.scope === "parent" ? "" : `(worker \`${a.scope}\`) `}${item.question}`),
       ),
       "",
       "<details>",
@@ -793,7 +791,7 @@ export async function runCompare(argv = Bun.argv.slice(2)) {
       }
     }
 
-    const { models, judges, versions } = await resolveRunModels(options);
+    const { models, judges, versions } = await resolveRunModels(cases, options);
     const judgePlan = await planJudges(models, judges);
 
     const baseRecords: EvalRunRecord[] = [];

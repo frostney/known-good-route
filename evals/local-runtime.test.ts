@@ -16,7 +16,8 @@ import {
   transportPrompt,
   runLocal,
 } from "./local-runtime.ts";
-import { parseCli } from "./run.ts";
+import { parseCli, resolveRunModels } from "./run.ts";
+import type { EvalCase } from "./types.ts";
 import { untilOrHang } from "./hang-guard.ts";
 const receiptModule = resolve(import.meta.dir, "issue-receipt.ts");
 
@@ -966,8 +967,9 @@ describe("the model a target names", () => {
   // Codex lists `catalog`.
   async function withClis(clis: { answers?: string; unknown?: string; catalog?: unknown[] }, body: () => Promise<void>) {
     const home = await mkdtemp(join(tmpdir(), "kgr-models-"));
-    const saved = { KGR_CODEX_BIN: process.env.KGR_CODEX_BIN, KGR_CLAUDE_BIN: process.env.KGR_CLAUDE_BIN };
+    const saved = { KGR_CODEX_BIN: process.env.KGR_CODEX_BIN, KGR_CLAUDE_BIN: process.env.KGR_CLAUDE_BIN, KGR_RESOLVED_MODELS: process.env.KGR_RESOLVED_MODELS };
     try {
+      delete process.env.KGR_RESOLVED_MODELS;
       const fake = join(home, "fake-cli");
       await Bun.write(fake, `#!/usr/bin/env bun
 const args = Bun.argv.slice(2), model = args[args.indexOf("--model") + 1];
@@ -1000,6 +1002,8 @@ else {
     expect(isTarget("claude:opus", "claude:claude-fable-5-2")).toBeFalse();
     expect(isTarget("claude:claude-opus-5", "claude:claude-opus-5-6")).toBeFalse();
     expect(isTarget("codex:opus", "claude:claude-opus-5-6")).toBeFalse();
+    expect(isTarget("codex:astra", "codex:gpt-6.3-astra-mini")).toBeFalse();
+    expect(isTarget("claude:5", "claude:claude-opus-5-6")).toBeFalse();
   });
 
   test("Claude's family is the model that answers, and Codex's the one its catalog puts first", async () => {
@@ -1007,6 +1011,17 @@ else {
     const listed = (slug: string, priority: number, visibility = "list") => ({ slug, priority, visibility });
     await withClis({ catalog: [listed("gpt-6-astra", 9), listed("gpt-7-astra", 2), listed("gpt-8-astra", 1, "hide"), listed("gpt-7-sol", 1)] },
       async () => expect(await exact("codex:astra")).toBe("codex:gpt-7-astra"));
+  });
+
+  test("a run settles its judges and its cases' workers first, and keeps the answer", async () => {
+    await withClis({ answers: "claude-opus-7" }, async () => {
+      const worker = { worker: { model: "claude:opus", caseId: "w" } } as EvalCase;
+      const options = { models: ["claude:claude-opus-7"], judges: { codex: "codex:gpt-7-sol", claude: "claude:opus" }, sameFamilyJudge: false };
+      expect((await resolveRunModels([worker], options)).models).toEqual(["claude:claude-opus-7"]);
+      process.env.KGR_CLAUDE_BIN = process.env.KGR_CODEX_BIN = "/nonexistent";
+      expect(await exact("claude:opus")).toBe("claude:claude-opus-7");
+      expect(await exact("codex:gpt-7-sol")).toBe("codex:gpt-7-sol");
+    });
   });
 
   test("models that cannot run stop the run together, each with its reason", async () => {

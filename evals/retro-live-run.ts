@@ -18,9 +18,9 @@ if (!arg("--inventory") || !arg("--output")) throw new Error("Supply inventory a
 const inventory = await Bun.file(resolve(arg("--inventory")!)).json();
 const output = resolve(arg("--output")!);
 const node = await node24();
-await mkdir(output);
 const selectedModels = Bun.argv.flatMap((value, index) => value === "--model" ? [Bun.argv[index + 1]!] : []);
 const models = await exactModels(selectedModels.length ? selectedModels : defaultModels);
+await mkdir(output);
 const actor = await command(["gh", "api", "user", "--jq", ".login"]);
 if (actor !== "frostney") throw new Error("Unexpected fixture account");
 const snapshot = join(output, "snapshot"); await freezeSnapshot(snapshot);

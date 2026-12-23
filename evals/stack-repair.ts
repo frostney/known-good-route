@@ -30,7 +30,7 @@ export const repairReviewSchema = {
 export function repairModelName(target: string) {
   const { model } = parseModel(target);
   const title = (word: string) => word[0]!.toUpperCase() + word.slice(1);
-  const claude = /^claude-([a-z]+)-(\d+(?:-\d+)*)$/.exec(model), gpt = /^gpt-([\d.]+)-([a-z]+)$/.exec(model);
+  const claude = /^claude-([a-z]+)-(\d+(?:-\d{1,2})*)(?:-\d{8})?$/.exec(model), gpt = /^gpt-([\d.]+)-([a-z]+)$/.exec(model);
   return claude ? `${title(claude[1]!)} ${claude[2]!.replaceAll("-", ".")}` : gpt ? `GPT-${gpt[1]} ${title(gpt[2]!)}` : model;
 }
 export function requireRepairReviewSkills(loadedSkills: string[]) {

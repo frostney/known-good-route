@@ -53,9 +53,9 @@ if (selectedSignal !== "SIGTERM" && selectedSignal !== "SIGKILL")
   );
 const interruptSignal: "SIGTERM" | "SIGKILL" = selectedSignal;
 const output = resolve(arg("--output")!);
+const models = await exactModels(arg("--model") ? [arg("--model")!] : defaultModels);
 await mkdir(output);
 const inventory = await Bun.file(resolve(arg("--inventory")!)).json();
-const models = await exactModels(arg("--model") ? [arg("--model")!] : defaultModels);
 const scenarios = arg("--scenario")
   ? [arg("--scenario")!]
   : ["during-worker-read", "after-worker-result"];
