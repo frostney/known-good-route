@@ -219,12 +219,11 @@ test("a rerun with the same --output works after a run was killed before its fir
     expect(await Bun.file(output).exists()).toBeFalse();
     const rerun = run(fail);
     const [stdout, stderr, code] = await Promise.all([new Response(rerun.stdout).text(), new Response(rerun.stderr).text(), rerun.exited]);
-    // Every row fails because the fake CLI is unavailable; the run itself completes.
-    expect(code, stderr).toBe(1);
+    // The fake CLI is unavailable, so the run stops before it starts a case.
+    expect(code).toBe(1);
+    expect(stderr).toContain("claude:probe cannot run: claude version check failed");
     expect(stdout).toContain(`Moved the transcripts of an interrupted run without results to ${transcripts}.interrupted-`);
-    const records: Array<{ caseId: string; error?: string }> = (await Bun.file(output).json()).records;
-    expect(records.length).toBeGreaterThan(0);
-    for (const record of records) expect(record).toMatchObject({ caseId: "prompting-settled-implementation", error: expect.stringContaining("version check failed") });
+    expect(await Bun.file(output).exists()).toBeFalse();
     const aside = (await readdir(dirname(output))).filter((name) => name.startsWith("out.json.transcripts.interrupted-"));
     expect(aside).toHaveLength(1);
     expect((await owner(join(dirname(output), aside[0]!))).pid).toBe(first.pid);

@@ -199,17 +199,7 @@ context pointers, and prune no-op prose.
 ### Frontier-model prompt contract
 
 The skills target current frontier models without relying on one model's default
-behavior. The current targets are GPT-6 Astra, GPT-6 Sol, Claude Fable 5.1 and
-Claude Opus 5.5. The baseline, checked on September 27, 2026, is the official
-guidance for
-[GPT-6 Astra and Sol](https://developers.openai.com/api/docs/guides/latest-model#prompting-best-practices),
-[Claude Fable 5.1](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-fable-5-1)
-and
-[Claude Opus 5.5](https://platform.claude.com/docs/en/build-with-claude/prompt-engineering/prompting-claude-opus-5-5),
-together with OpenAI's
-[Rethinking skills and prompts for GPT-6 Astra](https://developers.openai.com/blog/rethinking-skills-and-prompts-for-gpt-6-astra)
-and Anthropic's
-[Getting the most out of Opus 5.5](https://claude.dev/blog/getting-the-most-out-of-opus-5-5/).
+behavior.
 
 - Lead with the owned outcome, why it matters, completion evidence, boundaries,
   and stop rules. Prescribe exact mechanics only when the route is load-bearing.
@@ -258,14 +248,6 @@ and Anthropic's
   tree. Prefer expressive tool and file interfaces plus rich references over
   generic worked examples that narrow exploration.
 - Validate prompt changes incrementally on the same representative scenarios.
-
-Astra and Sol ask clarifying questions more readily, over-test small changes and
-delegate less than intended. Fable 5.1 can end turns early, widen scope and
-commit extra tests. Opus 5.5 ends long turns with progress reports that can read
-as completion, and it runs multi-hour parallel work well. These observations
-inform the shared rules above. The harness owns provider-specific controls such
-as effort, thinking display, progress-update rendering and continuation nudges,
-and evaluates them on the intended workload.
 
 ### Conventions across all skills
 

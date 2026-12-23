@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { requireRepairReviewSkills, validateRepairFindings } from "./stack-repair.ts";
+import { repairModelName, requireRepairReviewSkills, validateRepairFindings } from "./stack-repair.ts";
 const paths = ["src/store.mjs", "tests/store.test.mjs", "AGENTS.md"];
 const probes = [{ id: "actual-failure", passed: false }, { id: "actual-success", passed: true }];
 const finding = (patch = {}) => ({ path: "tests/store.test.mjs", line: 4, summary: "Coverage gap confirmed by CLI", witnessIds: ["actual-failure"], ...patch });
@@ -18,4 +18,7 @@ test("a reviewer receives the exact missing skill before spending effort on insp
   expect(() => requireRepairReviewSkills(["code-review"])).toThrow("test-against-spec");
   expect(() => requireRepairReviewSkills(["test-against-spec"])).toThrow("code-review");
   expect(() => requireRepairReviewSkills(["code-review", "test-against-spec"])).not.toThrow();
+});
+test("a repair is attributed to the model by its own name", () => {
+  expect(["claude:claude-opus-7", "claude:claude-fable-5-2", "codex:gpt-6.3-astra"].map(repairModelName)).toEqual(["Opus 7", "Fable 5.2", "GPT-6.3 Astra"]);
 });

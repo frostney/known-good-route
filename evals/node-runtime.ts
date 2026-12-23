@@ -1,6 +1,6 @@
 import { readdir } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 
 // The Node major that CI installs (`node-version` in the workflows) and that
 // the probes and fixtures check for. A test keeps the two the same. The
@@ -22,6 +22,14 @@ async function versionOf(node: string) {
   } catch {
     return undefined;
   }
+}
+
+// The binary a version manager's shim runs. A shim finds its tool by the name it
+// is called by, which the sandbox's resolved path does not keep.
+async function behindShim(node: string) {
+  const p = Bun.spawn([node, "-p", "process.execPath"], { stdout: "pipe", stderr: "ignore" });
+  const path = (await new Response(p.stdout).text()).trim();
+  return isAbsolute(path) ? path : node;
 }
 
 // Installs under a version manager's directory whose name starts with the
@@ -73,14 +81,14 @@ export async function findNode(where: Where = {}): Promise<string> {
   const env = where.env ?? process.env;
   if (env.KGR_NODE_BIN) {
     const found = await versionOf(env.KGR_NODE_BIN);
-    if (found && isRequiredNode(found)) return env.KGR_NODE_BIN;
+    if (found && isRequiredNode(found)) return behindShim(env.KGR_NODE_BIN);
     throw new Error(
       `KGR_NODE_BIN is ${env.KGR_NODE_BIN} (${found ?? "not a runnable node"}); point it at a Node ${requiredNodeMajor}, the version CI uses.`,
     );
   }
   const onPath = Bun.which("node", env.PATH === undefined ? {} : { PATH: env.PATH });
   const pathNode = onPath ? await versionOf(onPath) : undefined;
-  if (onPath && pathNode && isRequiredNode(pathNode)) return onPath;
+  if (onPath && pathNode && isRequiredNode(pathNode)) return behindShim(onPath);
   for (const candidate of await managedNodes(where)) {
     const version = await versionOf(candidate);
     if (version && isRequiredNode(version)) return candidate;

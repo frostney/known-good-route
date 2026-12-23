@@ -14,6 +14,8 @@ import {
   aggregateRepeats,
   judgesFromFlags,
   parseJudgeEffort,
+  renderAnswer,
+  rowOutcome,
   type CaseAggregate,
   type JudgeEffort,
   type RowOutcome,
@@ -27,10 +29,10 @@ import {
 import { claimTranscripts, outputExists } from "./output-claim.ts";
 import {
   buildJudgePlan,
-  checkAvailability,
   executeEvalJobs,
   expandEvalJobs,
   parseFlagArgs,
+  resolveRunModels,
   resolveCaseIds,
 } from "./run.ts";
 import { loadSkills, validateSkillReferences } from "./skill-loader.ts";
@@ -63,6 +65,8 @@ export interface CaseDelta {
   base: RowOutcome;
   head: RowOutcome;
   status: DeltaStatus;
+  // The head repeats a person settles before the merge.
+  settle: number[];
 }
 
 export type ComparisonMode = "skills-tree" | "instruction-overlay";
@@ -280,6 +284,7 @@ export function compareAggregates(
   baseAggregates: CaseAggregate[],
   headAggregates: CaseAggregate[],
   repeat: number,
+  toSettle: EvalRunRecord[] = [],
 ): {
   base: OutcomeCounts;
   head: OutcomeCounts;
@@ -303,6 +308,9 @@ export function compareAggregates(
       base: base?.outcome ?? "error",
       head: head?.outcome ?? "error",
       status: classifyDelta(base, head, repeat),
+      settle: toSettle
+        .filter((r) => keyOf({ model: r.model, effort: r.effort ?? "unspecified", caseId: r.caseId }) === key)
+        .map((r) => r.repetition),
     };
   });
   return {
@@ -312,6 +320,61 @@ export function compareAggregates(
     regressions: deltas.filter((d) => d.status === "regressed").length,
     tolerated: deltas.filter((d) => d.status === "tolerated").length,
   };
+}
+
+// A repeat's result. While no judge is calibrated a failed rubric and a failed
+// message item both read `review`, but a rubric failure is the worse result.
+function repeatResult(record: EvalRunRecord): string {
+  const outcome = rowOutcome(record);
+  return outcome === "review" && record.judgement?.status === "fail" ? "review of the rubric" : outcome;
+}
+
+// Only a person can settle a `review` repeat, and only one in a row whose base
+// and head repeats gave different results says anything about the change.
+export function repeatsToSettle(
+  baseRecords: EvalRunRecord[],
+  headRecords: EvalRunRecord[],
+): EvalRunRecord[] {
+  const results = (records: EvalRunRecord[], row: EvalRunRecord) =>
+    records
+      .filter((r) => r.model === row.model && r.effort === row.effort && r.caseId === row.caseId)
+      .map(repeatResult)
+      .sort()
+      .join();
+  return headRecords.filter(
+    (r) => rowOutcome(r) === "review" && results(baseRecords, r) !== results(headRecords, r),
+  );
+}
+
+// The pull request comment that asks the person for those verdicts.
+export function renderSettlement(headSha: string, toSettle: EvalRunRecord[]): string {
+  const lines = [
+    `Old and new instructions gave different results in the rows of these ${toSettle.length} answer(s) at head \`${headSha}\`. Reply \`pass\` or \`fail\` with a reason for each.`,
+  ];
+  toSettle.forEach((record, index) => {
+    const answer = renderAnswer(record.output, record.ledger.actions);
+    const fence = "`".repeat(Math.max(3, ...[...answer.matchAll(/`+/g)].map(([run]) => run.length + 1)));
+    lines.push(
+      "",
+      `### ${index + 1}. \`${record.caseId}\`, \`${record.model}\`, ${record.effort}, repeat ${record.repetition}`,
+      "",
+      "The judge answered no to:",
+      "",
+      ...record.judgement!.answers.flatMap((a) =>
+        a.items.filter((item) => !item.passed).map((item) => `- ${a.scope === "parent" ? "" : `(worker \`${a.scope}\`) `}${item.question}`),
+      ),
+      "",
+      "<details>",
+      "<summary>Answer</summary>",
+      "",
+      `${fence}text`,
+      answer,
+      fence,
+      "",
+      "</details>",
+    );
+  });
+  return `${lines.join("\n")}\n`;
 }
 
 export function buildPrEvalRecord(input: {
@@ -356,12 +419,12 @@ export function renderComparisonSnippet(
   const lines = [
     `Base \`${short(record.baseSha)}\` vs head \`${short(record.headSha)}\` (${record.caseSet ? `case set \`${record.caseSet}\`, ` : ""}${record.cases.length} case(s), ${record.repeat} repeat(s), mode: \`${record.comparisonMode}\`, authentication: \`${record.authentication}\`).`,
     "",
-    "| Case | Model | Effort | Base | Head | Delta |",
-    "| --- | --- | --- | --- | --- | --- |",
+    "| Case | Model | Effort | Base | Head | Delta | Settle by hand |",
+    "| --- | --- | --- | --- | --- | --- | --- |",
   ];
   for (const delta of deltas) {
     lines.push(
-      `| \`${escapeCell(delta.caseId)}\` | \`${escapeCell(delta.model)}\` | ${escapeCell(delta.effort)} | ${delta.base} | ${delta.head} | ${delta.status} |`,
+      `| \`${escapeCell(delta.caseId)}\` | \`${escapeCell(delta.model)}\` | ${escapeCell(delta.effort)} | ${delta.base} | ${delta.head} | ${delta.status} | ${delta.settle.length ? `head ${delta.settle.map((n) => `#${n}`).join(", ")}` : "no"} |`,
     );
   }
   lines.push(
@@ -584,12 +647,8 @@ export async function runCompare(argv = Bun.argv.slice(2)) {
     readOverlaysFromGit(options.repo, baseSha, headSha, options.instructionPaths);
   }
 
-  const judgePlan = await buildJudgePlan(
-    options.models,
-    options.judges,
-    options.sameFamilyJudge,
-    options.judgeEffort,
-  );
+  const planJudges = (models: string[], judges: { codex: string; claude: string }) =>
+    buildJudgePlan(models, judges, options.sameFamilyJudge, options.judgeEffort);
 
   const harnessSkills = await loadSkills(options.skillsRoot);
   await validateSkillReferences(harnessSkills);
@@ -633,7 +692,7 @@ export async function runCompare(argv = Bun.argv.slice(2)) {
             options.models,
             options.repeat,
           ).length,
-          judges: judgePlan,
+          judges: await planJudges(options.models, options.judges),
           authentication: "native CLI saved logins or a detected provider proxy; no model calls",
         },
         null,
@@ -734,10 +793,8 @@ export async function runCompare(argv = Bun.argv.slice(2)) {
       }
     }
 
-    const { availability, judgeAvailability } = await checkAvailability(
-      options.models,
-      judgePlan,
-    );
+    const { models, judges, versions } = await resolveRunModels(options);
+    const judgePlan = await planJudges(models, judges);
 
     const baseRecords: EvalRunRecord[] = [];
     const headRecords: EvalRunRecord[] = [];
@@ -749,6 +806,7 @@ export async function runCompare(argv = Bun.argv.slice(2)) {
         baseAggregates,
         headAggregates,
         options.repeat,
+        repeatsToSettle(baseRecords, headRecords),
       );
       const prRecord = buildPrEvalRecord({
         generatedAt: new Date().toISOString(),
@@ -762,7 +820,7 @@ export async function runCompare(argv = Bun.argv.slice(2)) {
         allowIdentical: options.allowIdentical,
         caseSet: caseSetLabel,
         cases: cases.map((c) => c.id),
-        models: options.models,
+        models,
         efforts: options.efforts,
         repeat: options.repeat,
         authentication,
@@ -806,7 +864,7 @@ export async function runCompare(argv = Bun.argv.slice(2)) {
       const jobs = expandEvalJobs(
         sideCases,
         options.efforts,
-        options.models,
+        models,
         options.repeat,
       );
       await executeEvalJobs({
@@ -816,8 +874,7 @@ export async function runCompare(argv = Bun.argv.slice(2)) {
         jobs,
         concurrency: options.concurrency,
         transcripts,
-        availability,
-        judgeAvailability,
+        versions,
         judgePlan,
         records: sideRecords,
         isCancelled: () => cancelled,
@@ -842,6 +899,12 @@ export async function runCompare(argv = Bun.argv.slice(2)) {
     const { prRecord, deltas } = await save();
     const snippetPath = options.output.replace(/\.json$/, "") + ".pr.md";
     await Bun.write(snippetPath, renderComparisonSnippet(prRecord, deltas));
+    const toSettle = repeatsToSettle(baseRecords, headRecords);
+    if (toSettle.length) {
+      const settlePath = options.output.replace(/\.json$/, "") + ".settle.md";
+      await Bun.write(settlePath, renderSettlement(headSha, toSettle));
+      console.log(`A person settles ${toSettle.length} answer(s); post ${settlePath} as a pull request comment.`);
+    }
     console.log(
       `Comparison results: ${options.output}\nPR snippet: ${snippetPath}\nBase: ${prRecord.base.pass}/${prRecord.base.total} pass (${prRecord.base.error} error); Head: ${prRecord.head.pass}/${prRecord.head.total} pass (${prRecord.head.error} error); Regressions: ${prRecord.regressions}; Tolerated: ${prRecord.tolerated ?? 0}`,
     );

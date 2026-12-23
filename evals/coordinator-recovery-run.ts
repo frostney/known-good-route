@@ -6,6 +6,8 @@ import {
   runLocal,
   preflight,
   defaultModels,
+  exactModels,
+  workerModelFor,
   modelLabel,
   parseModel,
 } from "./local-runtime.ts";
@@ -53,9 +55,7 @@ const interruptSignal: "SIGTERM" | "SIGKILL" = selectedSignal;
 const output = resolve(arg("--output")!);
 await mkdir(output);
 const inventory = await Bun.file(resolve(arg("--inventory")!)).json();
-const models = arg("--model") ? [arg("--model")!] : defaultModels;
-if (models.some((m) => !defaultModels.includes(m)))
-  throw new Error("Choose exact native models");
+const models = await exactModels(arg("--model") ? [arg("--model")!] : defaultModels);
 const scenarios = arg("--scenario")
   ? [arg("--scenario")!]
   : ["during-worker-read", "after-worker-result"];
@@ -97,9 +97,7 @@ async function consume() {
     const label = modelLabel(model);
     const evidence = join(output, `${label}-${scenario}`);
     await mkdir(evidence);
-    const workerModel = model.includes("fable")
-      ? "claude:claude-opus-5-5"
-      : model;
+    const workerModel = await workerModelFor(model);
     const c: IssueLiveConfig = {
       target: {
         repository: inventory.repository,

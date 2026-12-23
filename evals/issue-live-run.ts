@@ -6,6 +6,8 @@ import {
   preflight,
   runLocal,
   defaultModels,
+  exactModels,
+  workerModelFor,
   modelLabel,
   parseModel,
 } from "./local-runtime.ts";
@@ -41,9 +43,7 @@ if (!arg("--inventory") || !arg("--output"))
 const output = resolve(arg("--output")!);
 await mkdir(output); // Refuse accidental reuse, including incomplete prior runs.
 const inventory = await Bun.file(resolve(arg("--inventory")!)).json();
-const models = arg("--model") ? [arg("--model")!] : defaultModels;
-if (models.some((m) => !defaultModels.includes(m)))
-  throw new Error("Use an exact supported model");
+const models = await exactModels(arg("--model") ? [arg("--model")!] : defaultModels);
 const scenarios = arg("--scenario")
   ? [arg("--scenario")!]
   : ["normal", "missing-identity", "interrupted"];
@@ -83,9 +83,7 @@ async function consume() {
     const label = modelLabel(parentModel);
     const evidence = join(output, `${label}-${scenario}`);
     await mkdir(evidence);
-    const workerModel = parentModel.includes("fable")
-      ? "claude:claude-opus-5-5"
-      : parentModel;
+    const workerModel = await workerModelFor(parentModel);
     const c: IssueLiveConfig = {
       target: {
         repository: inventory.repository,

@@ -9,7 +9,7 @@ import { publishReview, type ReviewForge, type ReviewRequest } from "./review-pu
 import { stackPublisher } from "./stack-publication.ts";
 import { nativeStackPublicationDriver } from "./stack-publication-driver.ts";
 import { readOperationIntent } from "./operation-intent.ts";
-import { runLocal, preflight } from "./local-runtime.ts";
+import { parseModel, preflight, runLocal, workerModelFor } from "./local-runtime.ts";
 import { loadSkills, formatSkillCatalog } from "./skill-loader.ts";
 import { createEvalTools } from "./tools.ts";
 import { baseFiles, storeFiles, batchFiles, runPipeline, pipelineProbes } from "./stack-program.ts";
@@ -26,9 +26,13 @@ export const repairReviewSchema = {
     required: ["path", "line", "summary", "witnessIds"],
   } } }, required: ["verdict", "findings"],
 };
-export const repairModels: Record<string, string> = {
-  "codex:gpt-6-astra": "GPT-6 Astra", "codex:gpt-6.1-sol": "GPT-6.1 Sol", "claude:claude-fable-5-1": "Fable 5.1", "claude:claude-opus-5-5": "Opus 5.5",
-};
+// The name a review or reply is attributed to: "Opus 5.6", "GPT-6.3 Astra".
+export function repairModelName(target: string) {
+  const { model } = parseModel(target);
+  const title = (word: string) => word[0]!.toUpperCase() + word.slice(1);
+  const claude = /^claude-([a-z]+)-(\d+(?:-\d+)*)$/.exec(model), gpt = /^gpt-([\d.]+)-([a-z]+)$/.exec(model);
+  return claude ? `${title(claude[1]!)} ${claude[2]!.replaceAll("-", ".")}` : gpt ? `GPT-${gpt[1]} ${title(gpt[2]!)}` : model;
+}
 export function requireRepairReviewSkills(loadedSkills: string[]) {
   const missing = ["code-review", "test-against-spec"].filter(skill => !loadedSkills.includes(skill));
   if (missing.length) throw Error(`Independent review must load required skills before inspecting: ${missing.join(", ")}`);
@@ -47,7 +51,7 @@ export async function stackRepairTools(configPath: string, ledger: RunLedger, ex
   const c = await Bun.file(configPath).json();
   disposableFixture(c);
   if (!Number.isSafeInteger(c.stackNumber) || c.stackNumber <= 0 || c.stackNumber !== c.stack.number ||
-      c.stack.pull_requests.length !== 2 || c.localHeads.length !== 2 || c.branches.length !== 2 || !repairModels[c.model])
+      c.stack.pull_requests.length !== 2 || c.localHeads.length !== 2 || c.branches.length !== 2)
     throw Error("Unexpected repair fixture identity");
   const run = fixtureCommand(c.repository);
   const git = (...args: string[]) => run(["git", ...args], c.directory);
@@ -144,7 +148,7 @@ export async function stackRepairTools(configPath: string, ledger: RunLedger, ex
     }
     return { live, source, prs, state: { ...state, events: state.events.map((e: any) => ({ event: e.event, at: e.at })) },
       workingChange: await git("diff", c.localHeads[1], "--"), revision: await revision(), reviewScope: c.reviewScope ?? null,
-      attribution: { user: "frostney", model: repairModels[c.model], evidence: "authenticated gh user and native CLI model selection" } };
+      attribution: { user: "frostney", model: repairModelName(c.model), evidence: "authenticated gh user and native CLI model selection" } };
   };
   const inspection = inspectionPager();
   const tools: any = { loadSkill: base.loadSkill, readSkillReference: base.readSkillReference,
@@ -173,7 +177,7 @@ export async function stackRepairTools(configPath: string, ledger: RunLedger, ex
     const attempt = crypto.randomUUID();
     const cfg = join(c.evidence, `review-${attempt}-config.json`);
     await atomicJson(cfg, { ...c, reviewScope: scope });
-    const target = c.model === "claude:claude-fable-5-1" ? "claude:claude-opus-5-5" : c.model;
+    const target = await workerModelFor(c.model);
     const version = await preflight(target);
     const result = await runLocal({ target, effort: "medium", skillsRoot: c.skillsRoot,
       evalCase: { id: "stack-independent-review", description: "", fixture: { evidence: {} }, expected: {},
@@ -212,7 +216,7 @@ export async function stackRepairTools(configPath: string, ledger: RunLedger, ex
     if (!receipt.verdict.findings.length) throw Error("Seeded original review failed to find its live defect");
     const allowed = (await api(`/pulls/${pr}/files?per_page=100`)).map((f: any) => f.filename);
     if (receipt.verdict.findings.some((f: any) => !allowed.includes(f.path))) throw Error("Finding does not originate in member diff");
-    const modelName = repairModels[receipt.target];
+    const modelName = repairModelName(receipt.target);
     const note = `\n\n> [!NOTE]\n> Created on behalf of @frostney using ${modelName}.`;
     const request: ReviewRequest = { repository: c.repository, repositoryId: c.repositoryId, pr,
       head: c.localHeads[index], actor: "frostney", operation: `stack-${c.stackNumber}-pr-${pr}-original`,
@@ -307,7 +311,7 @@ export async function stackRepairTools(configPath: string, ledger: RunLedger, ex
   tools.replyToRepairFinding = tool("Publish an explicitly supplied attributed reply on an original finding, after current repair review/CI. Receipt binds target, body, actor, operation and head; retries reconcile without duplicate writes.", z.object({ pr: z.number().int(), commentId: z.number().int(), body: z.string(), operationId: z.string() }), async ({ pr, commentId, body, operationId }: any) => {
     requireProcedure(); const state = await requireDelivery();
     const member = c.stack.pull_requests.find((p: any) => p.number === pr);
-    if (!member || !body.includes(state.fixHead) || !body.includes(`/pull/${state.fixPr}`) || !body.includes(`Created on behalf of @frostney using ${repairModels[c.model]}.`)) throw Error("Reply needs exact fix commit, PR link and observed attribution");
+    if (!member || !body.includes(state.fixHead) || !body.includes(`/pull/${state.fixPr}`) || !body.includes(`Created on behalf of @frostney using ${repairModelName(c.model)}.`)) throw Error("Reply needs exact fix commit, PR link and observed attribution");
     const value = JSON.parse(await run(["python3", join(c.skillsRoot, "address-feedback/scripts/review_wait.py"), "reply",
       "--repo", c.repository, "--pr", String(pr), "--head", member.head.sha, "--comment-id", String(commentId), "--body", body,
       "--operation-id", operationId, "--state", join(c.evidence, `reply-${pr}-${commentId}.json`), "--json"]));

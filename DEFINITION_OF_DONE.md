@@ -32,7 +32,7 @@ trap 'rm -rf "$s"' EXIT
 trap 'exit 130' INT; trap 'exit 143' TERM; trap 'exit 129' HUP
 ```
 
-**Skill instructions:** the comparison record above is this verifier: the `instruction-gate` case set plus the cases the change affects as [ACCEPTANCE.md](evals/ACCEPTANCE.md#run-only-what-the-change-needs) selects them, run before handoff on the final head or on an ancestor with no later instruction-file change, as CI accepts. Before the merge, the user settles the record's `review` repeats as [Settle review rows before merging](docs/instruction-eval-gate.md#settle-review-rows-before-merging) says. CI does not check this. Until it is done, the pull request is not ready to merge, and the agent reports that as its blocker.
+**Skill instructions:** the comparison record above is this verifier: the `instruction-gate` case set plus the cases the change affects as [ACCEPTANCE.md](evals/ACCEPTANCE.md#run-only-what-the-change-needs) selects them, run before handoff on the final head or on an ancestor with no later instruction-file change, as CI accepts. Until the user has settled each answer it marks [Settle by hand](docs/instruction-eval-gate.md#settle-review-rows-before-merging), which CI does not check, the pull request is not ready to merge, and the agent reports that as its blocker.
 
 **Helpers, before handoff:**
 

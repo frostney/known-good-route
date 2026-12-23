@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { nativeAgentEvidence, nativeWorkerInstructions, parseEvents, parseModel } from "./local-runtime.ts";
+import { isTarget, nativeAgentEvidence, nativeWorkerInstructions, parseEvents, parseModel } from "./local-runtime.ts";
 import { verifyToolReceiptTranscript } from "./tool-receipts.ts";
 import type { EvalCase, EvalRunRecord } from "./types.ts";
 import type { ReviewSource } from "./semantic-review.ts";
@@ -26,7 +26,7 @@ export function bindWorkerEvidence(options: {
   const childCase = options.cases.find(item => item.id === target.caseId);
   if (!childCase || childCase.worker || worker.ledger.workers?.length)
     throw new Error("Missing or nested worker scenario");
-  if (worker.caseId !== childCase.id || worker.model !== target.model || worker.error || !worker.output.trim())
+  if (worker.caseId !== childCase.id || !isTarget(target.model, worker.model) || worker.error || !worker.output.trim())
     throw new Error("Worker identity, result, or runtime is incomplete");
   const expectedMode = target.mode === "claude-agent" ? "claude-agent" : "process";
   const expectedInstructions = expectedMode === "claude-agent"

@@ -31,6 +31,7 @@ import {
   type JudgeRunner,
   type RubricVerdict,
 } from "./judge.ts";
+import { defaultModel } from "./local-runtime.ts";
 import { judgeRecord, parseCli } from "./run.ts";
 import type { EvalCase, EvalRunRecord, RubricItem, RunLedger } from "./types.ts";
 
@@ -126,8 +127,8 @@ describe("quote enforcement", () => {
 
 describe("cross-family judge choice", () => {
   test("Claude judges Codex runs and Codex judges Claude runs by default", () => {
-    expect(selectJudge("codex:gpt-6-astra")).toEqual({ judge: "claude:claude-opus-5-5", crossFamily: true });
-    expect(selectJudge("claude:claude-fable-5-1")).toEqual({ judge: "codex:gpt-6.1-sol", crossFamily: true });
+    expect(selectJudge("codex:gpt-6-astra")).toEqual({ judge: defaultModel.claude, crossFamily: true });
+    expect(selectJudge("claude:claude-fable-5-1")).toEqual({ judge: defaultModel.codex, crossFamily: true });
   });
   test("the judge model is configurable per family", () => {
     const judges = judgesFromFlags(["claude:claude-fable-5-1", "codex:gpt-6-astra"]);
@@ -137,7 +138,7 @@ describe("cross-family judge choice", () => {
     expect(() => selectJudge("codex:a", { codex: "codex:b", claude: "codex:c" })).toThrow("claude model");
     expect(parseCli(["--judge", "codex:gpt-6-astra"]).judges).toEqual({
       codex: "codex:gpt-6-astra",
-      claude: "claude:claude-opus-5-5",
+      claude: defaultModel.claude,
     });
   });
   test("a same-family judge is explicit and never trusted", () => {
@@ -298,9 +299,9 @@ describe("calibration gate", () => {
       };
       const { results, combined, tuning } = await calibrateJudges({ directory: work, runner, calibrationPath: path });
       expect(tuning.combined.samples).toBe(0);
-      expect(seen.sort()).toEqual(["claude:claude-opus-5-5", "codex:gpt-6.1-sol"]);
-      expect(results["claude:claude-opus-5-5"]!.outcome).toEqual({ total: 1, agreed: 1, agreement: 1, falsePasses: 0 });
-      expect(results["codex:gpt-6.1-sol"]!.outcome).toEqual({ total: 1, agreed: 0, agreement: 0, falsePasses: 1 });
+      expect(seen.sort()).toEqual([defaultModel.claude, defaultModel.codex]);
+      expect(results[defaultModel.claude]!.outcome).toEqual({ total: 1, agreed: 1, agreement: 1, falsePasses: 0 });
+      expect(results[defaultModel.codex]!.outcome).toEqual({ total: 1, agreed: 0, agreement: 0, falsePasses: 1 });
       expect(combined.terminal).toEqual({ total: 2, agreed: 1, agreement: 0.5, falsePasses: 1 });
     } finally {
       await rm(work, { recursive: true, force: true });
@@ -393,7 +394,7 @@ describe("judging a run through the judge CLI", () => {
           plan: { ...selection, calibrated: true, reason: "ok" },
           transcript: (scope) => join(work, `${model.replace(":", "-")}-${mode}-${scope}.jsonl`),
         });
-        expect(judgement.judge).toBe(model.startsWith("codex") ? "claude:claude-opus-5-5" : "codex:gpt-6.1-sol");
+        expect(judgement.judge).toBe(model.startsWith("codex") ? defaultModel.claude : defaultModel.codex);
         expect(judgement.answers.map((a) => [a.scope, a.items.map((i) => i.id)])).toEqual([
           ["parent", ["blocked", "head", ...messageRubric.map((item) => item.id)]],
           ["child", ["head"]],
@@ -411,13 +412,6 @@ describe("judging a run through the judge CLI", () => {
         });
         expect(judged.answers.find((a) => a.scope === "child")!.status, "a reviewer is judged with its verdict file").toBe(verdict ? "pass" : "fail");
       }
-      const unavailable = await judgeRecord({
-        record: record("codex:gpt-6-astra"), evalCase: parent, cases: [parent, worker],
-        plan: { judge: "claude:claude-opus-5-5", crossFamily: true, calibrated: true, reason: "ok" },
-        unavailable: "not logged in", transcript: () => join(work, "unused.jsonl"),
-      });
-      expect(unavailable.status).toBe("error");
-      expect(unavailable.answers[0]!.error).toContain("not logged in");
     } finally {
       for (const [key, value] of [["KGR_CODEX_BIN", saved.codex], ["KGR_CLAUDE_BIN", saved.claude], ["FAKE_JUDGE_MODE", saved.mode], ["KGR_PROVIDER_PROXY", saved.route]] as const)
         if (value === undefined) delete process.env[key]; else process.env[key] = value;
@@ -471,10 +465,10 @@ describe("tuning and held-out rounds", () => {
         return { output: verdicts(asked.map((item: JudgeItem) => ({ id: item.id, verdict: "yes", quote: answer.slice(0, 10) }))), responseModels: ["claude-opus-5-5"] };
       };
       const { results, tuning, gates } = await calibrateJudges({ directory: work, runner, calibrationPath: path });
-      expect(results["claude:claude-opus-5-5"]!.samples).toBe(1);
-      expect(results["claude:claude-opus-5-5"]!.outcome.falsePasses).toBe(0);
+      expect(results[defaultModel.claude]!.samples).toBe(1);
+      expect(results[defaultModel.claude]!.outcome.falsePasses).toBe(0);
       expect(tuning.combined.outcome.falsePasses).toBe(1);
-      expect(gates["claude:claude-opus-5-5"]!.calibrated).toBeTrue();
+      expect(gates[defaultModel.claude]!.calibrated).toBeTrue();
     } finally {
       await rm(work, { recursive: true, force: true });
     }

@@ -9,7 +9,7 @@ import {
   validateTarget,
   type LiveConfig,
 } from "./github-live.ts";
-import { runLocal, preflight, defaultModels, modelLabel } from "./local-runtime.ts";
+import { runLocal, preflight, defaultModels, exactModels, modelLabel } from "./local-runtime.ts";
 import { loadSkills, formatSkillCatalog } from "./skill-loader.ts";
 import { node24 } from "./node-runtime.ts";
 
@@ -37,9 +37,7 @@ await freezeSnapshot(skillsRoot);
 const results: any[] = [];
 const runId = randomUUID().slice(0, 8);
 const modelIndex = Bun.argv.indexOf("--model");
-const models = modelIndex >= 0 ? [Bun.argv[modelIndex + 1]!] : defaultModels;
-if (models.some((m) => !defaultModels.includes(m)))
-  throw new Error("Choose an exact supported native model");
+const models = await exactModels(modelIndex >= 0 ? [Bun.argv[modelIndex + 1]!] : defaultModels);
 await Bun.write(
   join(output, "plan.json"),
   JSON.stringify({ runId, models, inventory, snapshot: skillsRoot }, null, 2),

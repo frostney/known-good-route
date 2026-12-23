@@ -5,12 +5,18 @@ import { join, resolve } from "node:path";
 import { MODEL_RE } from "../.github/actions/check-instruction-eval/check-instruction-eval.mjs";
 import type { EvalCase, RunLedger } from "./types.ts";
 
-export const defaultModels = [
-  "codex:gpt-6-astra",
-  "codex:gpt-6.1-sol",
-  "claude:claude-fable-5-1",
-  "claude:claude-opus-5-5",
-];
+// A target names an exact model or a family. The CLI says which model of a
+// family is newest, so a new release changes nothing here: Claude Code through
+// its alias, Codex through its model catalog.
+export const defaultModel = { codex: "codex:astra", claude: "claude:opus" } as const;
+export const defaultModels: string[] = Object.values(defaultModel);
+// Whether an exact model is the one a target asked for: the same id, with or
+// without a release date, or a member of the family.
+export function isTarget(target: string, exact: string) {
+  const asked = parseModel(target), ran = parseModel(exact);
+  return asked.cli === ran.cli && (ran.model === asked.model ||
+    ran.model.replace(/-\d{8}$/, "") === asked.model || ran.model.split("-").includes(asked.model));
+}
 export function modelLabel(value: string) {
   // Evidence directories and live branch names need one distinct label per model.
   return parseModel(value).model;
@@ -374,6 +380,70 @@ async function checkCli(cli: "codex" | "claude", proxied: boolean) {
   }
   return version;
 }
+async function newestCodexModel(family: string) {
+  const proc = Bun.spawn([executable("codex"), "debug", "models"], {
+    env: loginEnvironment(keptRoute() !== undefined), stdout: "pipe", stderr: "ignore",
+  });
+  const text = await new Response(proc.stdout).text();
+  if (await proc.exited) throw new Error("codex debug models failed; update the Codex CLI.");
+  const listed = (JSON.parse(text).models as Array<{ slug: string; visibility: string; priority: number }>)
+    .filter((m) => m.visibility === "list" && m.slug.endsWith(`-${family}`))
+    .sort((a, b) => a.priority - b.priority);
+  return listed[0]?.slug;
+}
+// The exact model a target runs as, from one short answer by that model, so a
+// model that is unavailable, at its usage limit or newer than the CLI stops a
+// run before it spends anything.
+export async function resolveModel(target: string): Promise<{ model: string; version: string }> {
+  const version = await preflight(target);
+  const { cli, model } = parseModel(target);
+  const asked = cli === "codex" && !model.includes("-") ? await newestCodexModel(model) : model;
+  if (!asked) throw new Error(`${version} lists no ${model} model.`);
+  const directory = await mkdtemp(join(tmpdir(), "kgr-probe-"));
+  try {
+    const transcript = join(directory, "probe.jsonl");
+    const result = await runLocal({
+      target: `${cli}:${asked}`, effort: "low", skillsRoot: directory, transcript, server: false,
+      // A CLI retries a refusing service for many minutes; an answer takes seconds.
+      signal: AbortSignal.timeout(120_000), isolateProcessGroup: true,
+      instructions: "Reply with ok.",
+      evalCase: { id: "probe", description: "", prompt: "Reply with ok.", fixture: { evidence: {} }, expected: {} },
+    });
+    // Claude Code runs a model newer than itself with other request limits.
+    if ((await readFile(`${transcript}.stderr`, "utf8")).includes("unrecognized_model"))
+      throw new Error(`${version} does not know ${asked}; update it, or name a newer one in KGR_CLAUDE_BIN.`);
+    if (result.cancellationRequested)
+      throw new Error(`no answer from ${asked} within two minutes; the service refuses it or its usage limit is reached.`);
+    if (result.error) throw new Error(result.error);
+    const ran = `${cli}:${cli === "claude" ? result.responseModels[0] : asked}`;
+    if (!isTarget(target, ran)) throw new Error(`it answered as ${ran}`);
+    return { model: ran, version };
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+}
+// Resolves each distinct target once and reports every one that fails.
+export async function resolveModels(targets: string[]) {
+  const ready = new Map<string, { model: string; version: string }>();
+  const failed: string[] = [];
+  await Promise.all([...new Set(targets)].map(async (target) => {
+    try {
+      ready.set(target, await resolveModel(target));
+    } catch (error) {
+      failed.push(`${target} cannot run: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }));
+  if (failed.length) throw new Error(failed.sort().join("\n"));
+  return ready;
+}
+// Fable coordinates; the workers it starts run on Opus.
+export async function workerModelFor(parent: string) {
+  return isTarget("claude:fable", parent) ? (await resolveModel("claude:opus")).model : parent;
+}
+export async function exactModels(targets: string[]) {
+  const ready = await resolveModels(targets);
+  return [...new Set(targets.map((target) => ready.get(target)!.model))];
+}
 export function commandFor(
   cli: "codex" | "claude",
   model: string,
@@ -716,7 +786,7 @@ export async function runLocal(options: {
   }
   const nativeWorker =
     options.evalCase.worker?.mode === "claude-agent"
-      ? options.evalCase.worker
+      ? { ...options.evalCase.worker, model: (await resolveModel(options.evalCase.worker.model)).model }
       : undefined;
   const workerLedgerPath = join(work, "worker-ledger.json");
   const env = { ...baseEnv, ...claudeProxy?.env, ...proxy?.env };

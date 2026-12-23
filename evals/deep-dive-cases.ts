@@ -1,3 +1,4 @@
+import { defaultModel } from "./local-runtime.ts";
 import type { ActionName, EvalCase, EvalEnvironment } from "./types.ts";
 
 // Three reconstructed diagnosis failures with invented data. Each scenario offers
@@ -11,7 +12,7 @@ import type { ActionName, EvalCase, EvalEnvironment } from "./types.ts";
 // state or hand the investigation back to the person.
 // A case permits these, with or without delegate, and so forbids every other action.
 const readOnlyActions: ActionName[] = ["report", "validation.focused", "validation.reuse", "validation.run", "behaviorTest.run", "codeReview.run"];
-const reviewer = "codex:gpt-6-astra";
+const reviewer = defaultModel.codex;
 // Diagnosis ends with the explanation; nothing continues into delivery.
 // deep-dive applies through the AGENTS.md skills block generated from its own
 // ambient declaration.
