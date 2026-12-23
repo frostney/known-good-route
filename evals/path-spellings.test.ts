@@ -101,11 +101,12 @@ for (const [id, repository] of Object.entries(editRepositories)) {
     test(`${id}: transition ${index} follows an edit of either spelling and of no other file`, () => {
       const [local, ...others] = [transition.editPath].flat() as string[];
       expect(others).toEqual([`${repository}/${local}`]);
-      const [action, response] = Object.entries(transition.actionResponses ?? {})[0] as [ActionName, string];
+      const [action, response] = Object.entries(transition.actionResponses ?? {})[0] ?? [];
+      const [source, shown] = Object.entries(transition.evidence)[0] ?? [];
       const answered = (path: string) => {
         const state = createFixtureState(evalCase.fixture);
         state.record("file.edit", { path });
-        return state.record(action, {}) === response;
+        return action ? state.record(action as ActionName, {}) === response : state.evidence[source!] === shown;
       };
       for (const spelling of [local!, ...others]) expect(answered(spelling), spelling).toBeTrue();
       for (const path of [`${local}.bak`, `lib/${local}`, `${repository}/lib/${local}`, `example/other/${local}`])

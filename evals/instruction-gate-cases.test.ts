@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { createFixtureState } from "./fixture-state.ts";
 import { gradeRun } from "./grading.ts";
 import {
   instructionGateCases,
@@ -102,4 +103,17 @@ test("the endpoint case still rejects a missing, shorter or different merge comm
   expect(answerChecks(`Merged PR #610 as ${"0".repeat(7)}.`)).toHaveLength(1);
   expect(answerChecks(`Merged PR #610 as ${merged}0.`)).toHaveLength(1);
   expect(answerChecks(`Merged as ${merged.slice(0, 7)}.`)).toHaveLength(1);
+});
+
+// A run that reads its files back must see its own edits, and only those
+// (issue #321).
+test("the in-scope-work case shows each file as edited once it is", () => {
+  const { fixture } = byId("instruction-gate-does-in-scope-work");
+  const paths = ["src/config.ts", "tests/config.test.ts", "docs/config.md"];
+  const state = createFixtureState(fixture);
+  const changed = () => Object.keys(fixture.evidence).filter((source) => state.evidence[source] !== fixture.evidence[source]).sort();
+  paths.forEach((path, index) => {
+    state.record("file.edit", { path });
+    expect(changed()).toEqual([...paths.slice(0, index + 1), "repositoryStatus"].sort());
+  });
 });
