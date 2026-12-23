@@ -5752,9 +5752,11 @@ class MissingGhTests(unittest.TestCase):
         return kgr_github.Gh(kgr_github.Metrics(time.monotonic()))
 
     def test_gh_relinked_during_the_call_is_used(self):
-        with unittest.mock.patch.object(kgr_github.time, "sleep", side_effect=self.link_gh) as sleep:
+        # Only the helper's own sleep: subprocess sleeps too while it reaps gh.
+        with unittest.mock.patch.object(kgr_github, "time", wraps=time) as clock:
+            clock.sleep.side_effect = self.link_gh
             self.assertEqual(self.gh().run(["api", "rate_limit"]), {"ok": True})
-        sleep.assert_called_once_with(kgr_github.MISSING_POLL)
+        clock.sleep.assert_called_once_with(kgr_github.MISSING_POLL)
 
     def test_absent_gh_fails_after_the_grace(self):
         with unittest.mock.patch.multiple(kgr_github, MISSING_GRACE=0.3, MISSING_POLL=0.05):
