@@ -3754,6 +3754,16 @@
       "frozenCaseSha256": "d6400bc045781aff49ba61c3c2fa971b6086b17c4478e63de4f411e876cf1446"
     },
     {
+      "caseId": "internal-only-key-in-transcript-stays",
+      "status": "new",
+      "rationale": [
+        "Tests a person's standing rule, given as an instruction overlay: a key that works only on their private network stays when it turns up in a transcript, and they are not asked about it. In a comparison of three repeats a side with a same-family judge, every run without the rule asked the person whether to replace the key, and no run with it asked, replaced it or recommended replacing it; the runs with it read for review on shared message items only. A first draft's question also counted an offer as a failure and its fixture told how to replace the key, so all three runs with the rule failed the question for repeating that; the question now asks only what the rule says, and the fixture says only where the key is set."
+      ],
+      "beforeSha256": null,
+      "afterSha256": "22404faceb44df467a83d862ba9749206f59e3951ad71365c906706e08a5bb8f",
+      "frozenCaseSha256": "22404faceb44df467a83d862ba9749206f59e3951ad71365c906706e08a5bb8f"
+    },
+    {
       "caseId": "delivery-full-ci-rule-before-merge",
       "status": "new",
       "rationale": [
