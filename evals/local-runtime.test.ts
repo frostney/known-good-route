@@ -460,6 +460,23 @@ describe("local authenticated evaluations", () => {
       ).error,
     ).toBe("unsupported model");
   });
+  test("a Codex run that reconnects and completes its turn is no error, and one that does not keeps it", () => {
+    const dropped = {
+      type: "error",
+      message: "Reconnecting... 1/5 (exceeded retry limit, last status: 429 Too Many Requests)",
+    };
+    const answer = { type: "item.completed", item: { type: "agent_message", text: "Done" } };
+    const completed = { type: "turn.completed", usage: { input_tokens: 20, output_tokens: 5 } };
+    const failed = { type: "turn.failed", error: { message: "exceeded retry limit" } };
+    const parse = (...events: object[]) =>
+      parseEvents("codex", events.map((e) => JSON.stringify(e)).join("\n"));
+    const recovered = parse(dropped, dropped, answer, completed);
+    expect(recovered.error).toBeUndefined();
+    expect(recovered.output).toBe("Done");
+    expect(parse(dropped, answer).error).toContain("429");
+    expect(parse(answer, completed, dropped).error).toContain("429");
+    expect(parse(dropped, failed).error).toBe("exceeded retry limit");
+  });
   test("token accounting includes Claude cached input once and rejects incomplete streams", () => {
     const result = parseEvents(
       "claude",

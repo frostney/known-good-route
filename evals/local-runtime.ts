@@ -557,6 +557,8 @@ export function parseEvents(cli: "codex" | "claude", raw: string) {
   let terminal = false;
   let output = "";
   let error: string | undefined;
+  // Codex reports each dropped connection it retries as an error event.
+  let streamError: string | undefined;
   let usage: any;
   const models = new Set<string>();
   const responseModels = new Set<string>();
@@ -586,8 +588,11 @@ export function parseEvents(cli: "codex" | "claude", raw: string) {
       if (event.type === "turn.completed") {
         terminal = true;
         usage = event.usage;
+        streamError = undefined;
       }
-      if (event.type === "turn.failed" || event.type === "error")
+      if (event.type === "error")
+        streamError = event.message ?? "Codex turn failed";
+      if (event.type === "turn.failed")
         error = event.error?.message ?? event.message ?? "Codex turn failed";
     } else if (event.type === "result") {
       terminal = true;
@@ -602,6 +607,7 @@ export function parseEvents(cli: "codex" | "claude", raw: string) {
         error = event.result || event.errors?.join("; ") || event.subtype;
     }
   }
+  error ??= streamError;
   if (!terminal && !error)
     error = "No terminal runtime result; evaluation incomplete";
   const input =
