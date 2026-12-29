@@ -316,7 +316,8 @@ export function codexHomeInstructions(targets: string[]): string | null {
     } catch {
       continue;
     }
-    if (!text.trim()) continue;
+    // Unicode White_Space is what Codex trims; JavaScript's trim() differs.
+    if (/^\p{White_Space}*$/u.test(text)) continue;
     console.error(`Codex runs also get ${name} from your Codex home, because they use its saved login. Both sides of a comparison get it.`);
     return name;
   }

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { chmod, mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -882,11 +882,33 @@ describe("the provider route", () => {
         await Bun.write(join(home, "AGENTS.md"), "Deliver to merged.");
         await Bun.write(join(home, "AGENTS.override.md"), " \n");
         expect(codexHomeInstructions([codex])).toBe("AGENTS.md");
+        // Codex takes a file with only a byte order mark, and skips one with only U+0085.
+        await Bun.write(join(home, "AGENTS.override.md"), "\u0085");
+        expect(codexHomeInstructions([codex])).toBe("AGENTS.md");
+        await Bun.write(join(home, "AGENTS.override.md"), "\ufeff");
+        expect(codexHomeInstructions([codex])).toBe("AGENTS.override.md");
         await Bun.write(join(home, "AGENTS.override.md"), "Stop at ready.");
         expect(codexHomeInstructions([claude, codex])).toBe("AGENTS.override.md");
         expect(codexHomeInstructions([claude])).toBeNull();
       });
   });
+  test("a run names the instructions its Codex worker carries, before any model is called", () =>
+    onMachine({ loggedIn: true }, async (home) => {
+      await Bun.write(join(home, "AGENTS.md"), "Deliver to merged.");
+      const worker = { worker: { model: codex, caseId: "w" } } as EvalCase;
+      const options = { models: [claude], judges: { codex, claude }, sameFamilyJudge: true };
+      expect((await resolveRunModels([worker], options)).codexHomeInstructions).toBe("AGENTS.md");
+      expect((await resolveRunModels([], options)).codexHomeInstructions).toBeNull();
+      delete process.env.KGR_RESOLVED_MODELS;
+      process.env.KGR_CLAUDE_BIN = process.env.KGR_CODEX_BIN = "/nonexistent";
+      const notice = spyOn(console, "error").mockImplementation(() => {});
+      try {
+        await expect(resolveRunModels([worker], options)).rejects.toThrow();
+        expect(notice.mock.calls.flat().join("\n")).toContain("Codex runs also get AGENTS.md");
+      } finally {
+        notice.mockRestore();
+      }
+    }));
   test("without a configured route, saved logins are used and required", async () => {
     await onMachine({ loggedIn: true }, async (home) => {
       for (const target of [claude, codex]) {

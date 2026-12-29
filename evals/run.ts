@@ -227,8 +227,11 @@ export async function resolveRunModels(cases: EvalCase[], options: {
   const judgeOf = (model: string) => selectJudge(model, options.judges, options.sameFamilyJudge).judge;
   const workers = cases.flatMap(({ worker, cli }) =>
     worker && options.models.some((model) => !cli || cli === parseModel(model).cli) ? [worker.model] : []);
+  const targets = [...options.models, ...options.models.map(judgeOf), ...workers];
+  // Named before the first call, which the lookup below already makes.
+  const homeInstructions = codexHomeInstructions(targets);
   // A cancelled lookup fails like an unavailable model, so it is told apart here.
-  const ready = await resolveModels([...options.models, ...options.models.map(judgeOf), ...workers])
+  const ready = await resolveModels(targets)
     .catch((error) => { if (!isCancelled()) throw error; });
   if (!ready || isCancelled()) throw new Error("Cancelled before a case started.");
   const exact = (target: string) => ready.get(target)?.model ?? target;
@@ -236,6 +239,7 @@ export async function resolveRunModels(cases: EvalCase[], options: {
     models: [...new Set(options.models.map(exact))],
     judges: { codex: exact(options.judges.codex), claude: exact(options.judges.claude) },
     versions: new Map([...ready.values()].map(({ model, version }) => [model, version])),
+    codexHomeInstructions: homeInstructions,
   };
 }
 
@@ -460,9 +464,8 @@ export async function run() {
   };
   process.once("SIGINT", cancel);
   process.once("SIGTERM", cancel);
-  const { models, judges, versions } = await resolveRunModels(cases, options, () => cancelled);
+  const { models, judges, versions, codexHomeInstructions } = await resolveRunModels(cases, options, () => cancelled);
   const { judgePlan, jobs } = await plan(models, judges);
-  const homeInstructions = codexHomeInstructions([...models, ...Object.values(judgePlan).map(({ judge }) => judge)]);
   const snapshot = resolve(transcripts, "snapshot");
   await freezeSnapshot(snapshot, options.skillsRoot);
   skills = await loadSkills(snapshot);
@@ -479,7 +482,7 @@ export async function run() {
           repeat: options.repeat,
           judges: judgePlan,
           authentication,
-          codexHomeInstructions: homeInstructions,
+          codexHomeInstructions,
           snapshot,
           records,
         },

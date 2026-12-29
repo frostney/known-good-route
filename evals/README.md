@@ -57,8 +57,8 @@ only Claude's Agent.
 One exception: a Codex run on a saved login also gets the `AGENTS.override.md`, or
 else the `AGENTS.md`, of your Codex home. Codex always sends that file, and the
 login ties the run to that home. The runner says so before the first call, and the
-results name the file under `codexHomeInstructions`. Through a provider proxy, a
-Codex run has an empty home and carries neither.
+results name the file under `codexHomeInstructions`. When your Codex provider
+needs no saved login, a Codex run has an empty home and carries neither.
 
 Results go to `.eval-results/` after each row, or to `--output`, and an existing
 output is never overwritten. Each run keeps its transcripts and a snapshot of the
