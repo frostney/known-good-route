@@ -919,7 +919,7 @@ export async function runCompare(argv = Bun.argv.slice(2)) {
       console.log(`A person settles ${toSettle.length} answer(s); post ${settlePath} as a pull request comment.`);
     }
     console.log(
-      `Comparison results: ${options.output}\nPR snippet: ${snippetPath}\nBase: ${prRecord.base.pass}/${prRecord.base.total} pass (${sideSummary(prRecord.base.review, deltas, "base")}, ${prRecord.base.error} error); Head: ${prRecord.head.pass}/${prRecord.head.total} pass (${sideSummary(prRecord.head.review, deltas, "head")}, ${prRecord.head.error} error); Regressions: ${prRecord.regressions}; Tolerated: ${prRecord.tolerated ?? 0}`,
+      `Comparison results: ${options.output}\nPR snippet: ${snippetPath}\nBase: ${prRecord.base.pass}/${prRecord.base.total} pass (${prRecord.base.fail} fail, ${sideSummary(prRecord.base.review, deltas, "base")}, ${prRecord.base.error} error); Head: ${prRecord.head.pass}/${prRecord.head.total} pass (${prRecord.head.fail} fail, ${sideSummary(prRecord.head.review, deltas, "head")}, ${prRecord.head.error} error); Regressions: ${prRecord.regressions}; Tolerated: ${prRecord.tolerated ?? 0}`,
     );
     if (isCompareFailure(prRecord, options.requireAllPass)) {
       process.exitCode = 1;
