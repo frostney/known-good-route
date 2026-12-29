@@ -573,6 +573,40 @@ export function rowOutcome(record: Pick<EvalRunRecord, "error" | "grade" | "judg
   return "pass";
 }
 
+// Why a `review` row waits for a person. An untrusted judge found that the
+// answer fails one of the case's own rubric items, or only message items; a
+// person confirms either. Both read `review`, so the reports name the cause.
+export type ReviewCause = "rubric" | "message";
+
+export function reviewCause(record: Pick<EvalRunRecord, "error" | "grade" | "judgement">): ReviewCause | undefined {
+  if (rowOutcome(record) !== "review") return undefined;
+  return record.judgement!.status === "fail" ? "rubric" : "message";
+}
+
+// Why that judge's failure was not trusted, for the reports.
+export function untrustedReason(judgement: Judgement, cause: ReviewCause): string {
+  if (!judgement.crossFamily) return `judge \`${judgement.judge}\` shares the run's model family`;
+  return cause === "rubric"
+    ? `judge \`${judgement.judge}\` is not calibrated: ${judgement.calibration}`
+    : `judge \`${judgement.judge}\` is not calibrated for message items`;
+}
+
+// The words every report gives a cause.
+export const reviewCauseText: Record<ReviewCause, string> = {
+  rubric: "rubric failed",
+  message: "message items only",
+};
+
+// A case's `review` result with its cause: the rubric when any repeat failed it.
+export function reviewLabel(rubricReviews: number, runs: number): string {
+  return rubricReviews ? `${reviewCauseText.rubric} in ${rubricReviews} of ${runs}` : reviewCauseText.message;
+}
+
+// How many `review` cases a summary counts, and how many of them failed the rubric.
+export function reviewCount(reviewCases: Pick<CaseAggregate, "rubricReviews">[]): string {
+  return `${reviewCases.length} review, ${reviewCases.filter((a) => a.rubricReviews > 0).length} of them a rubric failure`;
+}
+
 export function withJudgement(grade: GradeResult, judgement: Judgement | undefined): GradeResult {
   const checks = [
     ...grade.checks.filter((c) => c.category !== "rubric" && c.category !== "message"),
@@ -589,6 +623,8 @@ export interface CaseAggregate {
   caseId: string;
   runs: number;
   counts: Record<RowOutcome, number>;
+  // The `review` repeats in which the judge failed the rubric itself.
+  rubricReviews: number;
   outcome: RowOutcome;
 }
 
@@ -612,6 +648,7 @@ export function aggregateRepeats(records: EvalRunRecord[], repeat: number): Case
         : counts.review
           ? "review"
           : "pass";
-    return { model, effort, caseId, runs: rows.length, counts, outcome };
+    const rubricReviews = rows.filter((row) => reviewCause(row) === "rubric").length;
+    return { model, effort, caseId, runs: rows.length, counts, rubricReviews, outcome };
   });
 }

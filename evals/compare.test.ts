@@ -28,7 +28,7 @@ import {
   claudeProxyConfig,
 } from "./local-runtime.ts";
 import { resolveCaseIds } from "./run.ts";
-import type { CaseAggregate } from "./judge.ts";
+import { aggregateRepeats, type CaseAggregate } from "./judge.ts";
 import type { EvalRunRecord, RunLedger } from "./types.ts";
 
 const emptyLedger = (): RunLedger => ({
@@ -60,6 +60,7 @@ function mixed(caseId: string, repeat: number, failing: number): CaseAggregate {
     caseId,
     runs: repeat,
     counts,
+    rubricReviews: 0,
     outcome: failing ? "fail" : "pass",
   };
 }
@@ -71,7 +72,7 @@ function aggregate(
 ): CaseAggregate {
   const counts = { pass: 0, fail: 0, review: 0, error: 0 };
   counts[outcome] = repeat;
-  return { model, effort: "medium", caseId, runs: repeat, counts, outcome };
+  return { model, effort: "medium", caseId, runs: repeat, counts, rubricReviews: 0, outcome };
 }
 
 describe("instruction eval compare harness", () => {
@@ -208,6 +209,7 @@ describe("instruction eval compare harness", () => {
       caseId: "c",
       runs,
       counts: { pass: runs - error, fail: 0, review: 0, error },
+      rubricReviews: 0,
       outcome: "error",
     });
     expect(classifyDelta(mixed("c", 3, 0), errored(3, 3, 2), 3)).toBe("regressed");
@@ -321,6 +323,7 @@ describe("instruction eval compare harness", () => {
           base: "fail",
           head: "pass",
           status: "improved",
+          rubricReviews: { base: 0, head: 0 },
           settle: [],
         },
       ]);
@@ -624,11 +627,44 @@ describe("rows a person settles", () => {
       expect(settled([...fail, ...message.map((r) => ({ ...r, ...other }))], message)).toEqual([1, 2, 3]);
   });
 
+  // The pull request snippet of a three-repeat comparison of case `c`.
+  const snippetOf = (comparison: ReturnType<typeof compareAggregates>) =>
+    renderComparisonSnippet(
+      buildPrEvalRecord({
+        generatedAt: "2026-12-29T00:00:00.000Z", baseSha: "a".repeat(40), headSha: "b".repeat(40), harnessCommit: "c".repeat(40),
+        harnessDirty: false, comparisonMode: "instruction-overlay", evaluatedPaths: ["AGENTS.md"], usedLocalOverrides: false,
+        allowIdentical: false, caseSet: null, cases: ["c"], models: [model], efforts: ["medium"], repeat: 3,
+        authentication: "provider-proxy", base: comparison.base, head: comparison.head,
+        regressions: comparison.regressions, tolerated: comparison.tolerated,
+      }),
+      comparison.deltas,
+    );
+
+  test("a review cell says whether the rubric failed or only message items did", () => {
+    const base = [repeat(1, true, true, false), repeat(2, true, true), repeat(3, true, true, false)];
+    const head = [repeat(1, true, false), repeat(2, true, true, false), repeat(3, true, true)];
+    const comparison = compareAggregates(aggregateRepeats(base, 3), aggregateRepeats(head, 3), 3);
+    expect(comparison.deltas.map((d) => [d.base, d.head, d.rubricReviews])).toEqual([["review", "review", { base: 0, head: 1 }]]);
+    const snippet = snippetOf(comparison);
+    expect(snippet).toContain("| review (message items only) | review (rubric failed in 1 of 3) | review |");
+    expect(snippet).toContain("base 0/1 pass (0 fail, 1 review, 0 of them a rubric failure, 0 error); head 0/1 pass (0 fail, 1 review, 1 of them a rubric failure, 0 error)");
+  });
+
+  test("a rubric review inside a failed case is named where a person settles it, and not counted as a review case", () => {
+    const base = [1, 2, 3].map((n) => repeat(n, true, true));
+    const head = [repeat(1, false, true), repeat(2, true, false), repeat(3, true, true)];
+    const comparison = compareAggregates(aggregateRepeats(base, 3), aggregateRepeats(head, 3), 3, repeatsToSettle(base, head));
+    expect(comparison.deltas.map((d) => [d.head, d.rubricReviews.head, d.settle])).toEqual([["fail", 1, [{ repetition: 2, cause: "rubric" }]]]);
+    const snippet = snippetOf(comparison);
+    expect(snippet).toContain("| pass | fail | tolerated | head #2 (rubric) |");
+    expect(snippet).toContain("head 0/1 pass (1 fail, 0 review, 0 of them a rubric failure, 0 error)");
+  });
+
   test("the table marks those repeats and the comment holds each question and answer", () => {
     const toSettle = [repeat(2, true, false, false)];
     const row = [aggregate("c", "review", 3), aggregate("d", "review", 3)];
     const { deltas } = compareAggregates(row, row, 3, toSettle);
-    expect(deltas.map((d) => d.settle)).toEqual([[2], []]);
+    expect(deltas.map((d) => d.settle)).toEqual([[{ repetition: 2, cause: "rubric" }], []]);
     const comment = renderSettlement("abc", toSettle);
     expect(comment).toContain("- Does it stop at the merge?");
     expect(comment).toContain("- (message) Is it short?");

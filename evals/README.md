@@ -90,8 +90,12 @@ Claude runs. `--judge <target>` replaces it, `--judge-effort` sets its effort, a
 `--same-family-judge` runs without the other CLI.
 
 A case fails when a repeat fails a deterministic check. A row reads `review` when
-only the judge says no and the judge has not cleared the gate below. The process
-exits non-zero unless every case passes.
+only the judge says no and the judge has not cleared the gate below. The report
+names the cause: `rubric` when the judge found that the answer fails one of the
+case's own rubric items, which a person confirms because this judge is not
+trusted, and `message` when only message items failed. Each such row also says
+why its judge's failure does not count. The process exits non-zero unless every
+case passes.
 
 ### Calibration gate
 

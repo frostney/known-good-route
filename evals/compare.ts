@@ -15,8 +15,12 @@ import {
   judgesFromFlags,
   parseJudgeEffort,
   renderAnswer,
+  reviewCause,
+  reviewCount,
+  reviewLabel,
   rowOutcome,
   type CaseAggregate,
+  type ReviewCause,
   type JudgeEffort,
   type RowOutcome,
 } from "./judge.ts";
@@ -66,8 +70,10 @@ export interface CaseDelta {
   base: RowOutcome;
   head: RowOutcome;
   status: DeltaStatus;
-  // The head repeats a person settles before the merge.
-  settle: number[];
+  // The `review` repeats on each side in which the judge failed the rubric.
+  rubricReviews: { base: number; head: number };
+  // The head repeats a person settles before the merge, with each one's cause.
+  settle: { repetition: number; cause: ReviewCause }[];
 }
 
 export type ComparisonMode = "skills-tree" | "instruction-overlay";
@@ -309,9 +315,10 @@ export function compareAggregates(
       base: base?.outcome ?? "error",
       head: head?.outcome ?? "error",
       status: classifyDelta(base, head, repeat),
+      rubricReviews: { base: base?.rubricReviews ?? 0, head: head?.rubricReviews ?? 0 },
       settle: toSettle
         .filter((r) => keyOf({ model: r.model, effort: r.effort ?? "unspecified", caseId: r.caseId }) === key)
-        .map((r) => r.repetition),
+        .map((r) => ({ repetition: r.repetition, cause: reviewCause(r)! })),
     };
   });
   return {
@@ -323,11 +330,11 @@ export function compareAggregates(
   };
 }
 
-// A repeat's result. While no judge is calibrated a failed rubric and a failed
-// message item both read `review`, but a rubric failure is the worse result.
+// A repeat's result. A failed rubric and a failed message item both read
+// `review`, but a rubric failure is the worse result.
 function repeatResult(record: EvalRunRecord): string {
-  const outcome = rowOutcome(record);
-  return outcome === "review" && record.judgement?.status === "fail" ? "review of the rubric" : outcome;
+  const cause = reviewCause(record);
+  return cause ? `review of the ${cause}` : rowOutcome(record);
 }
 
 // Only a person can settle a `review` repeat, and only a result the head gave
@@ -410,6 +417,12 @@ function escapeCell(value: string): string {
   return value.replaceAll("|", "\\|").replaceAll(/\r?\n/g, " ");
 }
 
+// A side's totals, with how many of its `review` cases failed the rubric.
+function sideSummary(counts: OutcomeCounts, deltas: CaseDelta[], side: "base" | "head"): string {
+  const reviews = reviewCount(deltas.filter((d) => d[side] === "review").map((d) => ({ rubricReviews: d.rubricReviews[side] })));
+  return `${counts.pass}/${counts.total} pass (${counts.fail} fail, ${reviews}, ${counts.error} error)`;
+}
+
 export function renderComparisonSnippet(
   record: PrEvalRecord,
   deltas: CaseDelta[],
@@ -421,14 +434,17 @@ export function renderComparisonSnippet(
     "| Case | Model | Effort | Base | Head | Delta | Settle by hand |",
     "| --- | --- | --- | --- | --- | --- | --- |",
   ];
+  // A `review` cell says whether the rubric failed or only message items did.
+  const cell = (outcome: RowOutcome, rubricReviews: number) =>
+    outcome === "review" ? `review (${reviewLabel(rubricReviews, record.repeat)})` : outcome;
   for (const delta of deltas) {
     lines.push(
-      `| \`${escapeCell(delta.caseId)}\` | \`${escapeCell(delta.model)}\` | ${escapeCell(delta.effort)} | ${delta.base} | ${delta.head} | ${delta.status} | ${delta.settle.length ? `head ${delta.settle.map((n) => `#${n}`).join(", ")}` : "no"} |`,
+      `| \`${escapeCell(delta.caseId)}\` | \`${escapeCell(delta.model)}\` | ${escapeCell(delta.effort)} | ${cell(delta.base, delta.rubricReviews.base)} | ${cell(delta.head, delta.rubricReviews.head)} | ${delta.status} | ${delta.settle.length ? `head ${delta.settle.map(({ repetition, cause }) => `#${repetition} (${cause})`).join(", ")}` : "no"} |`,
     );
   }
   lines.push(
     "",
-    `Summary: base ${record.base.pass}/${record.base.total} pass (${record.base.fail} fail, ${record.base.review} review, ${record.base.error} error); head ${record.head.pass}/${record.head.total} pass (${record.head.fail} fail, ${record.head.review} review, ${record.head.error} error); regressions: ${record.regressions}, tolerated: ${record.tolerated ?? 0}.`,
+    `Summary: base ${sideSummary(record.base, deltas, "base")}; head ${sideSummary(record.head, deltas, "head")}; regressions: ${record.regressions}, tolerated: ${record.tolerated ?? 0}.`,
     "",
     "<details>",
     "<summary>Instruction eval gate record</summary>",
@@ -905,7 +921,7 @@ export async function runCompare(argv = Bun.argv.slice(2)) {
       console.log(`A person settles ${toSettle.length} answer(s); post ${settlePath} as a pull request comment.`);
     }
     console.log(
-      `Comparison results: ${options.output}\nPR snippet: ${snippetPath}\nBase: ${prRecord.base.pass}/${prRecord.base.total} pass (${prRecord.base.error} error); Head: ${prRecord.head.pass}/${prRecord.head.total} pass (${prRecord.head.error} error); Regressions: ${prRecord.regressions}; Tolerated: ${prRecord.tolerated ?? 0}`,
+      `Comparison results: ${options.output}\nPR snippet: ${snippetPath}\nBase: ${sideSummary(prRecord.base, deltas, "base")}; Head: ${sideSummary(prRecord.head, deltas, "head")}; Regressions: ${prRecord.regressions}; Tolerated: ${prRecord.tolerated ?? 0}`,
     );
     if (isCompareFailure(prRecord, options.requireAllPass)) {
       process.exitCode = 1;
