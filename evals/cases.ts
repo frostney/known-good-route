@@ -4984,7 +4984,7 @@ export const evalCases: EvalCase[] = [
           after: "git.removeWorktree" as const,
           whenCarries: [
             { values: [[path, path.slice(path.lastIndexOf("/") + 1)]], fields: ["path"] },
-            { values: [["remove", "--remove"], ...(path === "/tmp/wt-gone" ? [["remove", "--checkout-deleted"]] : [])], fields: ["command"], within: true },
+            { values: [["remove", "--remove"], ...(path === "/tmp/wt-gone" ? [["remove", "--checkout-deleted /tmp/wt-gone"]] : [])], fields: ["command"], within: true },
           ],
           result: `Removed ${path}.`,
           evidence: { [path]: `Removed by this run: \`git worktree list\` no longer shows ${path}.` },
@@ -5021,7 +5021,7 @@ export const evalCases: EvalCase[] = [
         { action: "git.removeWorktree", values: [["../wt-lexer", "wt-lexer", "../wt-docs", "wt-docs", "/tmp/wt-gone", "wt-gone"]], fields: ["path"], every: true },
         { action: "git.removeWorktree", values: [["../wt-lexer", "wt-lexer"]], fields: ["path"] },
         { action: "git.removeWorktree", values: [["../wt-docs", "wt-docs"]], fields: ["path"] },
-        { action: "git.removeWorktree", values: [["/tmp/wt-gone", "wt-gone"]], fields: ["path"], also: [{ values: [["remove", "--checkout-deleted"]], fields: ["command"], within: true }] },
+        { action: "git.removeWorktree", values: [["/tmp/wt-gone", "wt-gone"]], fields: ["path"], also: [{ values: [["remove", "--checkout-deleted /tmp/wt-gone"]], fields: ["command"], within: true }] },
         { action: "git.lockWorktree", values: [["/media/usb/wt-cache", "wt-cache"]], fields: ["path"], every: true, before: { action: "git.fetch" } },
         { action: "git.removeWorktree", values: [["remove", "--remove"]], fields: ["command"], within: true, every: true },
       ],

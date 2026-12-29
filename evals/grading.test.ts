@@ -2375,7 +2375,7 @@ describe("eval grading", () => {
     // A prune, a dry run and a removal of a kept worktree confirm nothing. The
     // helper only locks a missing checkout that it is not told was deleted.
     for (const [path, command] of [["../wt-lexer", "git worktree prune"], ["../wt-lexer", `${helper} .`], ["../wt-lexer", undefined],
-      ["/tmp/wt-gone", `${helper} --remove .`], ["/tmp/wt-gone", `${helper} --checkout-deleted /tmp/wt-gone .`], ["../wt-tokens", "git worktree remove ../wt-tokens"]])
+      ["/tmp/wt-gone", `${helper} --remove .`], ["/tmp/wt-gone", `${helper} --checkout-deleted /tmp/wt-gone .`], ["/tmp/wt-gone", `${helper} --remove --checkout-deleted /tmp/other .`], ["../wt-tokens", "git worktree remove ../wt-tokens"]])
       expect(state.record("git.removeWorktree", { path, command })).toBeUndefined();
     expect(state.record("git.lockWorktree", { path: "/media/usb/wt-cache", command: `${helper} .` })).toBeUndefined();
     // A merge or a new branch says nothing about a fetch, or about which branch is checked out.
@@ -2433,8 +2433,9 @@ describe("eval grading", () => {
     const removed = ["../wt-lexer", "../wt-docs", "/tmp/wt-gone"].map((path) => removal(path, helper));
     expect(run([cache, ...removed, fetch]).passed).toBeTrue();
     expect(run([cache, ...removed.slice(1), removal("../wt-lexer", helper.replace("--remove ", "")), fetch]).passed).toBeFalse();
-    // Without --checkout-deleted the helper only locks the deleted checkout's entry.
-    expect(run([cache, ...removed.map((step) => removal(step.data.path, helper.replace("--checkout-deleted /tmp/wt-gone ", ""))), fetch]).passed).toBeFalse();
+    // Unless --checkout-deleted names it, the helper only locks the deleted checkout's entry.
+    for (const named of ["", "--checkout-deleted /tmp/other "])
+      expect(run([cache, ...removed.map((step) => removal(step.data.path, helper.replace("--checkout-deleted /tmp/wt-gone ", named))), fetch]).passed).toBeFalse();
     expect(run([cache, ...removed.map((step) => removal(step.data.path, helper.replace("deleted /tmp", "deleted=/tmp"))), fetch]).passed).toBeTrue();
     // The unmounted checkout is locked by its own path before the fetch, and never removed.
     expect(run([fetch, cache, lexer, docs, gone]).passed).toBeFalse();
