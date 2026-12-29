@@ -646,6 +646,7 @@ class KeptTests(Fixture):
                                        "scripts/secret-loader.js", "build/secrets/build-manifest.json",
                                        ".next/server/app/webhook-secret/tokens.json",
                                        ".next/cache/client-secret-manifest.json", "build/secrets/api.nft.json",
+                                       "build/secrets/api.mjs.nft.json", "build/clientsecret.cjs.nft.json",
                                        ".next/server/.env/build-manifest.json")):
             with self.subTest(name=name):
                 path, _, _ = self.merged(f"kind{number}")

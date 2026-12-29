@@ -63,7 +63,7 @@ SECRET_FILE = re.compile(
 # the module it holds, such as a chunk of a credential provider, so in build output and a declared path such a
 # name does not keep generated code, nor the file trace (*.js.nft.json) Next.js writes beside it.
 SECRET_NAME = re.compile(r"(?i:secret|credential)")
-GENERATED_CODE = re.compile(r"(?i:.*\.(?:[cm]?js(?:\.nft\.json)?|d\.[cm]?ts|map))")
+GENERATED_CODE = re.compile(r"(?i:.*\.(?:[cm]?js|js\.nft\.json|d\.[cm]?ts|map))")
 # The manifests Next.js writes into a directory named after each route, such as
 # .next/server/app/api/webhook-secret/route/build-manifest.json. Only these exact names, and only inside .next.
 NEXT_ROUTE_MANIFESTS = frozenset({
