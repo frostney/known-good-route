@@ -874,6 +874,10 @@ describe("the provider route", () => {
     const machines = [
       { loggedIn: true },
       { loggedIn: true, codex: `${codexRoute()}requires_openai_auth = true\n` },
+      // Codex ignores the flag on its built-in openai provider and signs in anyway.
+      ...["", "requires_openai_auth = false\n"].map((flag) =>
+        ({ loggedIn: true, codex: `${codexRoute().replace('"proxy"', '"openai"').replace("model_providers.proxy", "model_providers.openai")}${flag}` })),
+      { loggedIn: true, codex: `${codexRoute()}gateway_oauth = { client_id = "evals" }\n` },
     ];
     for (const machine of machines)
       await onMachine(machine, async (home) => {

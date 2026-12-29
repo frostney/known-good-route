@@ -303,7 +303,10 @@ export async function codexProxyConfig(path = codexConfigPath(process.env)) {
 function codexNeedsLogin(proxied: boolean) {
   if (!proxied) return true;
   const selected = selectedCodexProvider(readConfiguration(codexConfigPath(process.env), Bun.TOML.parse));
-  return !selected || selected.provider.requires_openai_auth === true;
+  // Codex keeps its built-in openai provider on the saved login whatever its
+  // table says, and stores a gateway_oauth sign-in in the home too.
+  return !selected || selected.id === "openai" ||
+    selected.provider.requires_openai_auth === true || selected.provider.gateway_oauth !== undefined;
 }
 // The instruction file Codex runs carry from the person's home, if any.
 export function codexHomeInstructions(targets: string[]): string | null {
