@@ -26,6 +26,7 @@ import {
 } from "./judge.ts";
 import {
   cancelLocalRuns,
+  codexHomeInstructions,
   defaultModels,
   parseModel,
   runAuthentication,
@@ -810,6 +811,7 @@ export async function runCompare(argv = Bun.argv.slice(2)) {
 
     const { models, judges, versions } = await resolveRunModels(cases, options, () => cancelled);
     const judgePlan = await planJudges(models, judges);
+    const homeInstructions = codexHomeInstructions([...models, ...Object.values(judgePlan).map(({ judge }) => judge)]);
 
     const baseRecords: EvalRunRecord[] = [];
     const headRecords: EvalRunRecord[] = [];
@@ -854,6 +856,7 @@ export async function runCompare(argv = Bun.argv.slice(2)) {
             headRef: options.headRef,
             sameFamilyJudge: options.sameFamilyJudge,
             judges: judgePlan,
+            codexHomeInstructions: homeInstructions,
             deltas: comparison.deltas,
             baseRecords,
             headRecords,

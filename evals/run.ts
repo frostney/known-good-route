@@ -31,6 +31,7 @@ import {
 } from "./judge.ts";
 import {
   cancelLocalRuns,
+  codexHomeInstructions,
   defaultModels,
   parseModel,
   resolveModels,
@@ -461,6 +462,7 @@ export async function run() {
   process.once("SIGTERM", cancel);
   const { models, judges, versions } = await resolveRunModels(cases, options, () => cancelled);
   const { judgePlan, jobs } = await plan(models, judges);
+  const homeInstructions = codexHomeInstructions([...models, ...Object.values(judgePlan).map(({ judge }) => judge)]);
   const snapshot = resolve(transcripts, "snapshot");
   await freezeSnapshot(snapshot, options.skillsRoot);
   skills = await loadSkills(snapshot);
@@ -477,6 +479,7 @@ export async function run() {
           repeat: options.repeat,
           judges: judgePlan,
           authentication,
+          codexHomeInstructions: homeInstructions,
           snapshot,
           records,
         },
