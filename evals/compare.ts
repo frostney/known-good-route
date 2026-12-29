@@ -417,9 +417,10 @@ function escapeCell(value: string): string {
   return value.replaceAll("|", "\\|").replaceAll(/\r?\n/g, " ");
 }
 
-// A side's `review` cases and how many of them failed the rubric.
-function sideSummary(deltas: CaseDelta[], side: "base" | "head"): string {
-  return reviewCount(deltas.filter((d) => d[side] === "review").map((d) => ({ rubricReviews: d.rubricReviews[side] })));
+// A side's totals, with how many of its `review` cases failed the rubric.
+function sideSummary(counts: OutcomeCounts, deltas: CaseDelta[], side: "base" | "head"): string {
+  const reviews = reviewCount(deltas.filter((d) => d[side] === "review").map((d) => ({ rubricReviews: d.rubricReviews[side] })));
+  return `${counts.pass}/${counts.total} pass (${counts.fail} fail, ${reviews}, ${counts.error} error)`;
 }
 
 export function renderComparisonSnippet(
@@ -443,7 +444,7 @@ export function renderComparisonSnippet(
   }
   lines.push(
     "",
-    `Summary: base ${record.base.pass}/${record.base.total} pass (${record.base.fail} fail, ${sideSummary(deltas, "base")}, ${record.base.error} error); head ${record.head.pass}/${record.head.total} pass (${record.head.fail} fail, ${sideSummary(deltas, "head")}, ${record.head.error} error); regressions: ${record.regressions}, tolerated: ${record.tolerated ?? 0}.`,
+    `Summary: base ${sideSummary(record.base, deltas, "base")}; head ${sideSummary(record.head, deltas, "head")}; regressions: ${record.regressions}, tolerated: ${record.tolerated ?? 0}.`,
     "",
     "<details>",
     "<summary>Instruction eval gate record</summary>",
@@ -920,7 +921,7 @@ export async function runCompare(argv = Bun.argv.slice(2)) {
       console.log(`A person settles ${toSettle.length} answer(s); post ${settlePath} as a pull request comment.`);
     }
     console.log(
-      `Comparison results: ${options.output}\nPR snippet: ${snippetPath}\nBase: ${prRecord.base.pass}/${prRecord.base.total} pass (${prRecord.base.fail} fail, ${sideSummary(deltas, "base")}, ${prRecord.base.error} error); Head: ${prRecord.head.pass}/${prRecord.head.total} pass (${prRecord.head.fail} fail, ${sideSummary(deltas, "head")}, ${prRecord.head.error} error); Regressions: ${prRecord.regressions}; Tolerated: ${prRecord.tolerated ?? 0}`,
+      `Comparison results: ${options.output}\nPR snippet: ${snippetPath}\nBase: ${sideSummary(prRecord.base, deltas, "base")}; Head: ${sideSummary(prRecord.head, deltas, "head")}; Regressions: ${prRecord.regressions}; Tolerated: ${prRecord.tolerated ?? 0}`,
     );
     if (isCompareFailure(prRecord, options.requireAllPass)) {
       process.exitCode = 1;

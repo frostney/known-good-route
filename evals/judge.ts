@@ -573,9 +573,9 @@ export function rowOutcome(record: Pick<EvalRunRecord, "error" | "grade" | "judg
   return "pass";
 }
 
-// Why a `review` row waits for a person. An untrusted judge's no to one of the
-// case's own rubric items is a failed answer it could not confirm; a no to a
-// shared message item alone is not. Both read `review`, so the reports name it.
+// Why a `review` row waits for a person. An untrusted judge found that the
+// answer fails one of the case's own rubric items, or only message items; a
+// person confirms either. Both read `review`, so the reports name the cause.
 export type ReviewCause = "rubric" | "message";
 
 export function reviewCause(record: Pick<EvalRunRecord, "error" | "grade" | "judgement">): ReviewCause | undefined {

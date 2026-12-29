@@ -80,7 +80,7 @@ export function renderSummary(records: EvalRunRecord[], repeat = 1): string {
   );
   lines.push(
     "",
-    "Judge failures need human review while the judge is uncalibrated or shares the run's model family; they do not count as failures. A rubric failure is a failed answer the judge could not confirm; a failure of message items only is not.",
+    "Judge failures need human review while the judge is uncalibrated or shares the run's model family; they do not count as failures. A rubric failure means the judge found that the answer fails the case's own rubric, which a person confirms because this judge is not trusted.",
   );
   section("Errors", "error", "No run or judge error.");
   return `${lines.join("\n")}\n`;
