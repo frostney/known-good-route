@@ -18,6 +18,7 @@ import {
   parseJudgeEffort,
   loadJudgeCalibration,
   messageGate,
+  reviewCause,
   rowOutcome,
   selectJudge,
   validateCalibrationSamples,
@@ -374,8 +375,9 @@ export async function executeEvalJobs(options: {
           const outcome = rowOutcome(record);
           record.grade.passed = outcome === "pass";
           options.records.push(record);
+          const cause = reviewCause(record);
           console.log(
-            `${outcome.toUpperCase()}${tag} ${model} ${effort} ${evalCase.id} #${repetition}`,
+            `${outcome.toUpperCase()}${cause ? ` (${cause})` : ""}${tag} ${model} ${effort} ${evalCase.id} #${repetition}`,
           );
           checkpoint = checkpoint.then(options.onCheckpoint);
           await checkpoint;
@@ -511,7 +513,7 @@ export async function run() {
   const count = (outcome: string) =>
     aggregates.filter((a) => a.outcome === outcome).length;
   console.log(
-    `Results: ${options.output}\nCases passing every repeat: ${count("pass")}/${aggregates.length}; failed ${count("fail")}; needs human review ${count("review")}; inconclusive ${count("error")}`,
+    `Results: ${options.output}\nCases passing every repeat: ${count("pass")}/${aggregates.length}; failed ${count("fail")}; needs human review ${count("review")} (${aggregates.filter((a) => a.outcome === "review" && a.rubricReviews).length} of them a rubric failure); inconclusive ${count("error")}`,
   );
   // Review rows are not failures, but the batch is not accepted until a human
   // settles them, so it still exits non-zero.

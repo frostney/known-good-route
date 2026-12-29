@@ -28,7 +28,7 @@ import {
   claudeProxyConfig,
 } from "./local-runtime.ts";
 import { resolveCaseIds } from "./run.ts";
-import type { CaseAggregate } from "./judge.ts";
+import { aggregateRepeats, type CaseAggregate } from "./judge.ts";
 import type { EvalRunRecord, RunLedger } from "./types.ts";
 
 const emptyLedger = (): RunLedger => ({
@@ -60,6 +60,7 @@ function mixed(caseId: string, repeat: number, failing: number): CaseAggregate {
     caseId,
     runs: repeat,
     counts,
+    rubricReviews: 0,
     outcome: failing ? "fail" : "pass",
   };
 }
@@ -71,7 +72,7 @@ function aggregate(
 ): CaseAggregate {
   const counts = { pass: 0, fail: 0, review: 0, error: 0 };
   counts[outcome] = repeat;
-  return { model, effort: "medium", caseId, runs: repeat, counts, outcome };
+  return { model, effort: "medium", caseId, runs: repeat, counts, rubricReviews: 0, outcome };
 }
 
 describe("instruction eval compare harness", () => {
@@ -208,6 +209,7 @@ describe("instruction eval compare harness", () => {
       caseId: "c",
       runs,
       counts: { pass: runs - error, fail: 0, review: 0, error },
+      rubricReviews: 0,
       outcome: "error",
     });
     expect(classifyDelta(mixed("c", 3, 0), errored(3, 3, 2), 3)).toBe("regressed");
@@ -321,6 +323,7 @@ describe("instruction eval compare harness", () => {
           base: "fail",
           head: "pass",
           status: "improved",
+          rubricReviews: { base: 0, head: 0 },
           settle: [],
         },
       ]);
@@ -622,6 +625,22 @@ describe("rows a person settles", () => {
     expect(settled(rubric, pass)).toEqual([]);
     for (const other of [{ caseId: "other" }, { effort: "high" }, { model: "codex:gpt-6-astra" }])
       expect(settled([...fail, ...message.map((r) => ({ ...r, ...other }))], message)).toEqual([1, 2, 3]);
+  });
+
+  test("a review cell says whether the rubric failed or only message items did", () => {
+    const base = [repeat(1, true, true, false), repeat(2, true, true), repeat(3, true, true, false)];
+    const head = [repeat(1, true, false), repeat(2, true, true, false), repeat(3, true, true)];
+    const comparison = compareAggregates(aggregateRepeats(base, 3), aggregateRepeats(head, 3), 3);
+    expect(comparison.deltas.map((d) => [d.base, d.head, d.rubricReviews])).toEqual([["review", "review", { base: 0, head: 1 }]]);
+    const record = buildPrEvalRecord({
+      generatedAt: "2026-12-29T00:00:00.000Z", baseSha: "a".repeat(40), headSha: "b".repeat(40), harnessCommit: "c".repeat(40),
+      harnessDirty: false, comparisonMode: "instruction-overlay", evaluatedPaths: ["AGENTS.md"], usedLocalOverrides: false,
+      allowIdentical: false, caseSet: null, cases: ["c"], models: [model], efforts: ["medium"], repeat: 3,
+      authentication: "provider-proxy", base: comparison.base, head: comparison.head, regressions: 0, tolerated: 0,
+    });
+    const snippet = renderComparisonSnippet(record, comparison.deltas);
+    expect(snippet).toContain("| review (message items only) | review (rubric failed in 1 of 3) | review |");
+    expect(snippet).toContain("base 0/1 pass (0 fail, 1 review, 0 of them a rubric failure, 0 error); head 0/1 pass (0 fail, 1 review, 1 of them a rubric failure, 0 error)");
   });
 
   test("the table marks those repeats and the comment holds each question and answer", () => {

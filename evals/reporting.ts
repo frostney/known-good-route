@@ -1,4 +1,4 @@
-import { aggregateRepeats, rowOutcome } from "./judge.ts";
+import { aggregateRepeats, reviewCause, reviewLabel, rowOutcome, untrustedReason } from "./judge.ts";
 import type { EvalRunRecord } from "./types.ts";
 
 function tableCell(value: string): string {
@@ -24,7 +24,7 @@ export function renderSummary(records: EvalRunRecord[], repeat = 1): string {
   ];
   for (const a of aggregates)
     lines.push(
-      `| ${tableCell(a.model)} | ${tableCell(a.effort)} | ${tableCell(a.caseId)} | ${a.counts.pass} | ${a.counts.fail} | ${a.counts.review} | ${a.counts.error} | ${a.runs < repeat ? `INCOMPLETE (${a.runs}/${repeat})` : label[a.outcome]} |`,
+      `| ${tableCell(a.model)} | ${tableCell(a.effort)} | ${tableCell(a.caseId)} | ${a.counts.pass} | ${a.counts.fail} | ${a.counts.review} | ${a.counts.error} | ${a.runs < repeat ? `INCOMPLETE (${a.runs}/${repeat})` : a.outcome === "review" ? `${label.review} (${reviewLabel(a.rubricReviews, a.runs)})` : label[a.outcome]} |`,
     );
 
   lines.push(
@@ -39,7 +39,7 @@ export function renderSummary(records: EvalRunRecord[], repeat = 1): string {
       ? `${record.judgement.judge}${record.judgement.trusted ? "" : record.judgement.crossFamily ? " (uncalibrated)" : " (same family)"}`
       : "n/a";
     lines.push(
-      `| ${tableCell(record.model)} | ${tableCell(record.effort ?? "unspecified")} | ${tableCell(record.caseId)} | ${record.repetition} | ${label[rowOutcome(record)]} | ${tableCell(judge)} | ${record.usage?.totalTokens ?? "n/a"} |`,
+      `| ${tableCell(record.model)} | ${tableCell(record.effort ?? "unspecified")} | ${tableCell(record.caseId)} | ${record.repetition} | ${label[rowOutcome(record)]}${reviewCause(record) ? ` (${reviewCause(record)})` : ""} | ${tableCell(judge)} | ${record.usage?.totalTokens ?? "n/a"} |`,
     );
   }
 
@@ -55,8 +55,12 @@ export function renderSummary(records: EvalRunRecord[], repeat = 1): string {
         .filter((check) => !check.passed && check.category !== "discovery")
         .map((check) => (check.category === "rubric" || check.category === "message" ? `${check.name} (${check.detail})` : check.name))
         .join(", ");
+      const cause = reviewCause(record);
+      const why = cause
+        ? `${cause === "rubric" ? "rubric failed" : "message items only"}, not counted as a failure because ${untrustedReason(record.judgement!, cause)}: `
+        : "";
       lines.push(
-        `- \`${record.model}\` / \`${record.caseId}\` #${record.repetition}: ${tableCell(failed || record.error || "run failed")}`,
+        `- \`${record.model}\` / \`${record.caseId}\` #${record.repetition}: ${tableCell(why + (failed || record.error || "run failed"))}`,
       );
     }
   };
@@ -68,7 +72,7 @@ export function renderSummary(records: EvalRunRecord[], repeat = 1): string {
   );
   lines.push(
     "",
-    "Judge failures need human review while the judge is uncalibrated or shares the run's model family; they do not count as failures.",
+    "Judge failures need human review while the judge is uncalibrated or shares the run's model family; they do not count as failures. A rubric failure is a failed answer the judge could not confirm; a failure of message items only is not.",
   );
   section("Errors", "error", "No run or judge error.");
   return `${lines.join("\n")}\n`;

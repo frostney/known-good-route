@@ -444,6 +444,8 @@ describe("repeat aggregation", () => {
       "all-pass": "pass", "one-fail": "fail", review: "review", errored: "error", short: "error",
     });
     expect(result.find((a) => a.caseId === "one-fail")!.counts).toEqual({ pass: 1, fail: 1, review: 1, error: 0 });
+    expect(result.find((a) => a.caseId === "review")!.rubricReviews).toBe(1);
+    expect(result.find((a) => a.caseId === "all-pass")!.rubricReviews).toBe(0);
   });
   test("three repeats are the default", () => {
     expect(parseCli([]).repeat).toBe(3);

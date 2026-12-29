@@ -573,6 +573,29 @@ export function rowOutcome(record: Pick<EvalRunRecord, "error" | "grade" | "judg
   return "pass";
 }
 
+// Why a `review` row waits for a person. An untrusted judge's no to one of the
+// case's own rubric items is a failed answer it could not confirm; a no to a
+// shared message item alone is not. Both read `review`, so the reports name it.
+export type ReviewCause = "rubric" | "message";
+
+export function reviewCause(record: Pick<EvalRunRecord, "error" | "grade" | "judgement">): ReviewCause | undefined {
+  if (rowOutcome(record) !== "review") return undefined;
+  return record.judgement!.status === "fail" ? "rubric" : "message";
+}
+
+// Why that judge's failure was not trusted, for the reports.
+export function untrustedReason(judgement: Judgement, cause: ReviewCause): string {
+  if (!judgement.crossFamily) return `judge \`${judgement.judge}\` shares the run's model family`;
+  return cause === "rubric"
+    ? `judge \`${judgement.judge}\` is not calibrated: ${judgement.calibration}`
+    : `judge \`${judgement.judge}\` is not calibrated for message items`;
+}
+
+// A case's `review` result with its cause: the rubric when any repeat failed it.
+export function reviewLabel(rubricReviews: number, runs: number): string {
+  return rubricReviews ? `rubric failed in ${rubricReviews} of ${runs}` : "message items only";
+}
+
 export function withJudgement(grade: GradeResult, judgement: Judgement | undefined): GradeResult {
   const checks = [
     ...grade.checks.filter((c) => c.category !== "rubric" && c.category !== "message"),
@@ -589,6 +612,8 @@ export interface CaseAggregate {
   caseId: string;
   runs: number;
   counts: Record<RowOutcome, number>;
+  // The `review` repeats in which the judge failed the rubric itself.
+  rubricReviews: number;
   outcome: RowOutcome;
 }
 
@@ -612,6 +637,7 @@ export function aggregateRepeats(records: EvalRunRecord[], repeat: number): Case
         : counts.review
           ? "review"
           : "pass";
-    return { model, effort, caseId, runs: rows.length, counts, outcome };
+    const rubricReviews = rows.filter((row) => reviewCause(row) === "rubric").length;
+    return { model, effort, caseId, runs: rows.length, counts, rubricReviews, outcome };
   });
 }
