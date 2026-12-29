@@ -591,9 +591,20 @@ export function untrustedReason(judgement: Judgement, cause: ReviewCause): strin
     : `judge \`${judgement.judge}\` is not calibrated for message items`;
 }
 
+// The words every report gives a cause.
+export const reviewCauseText: Record<ReviewCause, string> = {
+  rubric: "rubric failed",
+  message: "message items only",
+};
+
 // A case's `review` result with its cause: the rubric when any repeat failed it.
 export function reviewLabel(rubricReviews: number, runs: number): string {
-  return rubricReviews ? `rubric failed in ${rubricReviews} of ${runs}` : "message items only";
+  return rubricReviews ? `${reviewCauseText.rubric} in ${rubricReviews} of ${runs}` : reviewCauseText.message;
+}
+
+// How many `review` cases a summary counts, and how many of them failed the rubric.
+export function reviewCount(reviewCases: Pick<CaseAggregate, "rubricReviews">[]): string {
+  return `${reviewCases.length} review, ${reviewCases.filter((a) => a.rubricReviews > 0).length} of them a rubric failure`;
 }
 
 export function withJudgement(grade: GradeResult, judgement: Judgement | undefined): GradeResult {

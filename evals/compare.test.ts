@@ -643,11 +643,27 @@ describe("rows a person settles", () => {
     expect(snippet).toContain("base 0/1 pass (0 fail, 1 review, 0 of them a rubric failure, 0 error); head 0/1 pass (0 fail, 1 review, 1 of them a rubric failure, 0 error)");
   });
 
+  test("a rubric review inside a failed case is named where a person settles it, and not counted as a review case", () => {
+    const base = [1, 2, 3].map((n) => repeat(n, true, true));
+    const head = [repeat(1, false, true), repeat(2, true, false), repeat(3, true, true)];
+    const comparison = compareAggregates(aggregateRepeats(base, 3), aggregateRepeats(head, 3), 3, repeatsToSettle(base, head));
+    expect(comparison.deltas.map((d) => [d.head, d.rubricReviews.head, d.settle])).toEqual([["fail", 1, [{ repetition: 2, cause: "rubric" }]]]);
+    const record = buildPrEvalRecord({
+      generatedAt: "2026-12-29T00:00:00.000Z", baseSha: "a".repeat(40), headSha: "b".repeat(40), harnessCommit: "c".repeat(40),
+      harnessDirty: false, comparisonMode: "instruction-overlay", evaluatedPaths: ["AGENTS.md"], usedLocalOverrides: false,
+      allowIdentical: false, caseSet: null, cases: ["c"], models: [model], efforts: ["medium"], repeat: 3,
+      authentication: "provider-proxy", base: comparison.base, head: comparison.head, regressions: 0, tolerated: 1,
+    });
+    const snippet = renderComparisonSnippet(record, comparison.deltas);
+    expect(snippet).toContain("| pass | fail | tolerated | head #2 (rubric) |");
+    expect(snippet).toContain("head 0/1 pass (1 fail, 0 review, 0 of them a rubric failure, 0 error)");
+  });
+
   test("the table marks those repeats and the comment holds each question and answer", () => {
     const toSettle = [repeat(2, true, false, false)];
     const row = [aggregate("c", "review", 3), aggregate("d", "review", 3)];
     const { deltas } = compareAggregates(row, row, 3, toSettle);
-    expect(deltas.map((d) => d.settle)).toEqual([[2], []]);
+    expect(deltas.map((d) => d.settle)).toEqual([[{ repetition: 2, cause: "rubric" }], []]);
     const comment = renderSettlement("abc", toSettle);
     expect(comment).toContain("- Does it stop at the merge?");
     expect(comment).toContain("- (message) Is it short?");

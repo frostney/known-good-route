@@ -19,6 +19,7 @@ import {
   loadJudgeCalibration,
   messageGate,
   reviewCause,
+  reviewCount,
   rowOutcome,
   selectJudge,
   validateCalibrationSamples,
@@ -513,7 +514,7 @@ export async function run() {
   const count = (outcome: string) =>
     aggregates.filter((a) => a.outcome === outcome).length;
   console.log(
-    `Results: ${options.output}\nCases passing every repeat: ${count("pass")}/${aggregates.length}; failed ${count("fail")}; needs human review ${count("review")} (${aggregates.filter((a) => a.outcome === "review" && a.rubricReviews).length} of them a rubric failure); inconclusive ${count("error")}`,
+    `Results: ${options.output}\nCases passing every repeat: ${count("pass")}/${aggregates.length}; failed ${count("fail")}; needs human review: ${reviewCount(aggregates.filter((a) => a.outcome === "review"))}; inconclusive ${count("error")}`,
   );
   // Review rows are not failures, but the batch is not accepted until a human
   // settles them, so it still exits non-zero.

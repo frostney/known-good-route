@@ -119,5 +119,8 @@ describe("eval result reporting", () => {
     expect(summary).toContain("| worded | 0 | 0 | 2 | 0 | NEEDS HUMAN REVIEW (message items only) |");
     expect(summary).toContain("| worded | 2 | NEEDS HUMAN REVIEW (message) | codex:gpt-6-astra (same family) |");
     expect(summary).toContain("#2: message items only, not counted as a failure because judge `codex:gpt-6-astra` shares the run's model family: message short");
+    const crossFamily = { ...messageOnly, crossFamily: true };
+    const uncalibrated = renderSummary([{ ...record, judgement: crossFamily }], 1);
+    expect(uncalibrated).toContain("#2: message items only, not counted as a failure because judge `codex:gpt-6-astra` is not calibrated for message items: message short");
   });
 });

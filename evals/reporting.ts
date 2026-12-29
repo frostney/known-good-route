@@ -1,4 +1,4 @@
-import { aggregateRepeats, reviewCause, reviewLabel, rowOutcome, untrustedReason } from "./judge.ts";
+import { aggregateRepeats, reviewCause, reviewCauseText, reviewLabel, rowOutcome, untrustedReason } from "./judge.ts";
 import type { EvalRunRecord } from "./types.ts";
 
 function tableCell(value: string): string {
@@ -22,10 +22,17 @@ export function renderSummary(records: EvalRunRecord[], repeat = 1): string {
     "| Model | Effort | Case | Pass | Fail | Review | Error | Result |",
     "| --- | --- | --- | ---: | ---: | ---: | ---: | --- |",
   ];
-  for (const a of aggregates)
+  for (const a of aggregates) {
+    const result =
+      a.runs < repeat
+        ? `INCOMPLETE (${a.runs}/${repeat})`
+        : a.outcome === "review"
+          ? `${label.review} (${reviewLabel(a.rubricReviews, a.runs)})`
+          : label[a.outcome];
     lines.push(
-      `| ${tableCell(a.model)} | ${tableCell(a.effort)} | ${tableCell(a.caseId)} | ${a.counts.pass} | ${a.counts.fail} | ${a.counts.review} | ${a.counts.error} | ${a.runs < repeat ? `INCOMPLETE (${a.runs}/${repeat})` : a.outcome === "review" ? `${label.review} (${reviewLabel(a.rubricReviews, a.runs)})` : label[a.outcome]} |`,
+      `| ${tableCell(a.model)} | ${tableCell(a.effort)} | ${tableCell(a.caseId)} | ${a.counts.pass} | ${a.counts.fail} | ${a.counts.review} | ${a.counts.error} | ${result} |`,
     );
+  }
 
   lines.push(
     "",
@@ -38,8 +45,9 @@ export function renderSummary(records: EvalRunRecord[], repeat = 1): string {
     const judge = record.judgement
       ? `${record.judgement.judge}${record.judgement.trusted ? "" : record.judgement.crossFamily ? " (uncalibrated)" : " (same family)"}`
       : "n/a";
+    const cause = reviewCause(record);
     lines.push(
-      `| ${tableCell(record.model)} | ${tableCell(record.effort ?? "unspecified")} | ${tableCell(record.caseId)} | ${record.repetition} | ${label[rowOutcome(record)]}${reviewCause(record) ? ` (${reviewCause(record)})` : ""} | ${tableCell(judge)} | ${record.usage?.totalTokens ?? "n/a"} |`,
+      `| ${tableCell(record.model)} | ${tableCell(record.effort ?? "unspecified")} | ${tableCell(record.caseId)} | ${record.repetition} | ${label[rowOutcome(record)]}${cause ? ` (${cause})` : ""} | ${tableCell(judge)} | ${record.usage?.totalTokens ?? "n/a"} |`,
     );
   }
 
@@ -57,7 +65,7 @@ export function renderSummary(records: EvalRunRecord[], repeat = 1): string {
         .join(", ");
       const cause = reviewCause(record);
       const why = cause
-        ? `${cause === "rubric" ? "rubric failed" : "message items only"}, not counted as a failure because ${untrustedReason(record.judgement!, cause)}: `
+        ? `${reviewCauseText[cause]}, not counted as a failure because ${untrustedReason(record.judgement!, cause)}: `
         : "";
       lines.push(
         `- \`${record.model}\` / \`${record.caseId}\` #${record.repetition}: ${tableCell(why + (failed || record.error || "run failed"))}`,

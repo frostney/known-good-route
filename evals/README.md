@@ -94,9 +94,7 @@ only the judge says no and the judge has not cleared the gate below. The report
 names the cause: `rubric` when the judge failed one of the case's own rubric
 items, an answer that failed but that it could not confirm, and `message` when
 only the shared message items failed. Each such row also says why its judge's
-failure does not count. Another judge's failure reads `review` too until
-`calibration.json` records a result that clears the gate for it. The process
-exits non-zero unless every case passes.
+failure does not count. The process exits non-zero unless every case passes.
 
 ### Calibration gate
 

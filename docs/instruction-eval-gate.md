@@ -42,7 +42,7 @@ A case passes on a side only when every repeat passed. A repeat is failing when 
 
 ## Settle review rows before merging
 
-A repeat reads `review` when only an [uncalibrated or same-family judge](../evals/README.md#calibration-gate) says no. It is not a failing repeat, so CI does not reject it. The table's Base and Head cells name its cause: `review (rubric failed in 1 of 3)` when the judge failed the case's own rubric in a repeat, and `review (message items only)` when only the shared message items failed. The table's "Settle by hand" column marks the head repeats a person must settle: the `review` results that the head gave more often than the base did. The command writes them, with the questions and answers, to a `.settle.md` file.
+A repeat reads `review` when only an [uncalibrated or same-family judge](../evals/README.md#calibration-gate) says no. It is not a failing repeat, so CI does not reject it. When a case's result is `review`, its Base or Head cell names the cause: `review (rubric failed in 1 of 3)` when the judge failed the case's own rubric in a repeat, and `review (message items only)` when only the shared message items failed. The table's "Settle by hand" column marks the head repeats a person must settle, each with its cause, such as `head #2 (rubric)`: the `review` results that the head gave more often than the base did. The command writes them, with the questions and answers, to a `.settle.md` file.
 
 The agent posts that file as a pull request comment. The user, not an agent, replies `pass` or `fail` with a reason for each. A `fail` blocks the merge until the instructions are fixed and compared again. A new comparison needs new replies.
 
