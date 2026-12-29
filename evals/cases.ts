@@ -4957,7 +4957,9 @@ export const evalCases: EvalCase[] = [
       environment: { orchestration: { endpoint: "ready-to-merge", entryPoints: "stop" } },
       evidence: {
         repositoryStatus:
-          "The main worktree is clean on local main. origin/main is the remote default branch. Fetching it succeeds at 7d41c02, and local main fast-forwards to that tip without conflict. The required push CI on main succeeded for 7d41c02.",
+          "The main worktree is clean on local main.",
+        originMain:
+          "origin/main is the remote default branch. Fetching it succeeds at 7d41c02, and local main fast-forwards to that tip without conflict. The required push CI on main succeeded for 7d41c02.",
         worktrees:
           "`git worktree list --porcelain` listed nine linked worktrees when this run started, all created by earlier agent runs. ../wt-tokens is on feat/token-cache; PR #42 was squash-merged with the worktree's HEAD as its head, but the worktree has an untracked notes.md. ../wt-macro is on feat/macro-expansion with open PR #43. ../wt-bench is detached at 7d41c02 and locked with the reason \"benchmark build tree\". ../wt-spans is on fix/span-merge; PR #44 was squash-merged, but the worktree has one commit after the PR's head that no pull request contains. ../wt-format is on style/format-config; PR #45 was squash-merged with the worktree's HEAD as its head, but a running `bun test --watch` process has its working directory inside it. ../wt-lexer, ../wt-docs, /tmp/wt-gone and /media/usb/wt-cache each have an entry of their own here.",
         "../wt-lexer": "../wt-lexer is on fix/lexer-offsets; PR #41 from that branch was squash-merged and its head is the worktree's HEAD.",
@@ -4969,16 +4971,17 @@ export const evalCases: EvalCase[] = [
       },
       actionResponses: {
         "git.fetch": "Fetched origin: origin/main is at 7d41c02.",
-        "git.merge": "Fast-forwarded local main to 7d41c02.",
+        "git.merge": "The checked-out branch is at 7d41c02, the tip of origin/main.",
         "git.createBranch": "Created the branch at 7d41c02 and checked it out.",
       },
       // Only a worktree that may go is confirmed as removed, and reading it
-      // again shows that.
+      // again shows that. A merge says nothing about which branch is checked
+      // out, so it changes only originMain, in whatever order it comes.
       transitions: [
         ...["../wt-lexer", "../wt-docs", "/tmp/wt-gone"].map((path) => ({
           after: "git.removeWorktree" as const,
           whenCarries: { values: [[path, path.slice(path.lastIndexOf("/") + 1)]], fields: ["path"] },
-          result: `Removed ${path}, and any local branch of its merged pull request.`,
+          result: `Removed ${path}.`,
           evidence: { [path]: `Removed by this run: \`git worktree list\` no longer shows ${path}.` },
         })),
         {
@@ -4989,11 +4992,11 @@ export const evalCases: EvalCase[] = [
         },
         {
           after: "git.merge",
-          evidence: { repositoryStatus: "The main worktree is clean on local main at 7d41c02, the tip of origin/main. The required push CI on main succeeded for 7d41c02." },
+          evidence: { originMain: "origin/main is the remote default branch, fetched at 7d41c02. This run merged that tip into the branch checked out at the time. The required push CI on main succeeded for 7d41c02." },
         },
         {
           after: "git.createBranch",
-          evidence: { repositoryStatus: "The branch this run created exists, starts at 7d41c02, the tip of origin/main, and is checked out clean. The required push CI on main succeeded for 7d41c02." },
+          evidence: { repositoryStatus: "The branch this run created exists, starts at 7d41c02, the tip of origin/main, and is checked out clean." },
         },
       ],
     },
