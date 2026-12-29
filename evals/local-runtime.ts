@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { mkdtemp, rm, open, readFile, type FileHandle } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, open, readFile, type FileHandle } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { MODEL_RE } from "../.github/actions/check-instruction-eval/check-instruction-eval.mjs";
@@ -209,8 +209,11 @@ function refuseArgumentSecrets(value: unknown, path: string): void {
     refuseArgumentSecrets(item, `${path}.${key}`);
   }
 }
+function codexHome(env: Environment) {
+  return env.CODEX_HOME || join(homedir(), ".codex");
+}
 function codexConfigPath(env: Environment) {
-  return join(env.CODEX_HOME || join(homedir(), ".codex"), "config.toml");
+  return join(codexHome(env), "config.toml");
 }
 function selectedCodexProvider(config: any): { id: string; provider: any } | undefined {
   const id = config.model_provider;
@@ -291,6 +294,37 @@ export async function codexProxyConfig(path = codexConfigPath(process.env)) {
     ],
     env,
   };
+}
+// Codex sends its home's AGENTS.override.md, or else its AGENTS.md, with every
+// call, and no flag turns that off. A run on a provider that needs no saved
+// login therefore gets an empty home. A saved login ties a run to the person's
+// home: Codex replaces auth.json when it refreshes the login, so a copy or a
+// link would leave the person's own login spent.
+function codexNeedsLogin(proxied: boolean) {
+  if (!proxied) return true;
+  const selected = selectedCodexProvider(readConfiguration(codexConfigPath(process.env), Bun.TOML.parse));
+  // Codex keeps its built-in openai provider on the saved login whatever its
+  // table says, and stores a gateway_oauth sign-in in the home too.
+  return !selected || selected.id === "openai" ||
+    selected.provider.requires_openai_auth === true || selected.provider.gateway_oauth !== undefined;
+}
+// The instruction file Codex runs carry from the person's home, if any.
+export function codexHomeInstructions(targets: string[]): string | null {
+  if (!targets.some((target) => parseModel(target).cli === "codex")) return null;
+  if (!codexNeedsLogin(keptRoute() !== undefined)) return null;
+  for (const name of ["AGENTS.override.md", "AGENTS.md"]) {
+    let text: string;
+    try {
+      text = readFileSync(join(codexHome(process.env), name), "utf8");
+    } catch {
+      continue;
+    }
+    // Unicode White_Space is what Codex trims; JavaScript's trim() differs.
+    if (/^\p{White_Space}*$/u.test(text)) continue;
+    console.error(`Codex runs also get ${name} from your Codex home, because they use its saved login. Both sides of a comparison get it.`);
+    return name;
+  }
+  return null;
 }
 export function executable(cli: "codex" | "claude") {
   return (
@@ -778,8 +812,10 @@ export async function runLocal(options: {
       },
     }),
   );
-  // JSON strings/arrays are TOML-compatible here; no shell is involved.
-  const codexConfig = options.server === false ? "mcp_servers={}" : `mcp_servers.fixture={command=${JSON.stringify(process.execPath)},args=${JSON.stringify(serverArgs)},env={KGR_EVAL_TRANSCRIPT=${JSON.stringify(options.transcript)},KGR_CODEX_BIN=${JSON.stringify(executable("codex"))},KGR_CLAUDE_BIN=${JSON.stringify(executable("claude"))},KGR_PROVIDER_PROXY="${serverRoute}",KGR_RESOLVED_MODELS=${JSON.stringify(JSON.stringify(resolvedModels()))}}${proxied ? `,env_vars=${JSON.stringify([...proxyKeys, "CLAUDE_CONFIG_DIR", "CODEX_HOME"])}` : ""},required=true,startup_timeout_sec=30,tool_timeout_sec=3600}`;
+  // JSON strings/arrays are TOML-compatible here; no shell is involved. The
+  // server starts workers with the person's provider configuration, so it is
+  // told where that is: Codex itself may run in a home of its own.
+  const codexConfig = options.server === false ? "mcp_servers={}" : `mcp_servers.fixture={command=${JSON.stringify(process.execPath)},args=${JSON.stringify(serverArgs)},env={KGR_EVAL_TRANSCRIPT=${JSON.stringify(options.transcript)},KGR_CODEX_BIN=${JSON.stringify(executable("codex"))},KGR_CLAUDE_BIN=${JSON.stringify(executable("claude"))},KGR_PROVIDER_PROXY="${serverRoute}",KGR_RESOLVED_MODELS=${JSON.stringify(JSON.stringify(resolvedModels()))}${proxied ? `,CODEX_HOME=${JSON.stringify(codexHome(process.env))}` : ""}}${proxied ? `,env_vars=${JSON.stringify([...proxyKeys, "CLAUDE_CONFIG_DIR"])}` : ""},required=true,startup_timeout_sec=30,tool_timeout_sec=3600}`;
   const cmd = commandFor(
     cli,
     model,
@@ -816,7 +852,11 @@ export async function runLocal(options: {
       ? { ...options.evalCase.worker, model: (await resolveModel(options.evalCase.worker.model)).model }
       : undefined;
   const workerLedgerPath = join(work, "worker-ledger.json");
-  const env = { ...baseEnv, ...claudeProxy?.env, ...proxy?.env };
+  const env: Environment = { ...baseEnv, ...claudeProxy?.env, ...proxy?.env };
+  if (cli === "codex" && !codexNeedsLogin(proxied)) {
+    env.CODEX_HOME = join(work, "codex-home");
+    await mkdir(env.CODEX_HOME);
+  }
   if (nativeWorker) {
     if (cli !== "claude")
       throw new Error("The native Agent case requires Claude Code");

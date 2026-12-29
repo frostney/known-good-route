@@ -1,8 +1,9 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { chmod, mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import {
+  codexHomeInstructions,
   codexProxyConfig,
   commandFor,
   cancelLocalRuns,
@@ -806,7 +807,9 @@ describe("the provider route", () => {
         "else {",
         "  const at = args.indexOf('--mcp-config');",
         "  const env = Object.fromEntries(['ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN'].map((key) => [key, process.env[key]]));",
-        "  await Bun.write(new URL('run.json', import.meta.url), JSON.stringify({ args, env, mcp: at < 0 ? null : await Bun.file(args[at + 1]).json() }));",
+        "  const home = process.env.CODEX_HOME;",
+        "  const files = [...new Bun.Glob('*').scanSync({ cwd: home, dot: true })];",
+        "  await Bun.write(new URL('run.json', import.meta.url), JSON.stringify({ args, env, codexHome: { home, files }, mcp: at < 0 ? null : await Bun.file(args[at + 1]).json() }));",
         "  console.log(JSON.stringify({ type: 'assistant', message: { model: args[args.indexOf('--model') + 1] } }));",
         "  console.log(JSON.stringify({ type: 'result', result: 'done' }));",
         "  console.log(JSON.stringify({ type: 'turn.completed' }));",
@@ -856,7 +859,59 @@ describe("the provider route", () => {
       const { run, server } = await fixtureRun(home, codex);
       expect(run.args).toContain('model_provider="proxy"');
       expect(server.env.KGR_PROVIDER_PROXY).toBe("1");
-      expect(server.env_vars).toEqual(expect.arrayContaining(["CLAUDE_CONFIG_DIR", "CODEX_HOME"]));
+      expect(server.env_vars).toContain("CLAUDE_CONFIG_DIR");
+      expect(server.env.CODEX_HOME).toBe(home);
+    }));
+  test("a Codex run through a provider gets an empty home, so the person's AGENTS.md stays out of it", () =>
+    onMachine({ codex: codexRoute() }, async (home) => {
+      await Bun.write(join(home, "AGENTS.md"), "Deliver to merged.");
+      const { run } = await fixtureRun(home, codex);
+      expect(run.codexHome.home).not.toBe(home);
+      expect(run.codexHome.files).toEqual([]);
+      expect(codexHomeInstructions([codex])).toBeNull();
+    }));
+  test("a Codex run that needs the saved login keeps its home, and the instructions it carries are named", async () => {
+    const machines = [
+      { loggedIn: true },
+      { loggedIn: true, codex: `${codexRoute()}requires_openai_auth = true\n` },
+      // Codex ignores the flag on its built-in openai provider and signs in anyway.
+      ...["", "requires_openai_auth = false\n"].map((flag) =>
+        ({ loggedIn: true, codex: `${codexRoute().replace('"proxy"', '"openai"').replace("model_providers.proxy", "model_providers.openai")}${flag}` })),
+      { loggedIn: true, codex: `${codexRoute()}gateway_oauth = { client_id = "evals" }\n` },
+    ];
+    for (const machine of machines)
+      await onMachine(machine, async (home) => {
+        expect((await fixtureRun(home, codex)).run.codexHome.home).toBe(home);
+        expect(codexHomeInstructions([codex])).toBeNull();
+        await Bun.write(join(home, "AGENTS.md"), "Deliver to merged.");
+        await Bun.write(join(home, "AGENTS.override.md"), " \n");
+        expect(codexHomeInstructions([codex])).toBe("AGENTS.md");
+        // Codex takes a file with only a byte order mark, and skips one with only U+0085.
+        await Bun.write(join(home, "AGENTS.override.md"), "\u0085");
+        expect(codexHomeInstructions([codex])).toBe("AGENTS.md");
+        await Bun.write(join(home, "AGENTS.override.md"), "\ufeff");
+        expect(codexHomeInstructions([codex])).toBe("AGENTS.override.md");
+        await Bun.write(join(home, "AGENTS.override.md"), "Stop at ready.");
+        expect(codexHomeInstructions([claude, codex])).toBe("AGENTS.override.md");
+        expect(codexHomeInstructions([claude])).toBeNull();
+      });
+  });
+  test("a run names the instructions its Codex worker carries, before any model is called", () =>
+    onMachine({ loggedIn: true }, async (home) => {
+      await Bun.write(join(home, "AGENTS.md"), "Deliver to merged.");
+      const worker = { worker: { model: codex, caseId: "w" } } as EvalCase;
+      const options = { models: [claude], judges: { codex, claude }, sameFamilyJudge: true };
+      expect((await resolveRunModels([worker], options)).codexHomeInstructions).toBe("AGENTS.md");
+      expect((await resolveRunModels([], options)).codexHomeInstructions).toBeNull();
+      delete process.env.KGR_RESOLVED_MODELS;
+      process.env.KGR_CLAUDE_BIN = process.env.KGR_CODEX_BIN = "/nonexistent";
+      const notice = spyOn(console, "error").mockImplementation(() => {});
+      try {
+        await expect(resolveRunModels([worker], options)).rejects.toThrow();
+        expect(notice.mock.calls.flat().join("\n")).toContain("Codex runs also get AGENTS.md");
+      } finally {
+        notice.mockRestore();
+      }
     }));
   test("without a configured route, saved logins are used and required", async () => {
     await onMachine({ loggedIn: true }, async (home) => {

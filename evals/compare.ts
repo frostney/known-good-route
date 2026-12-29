@@ -808,7 +808,7 @@ export async function runCompare(argv = Bun.argv.slice(2)) {
       }
     }
 
-    const { models, judges, versions } = await resolveRunModels(cases, options, () => cancelled);
+    const { models, judges, versions, codexHomeInstructions } = await resolveRunModels(cases, options, () => cancelled);
     const judgePlan = await planJudges(models, judges);
 
     const baseRecords: EvalRunRecord[] = [];
@@ -854,6 +854,7 @@ export async function runCompare(argv = Bun.argv.slice(2)) {
             headRef: options.headRef,
             sameFamilyJudge: options.sameFamilyJudge,
             judges: judgePlan,
+            codexHomeInstructions,
             deltas: comparison.deltas,
             baseRecords,
             headRecords,
