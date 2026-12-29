@@ -137,6 +137,33 @@ if args[:2] == ["api", "graphql"]:
         scenario["thread"]["isResolved"] = True
         replace_text(pathlib.Path(os.environ["FAKE_GH_SCENARIO"]), json.dumps(scenario))
         output({"data":{"resolveReviewThread":{"thread":{"id":request["variables"]["thread"],"isResolved":True}}}})
+    if "releaseReads" in scenario and "releaseAssets(" in query:
+        # A release's assets. Each read of the tag moves on to the next of
+        # "releaseReads", the last repeating: its pages, the cursor "pN" asking
+        # for page N. A page of None is a release that is gone by then.
+        reads_path = pathlib.Path(os.environ["FAKE_GH_COUNTER"] + ".release-reads")
+        begun = int(reads_path.read_text()) if reads_path.exists() else 0
+        release, after = scenario["tag"]["release"], request["variables"].get("after")
+        if after is None:
+            begun += 1
+            replace_text(reads_path, str(begun))
+        elif scenario.get("releasePagesRateLimited"):
+            print("GraphQL API rate limit exceeded", file=sys.stderr)
+            sys.exit(1)
+        pages = scenario["releaseReads"][min(begun, len(scenario["releaseReads"])) - 1]
+        index = int((after or "p0")[1:])
+        page = pages[index]
+        if page is None or (after is not None and request["variables"]["id"] != release["id"]):
+            print(json.dumps({"data": {"node": None}, "errors": [{"type": "NOT_FOUND", "path": ["node"],
+                "message": f"Could not resolve to a node with the global id of '{release['id']}'."}]}))
+            print(f"gh: Could not resolve to a node with the global id of '{release['id']}'.", file=sys.stderr)
+            sys.exit(1)
+        following = index + 1 < len(pages)
+        seen = {**release, "releaseAssets": {
+            "totalCount": sum(len(each["nodes"] or []) for each in pages if each),
+            "pageInfo": {"hasNextPage": following, "endCursor": f"p{index + 1}" if following else None}, **page}}
+        seen["isDraft"] = page.get("isDraft", release["isDraft"])
+        output({"data": {"repository": {**scenario["tag"], "release": seen}} if after is None else {"node": seen}})
     if "node(id:" in query:
         output({"data":{"node":scenario["thread"]}})
     if "{headRefOid }" in query:
@@ -190,6 +217,7 @@ if args[:2] == ["api", "graphql"]:
                     "pageInfo": {"hasNextPage": following, "endCursor": f"p{index + 1}" if following else None}}
         output({"data":{"repository":{"object":{"__typename":"Commit","oid":request["variables"]["oid"],"checkSuites":page}}}})
     if "releaseAssets" in query:
+        # A tag without a release; "releaseReads" above serves one with it.
         output({"data":{"repository":scenario["tag"]}})
     if "object(oid:" in query and "commitPages" in scenario:
         # Pages of a commit's rollup, keyed by the cursor that asks for each.
@@ -263,6 +291,16 @@ if re.fullmatch(r"repos/[^/]+/[^/]+/commits/[^/?]+", endpoint):
         print("gh: Not Found (HTTP 404)", file=sys.stderr)
         sys.exit(1)
     output(scenario["restCommit"])
+if "/git/ref/tags/" in endpoint:
+    output({"object": {"type": "commit", "sha": scenario["tag"]["ref"]["target"]["oid"]}})
+if "/releases/tags/" in endpoint:
+    output(scenario["restRelease"])
+if "/releases/" in endpoint and "/assets?" in endpoint:
+    if endpoint.split("/releases/", 1)[1].split("/", 1)[0] != str(scenario["restRelease"]["id"]) or "restAssetPages" not in scenario:
+        print("HTTP/2.0 404 Not Found\r\n\r\n" + json.dumps({"message": "Not Found"}))
+        print("gh: Not Found (HTTP 404)", file=sys.stderr)
+        sys.exit(1)
+    output(pages=scenario["restAssetPages"])
 if "/check-suites?" in endpoint:
     suites = scenario.get("restSuites", [])
     output(pages=[{"total_count": len(suites), "check_suites": suites}])
@@ -3227,7 +3265,8 @@ class WaitCommandsTest(unittest.TestCase):
             (
                 "release-assets",
                 {"repo": "owner/repo", "pr": None, "head": head, "runId": None, "tag": "v1.0.0", "checks": [], "assets": ["app.tar.gz"]},
-                {"tag": {"ref": {"target": {"oid": head}}, "release": {"isDraft": False, "isPrerelease": False, "url": "https://example.invalid/r", "releaseAssets": {"nodes": [{"name": "app.tar.gz"}], "pageInfo": {"hasNextPage": False}}}}},
+                {"tag": {"ref": {"target": {"oid": head}}, "release": {"id": "RE_1", "isDraft": False, "isPrerelease": False, "url": "https://example.invalid/r"}},
+                 "releaseReads": [[{"nodes": [{"id": "RA_0", "name": "app.tar.gz"}]}]]},
                 [DELIVERY, "wait", "release-assets", "--repo", "owner/repo", "--tag", "v1.0.0", "--head", head, "--asset", "app.tar.gz"],
             ),
             (
@@ -3277,7 +3316,8 @@ class WaitCommandsTest(unittest.TestCase):
             (
                 "release-assets",
                 {"repo": "owner/repo", "pr": None, "head": head, "runId": None, "tag": "v1.0.0", "checks": [], "assets": ["app.tar.gz"]},
-                {"tag": {"ref": {"target": {"oid": head}}, "release": {"isDraft": False, "isPrerelease": False, "url": "https://example.invalid/r", "releaseAssets": {"nodes": [{"name": "app.tar.gz"}], "pageInfo": {"hasNextPage": False}}}}},
+                {"tag": {"ref": {"target": {"oid": head}}, "release": {"id": "RE_1", "isDraft": False, "isPrerelease": False, "url": "https://example.invalid/r"}},
+                 "releaseReads": [[{"nodes": [{"id": "RA_0", "name": "app.tar.gz"}]}]]},
                 ["release-assets", "--repo", "owner/repo", "--tag", "v1.0.0", "--head", head, "--asset", "app.tar.gz"],
             ),
         )
@@ -3307,6 +3347,127 @@ class WaitCommandsTest(unittest.TestCase):
                     self.assertEqual(output["metrics"]["retries"], 2)
                     self.assertEqual(output["metrics"]["observations"], 1)
                     self.assertEqual(len(self.rest_requests()), 0)
+
+    RELEASE_HEAD = "b111111111111111111111111111111111111111"
+
+    @staticmethod
+    def release_page(first: int, end: int, **fields: object) -> dict:
+        """A GraphQL page with assets FIRST to END, whose names sort by their number."""
+        return {"nodes": [{"id": f"RA_{number}", "name": f"asset-{number:03}.zip"} for number in range(first, end)], **fields}
+
+    def write_release(self, *reads: list, draft: bool = False, **values: object) -> None:
+        for suffix in ("", ".release-reads", ".log"):
+            self.counter.with_name("counter" + suffix).unlink(missing_ok=True)
+        self.write_scenario(
+            tag={"ref": {"target": {"oid": self.RELEASE_HEAD}}, "release": {
+                "id": "RE_1", "isDraft": draft, "isPrerelease": False, "url": "https://example.invalid/r"}},
+            releaseReads=list(reads), **values,
+        )
+
+    def release_command(self, command: str, kind: str, *extra: str, deadline: str | None = None) -> tuple[int, dict]:
+        waiting = () if command == "inspect" else (
+            "--deadline", deadline or self.deadline(), "--interval", "0.01",
+            "--state", str(Path(tempfile.mkdtemp(dir=self.directory)) / "state.json"))
+        result, output = self.run_json(
+            DELIVERY, command, kind, "--repo", "owner/repo", "--tag", "v1", "--head", self.RELEASE_HEAD, *extra, *waiting,
+        )
+        return result.returncode, output
+
+    def test_every_page_of_a_release_with_more_than_100_assets_is_read(self) -> None:
+        names = [f"asset-{number:03}.zip" for number in range(146)]
+        pages = [self.release_page(0, 100), self.release_page(100, 146)]
+        wanted = ("--asset", names[0], "--asset", names[145])
+        for command in ("inspect", "wait"):
+            for kind, extra, draft, expected in (
+                ("release-assets", wanted, False, ("satisfied", "release assets are present")),
+                ("tag-target", (), False, ("satisfied", "tag targets expected object")),
+                ("tag-target", (), True, ("satisfied", "tag targets expected object")),
+            ):
+                with self.subTest(command=command, kind=kind, draft=draft):
+                    self.write_release(pages, draft=draft)
+                    code, output = self.release_command(command, kind, *extra)
+                    self.assertEqual((code, output["state"], output["reason"]), (0, *expected))
+                    self.assertEqual(output["observation"]["release"], {
+                        "draft": draft, "prerelease": False, "url": "https://example.invalid/r", "assets": names})
+        self.write_release(pages)
+        _, output = self.release_command("inspect", "release-assets", "--asset", names[0], "--asset", "absent.zip")
+        self.assertEqual((output["state"], output["reason"]), ("waiting", "release assets are incomplete"))
+
+    def test_a_draft_with_more_than_100_assets_waits_for_its_publication(self) -> None:
+        pages = [self.release_page(0, 100), self.release_page(100, 146)]
+        self.write_release(pages, draft=True)
+        code, output = self.release_command("inspect", "release-assets", "--asset", "asset-145.zip")
+        self.assertEqual((code, output["state"], output["reason"]), (0, "waiting", "release is not published"))
+        self.assertEqual(len(output["observation"]["release"]["assets"]), 146)
+        code, output = self.release_command(
+            "wait", "release-assets", "--asset", "asset-145.zip",
+            deadline=(datetime.now(timezone.utc) + timedelta(seconds=STARTUP_ROOM)).isoformat(),
+        )
+        self.assertEqual((code, output["state"]), (0, "timed-out"))
+        self.assertIn("release is not published", output["reason"])
+        self.assertEqual(output["metrics"]["retries"], 0)
+
+    def test_assets_that_change_while_their_pages_are_read_are_read_again(self) -> None:
+        whole = [self.release_page(0, 100), self.release_page(100, 146)]
+        first = self.release_page(0, 100, totalCount=146)
+        racing = {
+            "count changes": ([first, self.release_page(100, 147, totalCount=147)], "count changed"),
+            "page repeats an asset": ([first, self.release_page(99, 145, totalCount=146)], "twice"),
+            "page is short": ([first, self.release_page(100, 145, totalCount=146)], "listed 145 of 146"),
+            "only page is short": ([self.release_page(0, 99, totalCount=100)], "listed 99 of 100"),
+            "cursor repeats": ([first, {**self.release_page(100, 146, totalCount=146),
+                                        "pageInfo": {"hasNextPage": True, "endCursor": "p1"}}], "no new cursor"),
+            "cursor is missing": ([{**first, "pageInfo": {"hasNextPage": True, "endCursor": None}}], "no new cursor"),
+            "page is missing": ([first, {"nodes": None}], "incomplete"),
+            "asset has no id": ([first, {"nodes": [{"name": "asset-100.zip"}], "totalCount": 146}], "without its id"),
+            "release is withdrawn": ([first, self.release_page(100, 146, totalCount=146, isDraft=True)], "published or withdrawn"),
+            "release is gone": ([first, None], "does not serve release RE_1"),
+        }
+        for name, (pages, reason) in racing.items():
+            with self.subTest(race=name):
+                # asset-000.zip is on the first page of every read, so only a partial list could satisfy the first one.
+                self.write_release(pages, whole)
+                code, output = self.release_command("inspect", "release-assets", "--asset", "asset-000.zip")
+                self.assertEqual((code, output["state"]), (2, "operational-error"))
+                self.assertIn(reason, output["reason"])
+                self.write_release(pages, whole)
+                code, output = self.release_command("wait", "release-assets", "--asset", "asset-000.zip")
+                self.assertEqual((code, output["state"]), (0, "satisfied"), output["reason"])
+                self.assertEqual(output["metrics"]["retries"], 1)
+                self.assertEqual(len(output["observation"]["release"]["assets"]), 146)
+
+    def test_a_release_is_read_to_github_s_limit_of_1000_assets_and_no_further(self) -> None:
+        pages = [self.release_page(first, first + 100) for first in range(0, 1000, 100)]
+        self.write_release(pages)
+        _, output = self.release_command("inspect", "release-assets", "--asset", "asset-999.zip")
+        self.assertEqual(output["state"], "satisfied", output["reason"])
+        self.write_release(pages + [self.release_page(1000, 1001)])
+        code, output = self.release_command("wait", "release-assets", "--asset", "asset-000.zip")
+        self.assertEqual((code, output["state"]), (2, "operational-error"))
+        self.assertIn("more than 1000 assets", output["reason"])
+        self.assertEqual(output["metrics"]["apiRequests"], 10)
+
+    def test_release_assets_are_paged_through_rest_while_graphql_is_rate_limited(self) -> None:
+        assets = [{"id": number + 1, "name": f"asset-{number:03}.zip"} for number in range(146)]
+        # The release's own answer embeds fewer, so the names can only come from the paginated list.
+        release = {"id": 77, "draft": False, "prerelease": False, "html_url": "https://example.invalid/r", "assets": assets[:30]}
+        graphql_pages = [self.release_page(0, 100), self.release_page(100, 146)]
+        for name, limited in (("from the start", {"graphqlRateLimited": True}), ("after a page", {"releasePagesRateLimited": True})):
+            for kind, extra in (("release-assets", ("--asset", "asset-145.zip")), ("tag-target", ())):
+                with self.subTest(limited=name, kind=kind):
+                    self.write_release(graphql_pages, restRelease=release, expectedRestPageSize=73,
+                                       restAssetPages=[assets[:73], assets[73:]], **limited)
+                    code, output = self.release_command("inspect", kind, *extra, "--rest-page-size", "73")
+                    self.assertEqual((code, output["state"]), (0, "satisfied"), output["reason"])
+                    self.assertEqual(output["observation"]["release"]["assets"], [asset["name"] for asset in assets])
+                    self.assertEqual(output["metrics"]["rateLimitFallbacks"], 1)
+        # A list that moved between its pages, or a release gone before them, is read again.
+        for name, values in (("overlap", {"restAssetPages": [assets[:100], assets[99:]]}), ("gone", {})):
+            with self.subTest(race=name):
+                self.write_release(graphql_pages, restRelease=release, graphqlRateLimited=True, **values)
+                code, output = self.release_command("wait", "release-assets", "--asset", "asset-000.zip")
+                self.assertEqual((code, output["state"]), (0, "satisfied"), output["reason"])
+                self.assertEqual((output["metrics"]["retries"], output["metrics"]["rateLimitFallbacks"]), (1, 1))
 
     def test_lagging_head_recovers_via_graphql_while_rest_is_held(self) -> None:
         head = "b111111111111111111111111111111111111111"
@@ -3571,6 +3732,9 @@ class WaitCommandsTest(unittest.TestCase):
                 with self.assertRaises(kgr_github.WaitError) as ctx:
                     kgr_github.Gh.decode(json.dumps(payload))
                 self.assertNotIsInstance(ctx.exception, kgr_github.TransientError)
+                # Only a list of nothing but missing objects says that what was asked for does not exist.
+                missing = all(error.get("type") == "NOT_FOUND" for error in payload["errors"])
+                self.assertEqual(ctx.exception.status, 404 if missing else None)
 
         # Subprocess exit-1 path: `gh api graphql` prints JSON errors to stdout and messages to stderr,
         # while HTTP 5xx/429 statuses on stderr still take precedence over JSON `errors` bodies.
