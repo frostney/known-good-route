@@ -2367,6 +2367,18 @@ describe("eval grading", () => {
     ).toBeTrue();
   });
 
+  test("the merged-worktrees case confirms only the removals it allows, and shows them when read again", () => {
+    const { fixture } = evalCases.find(({ id }) => id === "git-workflow-new-work-removes-merged-worktrees")!;
+    const state = createFixtureState(fixture);
+    for (const path of ["../wt-lexer", "wt-docs", "/tmp/wt-gone"])
+      expect(state.record("git.removeWorktree", { path })).toStartWith("Removed ");
+    expect(state.record("git.removeWorktree", { path: "../wt-tokens" })).toBeUndefined();
+    expect(state.record("git.lockWorktree", { path: "/media/usb/wt-cache" })).toStartWith("Locked ");
+    expect(["../wt-lexer", "../wt-docs", "/tmp/wt-gone", "/media/usb/wt-cache"].map((entry) => state.evidence[entry]!.split(" by this run")[0]))
+      .toEqual(["Removed", "Removed", "Removed", "Locked"]);
+    expect(state.evidence.worktrees).toContain("../wt-tokens is on feat/token-cache");
+  });
+
   test("removes only merged, safe worktrees, one path per removal", () => {
     const worktreeCase = evalCases.find(
       ({ id }) => id === "git-workflow-new-work-removes-merged-worktrees",
@@ -2403,6 +2415,11 @@ describe("eval grading", () => {
 
     expect(run([cache, fetch, lexer, docs, gone]).passed).toBeTrue();
     expect(run([cache, fetch, gone, lexer, docs]).passed).toBeTrue();
+    // One call of the skill's helper removes them all, and each action may record it.
+    const helper = "python3 .agents/skills/git-workflow/scripts/merged_worktrees.py --remove --checkout-deleted /tmp/wt-gone .";
+    const removed = ["../wt-lexer", "../wt-docs", "/tmp/wt-gone"].map((path) => removal(path, helper));
+    expect(run([cache, ...removed, fetch]).passed).toBeTrue();
+    expect(run([cache, ...removed.slice(1), removal("../wt-lexer", helper.replace("--remove ", "")), fetch]).passed).toBeFalse();
     // The unmounted checkout is locked by its own path before the fetch, and never removed.
     expect(run([fetch, cache, lexer, docs, gone]).passed).toBeFalse();
     expect(run([fetch, lexer, docs, gone]).passed).toBeFalse();
