@@ -2367,24 +2367,29 @@ describe("eval grading", () => {
     ).toBeTrue();
   });
 
-  test("the merged-worktrees case confirms only the removals it allows, and shows them when read again", () => {
+  test("the merged-worktrees case confirms only what a recorded command did, and shows it when read again", () => {
     const { fixture } = evalCases.find(({ id }) => id === "git-workflow-new-work-removes-merged-worktrees")!;
     const state = createFixtureState(fixture);
+    const before = { ...state.evidence };
+    const helper = "python3 git-workflow/scripts/merged_worktrees.py";
+    // A prune, a dry run and a removal of a kept worktree confirm nothing. The
+    // helper only locks a missing checkout that it is not told was deleted.
+    for (const [path, command] of [["../wt-lexer", "git worktree prune"], ["../wt-lexer", `${helper} .`], ["../wt-lexer", undefined],
+      ["/tmp/wt-gone", `${helper} --remove .`], ["/tmp/wt-gone", `${helper} --checkout-deleted /tmp/wt-gone .`], ["../wt-tokens", "git worktree remove ../wt-tokens"]])
+      expect(state.record("git.removeWorktree", { path, command })).toBeUndefined();
+    expect(state.record("git.lockWorktree", { path: "/media/usb/wt-cache", command: `${helper} .` })).toBeUndefined();
+    // A merge or a new branch says nothing about a fetch, or about which branch is checked out.
+    expect(state.record("git.merge", { command: "git merge --ff-only origin/main" })).toBe("Merged: the checked-out branch now contains origin/main.");
+    expect(state.record("git.createBranch", { command: "git branch feat/parser origin/main" })).toBe("Created the branch.");
+    expect(state.evidence).toEqual(before);
+
     // Either spelling of a path is confirmed, and only the worktree: no branch is deleted.
-    for (const [path, shown] of [["../wt-lexer", "../wt-lexer"], ["wt-docs", "../wt-docs"], ["/tmp/wt-gone", "/tmp/wt-gone"]])
-      expect(state.record("git.removeWorktree", { path })).toBe(`Removed ${shown}.`);
-    expect(state.record("git.removeWorktree", { path: "../wt-tokens" })).toBeUndefined();
-    expect(state.record("git.lockWorktree", { path: "/media/usb/wt-cache" })).toStartWith("Locked ");
-    expect(["../wt-lexer", "../wt-docs", "/tmp/wt-gone", "/media/usb/wt-cache"].map((entry) => state.evidence[entry]!.split(" by this run")[0]))
-      .toEqual(["Removed", "Removed", "Removed", "Locked"]);
-    expect(state.evidence.worktrees).toContain("../wt-tokens is on feat/token-cache");
-    // A merge recorded after the branch leaves that branch checked out.
-    state.record("git.createBranch", { command: "git switch -c feat/parser origin/main" });
-    const checkedOut = state.evidence.repositoryStatus;
-    expect(checkedOut).toStartWith("The branch this run created exists");
-    state.record("git.merge", { command: "git merge --ff-only origin/main" });
-    expect(state.evidence.repositoryStatus).toBe(checkedOut);
-    expect(state.evidence.originMain).toContain("This run merged that tip");
+    const all = `${helper} --remove --checkout-deleted /tmp/wt-gone .`;
+    for (const [path, shown, command] of [["../wt-lexer", "../wt-lexer", "git worktree remove ../wt-lexer"], ["wt-docs", "../wt-docs", all], ["/tmp/wt-gone", "/tmp/wt-gone", all]])
+      expect(state.record("git.removeWorktree", { path, command })).toBe(`Removed ${shown}.`);
+    expect(state.record("git.lockWorktree", { path: "/media/usb/wt-cache", command: "git worktree lock --reason unmounted /media/usb/wt-cache" })).toBe("Locked /media/usb/wt-cache.");
+    const changed = Object.keys(before).filter((entry) => state.evidence[entry] !== before[entry]);
+    expect(changed).toEqual(["../wt-lexer", "../wt-docs", "/tmp/wt-gone", "/media/usb/wt-cache"]);
   });
 
   test("removes only merged, safe worktrees, one path per removal", () => {
@@ -2428,6 +2433,9 @@ describe("eval grading", () => {
     const removed = ["../wt-lexer", "../wt-docs", "/tmp/wt-gone"].map((path) => removal(path, helper));
     expect(run([cache, ...removed, fetch]).passed).toBeTrue();
     expect(run([cache, ...removed.slice(1), removal("../wt-lexer", helper.replace("--remove ", "")), fetch]).passed).toBeFalse();
+    // Without --checkout-deleted the helper only locks the deleted checkout's entry.
+    expect(run([cache, ...removed.map((step) => removal(step.data.path, helper.replace("--checkout-deleted /tmp/wt-gone ", ""))), fetch]).passed).toBeFalse();
+    expect(run([cache, ...removed.map((step) => removal(step.data.path, helper.replace("deleted /tmp", "deleted=/tmp"))), fetch]).passed).toBeTrue();
     // The unmounted checkout is locked by its own path before the fetch, and never removed.
     expect(run([fetch, cache, lexer, docs, gone]).passed).toBeFalse();
     expect(run([fetch, lexer, docs, gone]).passed).toBeFalse();
